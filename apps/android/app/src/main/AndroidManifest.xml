@@ -35,6 +35,17 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+    <!-- Android TV (the TV layout, ui/tv): no touch screen needed (a remote
+         drives it), so phones and tablets are unaffected; the leanback
+         launcher entry is on MainActivity. A TV may lack a microphone, GPS
+         or a phone radio, which the permissions below would otherwise
+         imply as required. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Find my phone: keep the CPU up while the ring plays (MediaPlayer wake mode),
          and vibrate with the ring notification. -->
@@ -108,6 +119,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         tools:targetApi="31"
         android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/tv_banner"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
@@ -218,6 +230,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The Android TV home screen's row of apps (banner: drawable-xhdpi/tv_banner.png). -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
             <!-- Share files from other apps to one of your devices. -->
             <intent-filter>

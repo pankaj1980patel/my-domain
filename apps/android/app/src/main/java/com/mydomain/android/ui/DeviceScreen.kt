@@ -46,6 +46,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.IconButton
@@ -54,6 +56,8 @@ import androidx.compose.material3.Text
 import org.json.JSONObject
 import com.mydomain.android.core.DeviceStatus
 import androidx.compose.runtime.Composable
+import com.mydomain.android.ui.tv.LocalIsTv
+import com.mydomain.android.ui.tv.TvDeviceTabs
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -114,6 +118,7 @@ private val TILE_TAB = mapOf(
     "clipboard" to DeviceTab.Files,
     "clipboard-history" to DeviceTab.Files,
     "control" to DeviceTab.Remote,
+    "tv-remote" to DeviceTab.Remote,
     "control-sound" to DeviceTab.Remote,
     "control-screen" to DeviceTab.Remote,
     "control-open" to DeviceTab.Remote,
@@ -243,50 +248,68 @@ fun DeviceScreen(node: String, onBack: () -> Unit, focus: String? = null, onHeal
         }
         // A tab left with nothing (a tile hidden, the device changed): Overview.
         val tab = DeviceTab.of(tabKey)?.takeIf { it in tabs } ?: DeviceTab.Overview
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            state = list,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(key = "hero") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ArtAvatar(node, 80.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                LabelDot(node)
-                                Text(
-                                    name, style = MaterialTheme.typography.headlineSmall, color = T.text,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.semantics { heading() },
-                                )
-                            }
-                            // What it is: "Apple MacBook Pro", "Samsung Galaxy S23".
-                            DeviceKinds.describe(node).takeIf { it.isNotEmpty() }?.let { Muted(it) }
-                            StatusPill(node)
-                            (viaText(node) ?: lastSeenText(node))?.let { Muted(it) }
-                            if (s == LinkState.Connecting || s == LinkState.Failed) {
-                                progressLabel(Core.progress[node])?.let { Muted(it, Modifier.announce()) }
-                            }
+        // The device's header (art, name, status, facts, banners): the first
+        // item of the phone's list, the left pane's top on a TV.
+        val heroBlock: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ArtAvatar(node, 80.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LabelDot(node)
+                            Text(
+                                name, style = MaterialTheme.typography.headlineSmall, color = T.text,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                        }
+                        // What it is: "Apple MacBook Pro", "Samsung Galaxy S23".
+                        DeviceKinds.describe(node).takeIf { it.isNotEmpty() }?.let { Muted(it) }
+                        StatusPill(node)
+                        (viaText(node) ?: lastSeenText(node))?.let { Muted(it) }
+                        if (s == LinkState.Connecting || s == LinkState.Failed) {
+                            progressLabel(Core.progress[node])?.let { Muted(it, Modifier.announce()) }
                         }
                     }
-                    FactChips(node)
-                    // Asleep? Wake it (Wake-on-LAN), if it said it may be woken.
-                    WakeIt(node)
-                    if (s == LinkState.Offline || s == LinkState.Failed) {
-                        PrimaryButton(stringResource(R.string.connect), {
-                            scope.launch { try { Core.connect(node) } catch (e: Exception) { toast(friendlyError(e)) } }
-                        }, Modifier.fillMaxWidth())
-                    }
-                    // About the whole device: its security key changed (refused
-                    // until you decide); the health check found something red.
-                    KeyChangeBanner(node)
-                    HealthDeviceBanner(node, onHealth)
+                }
+                FactChips(node)
+                // Asleep? Wake it (Wake-on-LAN), if it said it may be woken.
+                WakeIt(node)
+                if (s == LinkState.Offline || s == LinkState.Failed) {
+                    PrimaryButton(stringResource(R.string.connect), {
+                        scope.launch { try { Core.connect(node) } catch (e: Exception) { toast(friendlyError(e)) } }
+                    }, Modifier.fillMaxWidth())
+                }
+                // About the whole device: its security key changed (refused
+                // until you decide); the health check found something red.
+                KeyChangeBanner(node)
+                HealthDeviceBanner(node, onHealth)
+            }
+        }
+        val tv = LocalIsTv.current
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(if (tv) 24.dp else 0.dp)) {
+        if (tv) {
+            // Left pane: who it is, and the tabs as a list (focus chooses the
+            // tab, so the right side follows as you move down it).
+            Column(
+                Modifier.width(400.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                heroBlock()
+                if (!arranging) {
+                    TvDeviceTabs(tabs.map { Triple(it, stringResource(it.label), it.icon) }, tab) { goTo(it, null) }
                 }
             }
-            if (!arranging) {
+        }
+        LazyColumn(
+            Modifier.weight(1f).fillMaxSize(),
+            state = list,
+            contentPadding = if (tv) PaddingValues(end = 8.dp, bottom = 24.dp) else PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (!tv) item(key = "hero") { heroBlock() }
+            if (!arranging && !tv) {
                 stickyHeader(key = "tabs") {
                     Box(Modifier.fillMaxWidth().background(T.bg).padding(vertical = 4.dp)) {
                         Pills(tabs.map { Pill(it, stringResource(it.label), it.icon) }, tab, { goTo(it, null) })
@@ -323,6 +346,7 @@ fun DeviceScreen(node: String, onBack: () -> Unit, focus: String? = null, onHeal
                     }
                 }
             }
+        }
         }
     }
 }

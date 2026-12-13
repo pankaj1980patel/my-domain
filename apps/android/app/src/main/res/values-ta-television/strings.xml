@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wording on a TV (UI mode television): "this TV" where the phone layout says "this phone". Same names as values/strings.xml. -->
+    <string name="set_group_phone">இந்த டிவி</string>
+    <string name="set_group_phone_sub">கிளிப்போர்டு, வரலாறு மற்றும் பல</string>
+    <string name="set_group_helper">டிவி உதவியாளர்</string>
+    <string name="set_group_setup_sub">இந்த டிவியை அமையுங்கள், அல்லது முதல் அமைவை மீண்டும் இயக்குங்கள்</string>
+    <string name="set_group_health_sub">நலச் சோதனையும் இந்த டிவியை அமைப்பதும்</string>
+    <string name="setup_title">இந்த டிவியை அமை</string>
+    <string name="setup_tile">இந்த டிவியை அமை · %2$d இல் %1$d இயக்கத்தில்</string>
+    <string name="onboard_step_name">இந்த டிவிக்குப் பெயரிடு</string>
+    <string name="onboard_name_hint">உங்கள் மற்ற சாதனங்கள் இந்த டிவியை இந்தப் பெயரில் பட்டியலிடும்.</string>
+    <string name="onboard_again_hint">தொடக்கத்திலிருந்து: இந்த டிவிக்குப் பெயரிடுங்கள், உங்கள் சாதனங்களைச் சேருங்கள், எதைப் பயன்படுத்துவது எனத் தேர்ந்தெடுங்கள்.</string>
+    <string name="onboard_connection_hint">நேரலை: இந்த டிவி உங்கள் ஒவ்வொரு சாதனத்தையும் எப்படி அடைகிறது, கடைசியாக மீண்டும் இணைய எவ்வளவு நேரம் ஆனது.</string>
+    <string name="onboard_why_media">சாதனங்களுக்கு இடையே ஒலியை இயக்கித் திரையைப் பகிருங்கள்; உங்கள் ஃபோனிலிருந்து இந்த டிவியை இயக்குங்கள்.</string>
+    <string name="onboard_why_notifications">இந்த டிவியின் அறிவிப்புகளை உங்கள் கணினியில் பார்த்து, அங்கேயே பதிலளியுங்கள்.</string>
+    <string name="settings_appearance_hint">இந்த டிவியில் my-domain எப்படித் தோன்றும்.</string>
+    <string name="clipboard_from_this_phone">இந்த டிவி</string>
+    <string name="chat_kept">செய்திகள் இந்த டிவியில் மட்டுமே வைக்கப்படும். அமைப்புகளில் இதை முடக்கலாம்.</string>
+</resources>

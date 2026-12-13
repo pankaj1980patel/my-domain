@@ -17,6 +17,8 @@ import com.mydomain.android.core.OemAutostart
 import com.mydomain.android.core.SetupChecklist
 import com.mydomain.android.core.SetupItem
 import com.mydomain.android.core.SetupRow
+import com.mydomain.android.core.TvPlan
+import com.mydomain.android.ui.tv.FormFactor
 
 /**
  * "Set up this phone" on Android: reads whether each [SetupItem] is on and
@@ -33,7 +35,12 @@ object SetupState {
         Flavor.sensitiveServices,
     )
 
-    fun rows(ctx: Context): List<SetupRow> = checklist().rows { isOn(ctx, it) }
+    /** The checklist's rows; on a TV, without what it never needs
+     *  (location, photos, widgets... [TvPlan.setupNotNeeded]). */
+    fun rows(ctx: Context): List<SetupRow> {
+        val skip = if (FormFactor.isTv(ctx)) TvPlan.setupNotNeeded(FormFactor.hardware(ctx)) else emptySet()
+        return checklist().rows { isOn(ctx, it) }.filter { it.item !in skip }
+    }
 
     fun isOn(ctx: Context, item: SetupItem): Boolean = runCatching {
         val granted = { p: String -> ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED }

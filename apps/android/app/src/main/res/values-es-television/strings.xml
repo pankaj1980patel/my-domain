@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wording on a TV (UI mode television): "this TV" where the phone layout says "this phone". Same names as values/strings.xml. -->
+    <string name="set_group_phone">Este televisor</string>
+    <string name="set_group_phone_sub">Portapapeles, historial y más</string>
+    <string name="set_group_helper">Ayudante del televisor</string>
+    <string name="set_group_setup_sub">Configura este televisor o vuelve a hacer la configuración inicial</string>
+    <string name="set_group_health_sub">La revisión de estado y la configuración de este televisor</string>
+    <string name="setup_title">Configurar este televisor</string>
+    <string name="setup_tile">Configurar este televisor · %1$d de %2$d activados</string>
+    <string name="onboard_step_name">Pon nombre a este televisor</string>
+    <string name="onboard_name_hint">Tus otros dispositivos muestran este televisor con este nombre.</string>
+    <string name="onboard_again_hint">Pon nombre a este televisor, añade tus dispositivos y elige qué usar, desde el principio.</string>
+    <string name="onboard_connection_hint">En directo: cómo llega este televisor a cada uno de tus dispositivos y cuánto tardó la última reconexión.</string>
+    <string name="onboard_why_media">Reproduce sonido y comparte la pantalla entre dispositivos; controla este televisor desde tu teléfono.</string>
+    <string name="onboard_why_notifications">Mira las notificaciones de este televisor en tu ordenador y respóndelas allí.</string>
+    <string name="settings_appearance_hint">Cómo se ve my-domain en este televisor.</string>
+    <string name="clipboard_from_this_phone">Este televisor</string>
+    <string name="chat_kept">Los mensajes se guardan solo en este televisor. Puedes desactivarlo en Ajustes.</string>
+</resources>

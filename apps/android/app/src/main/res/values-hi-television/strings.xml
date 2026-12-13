@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wording on a TV (UI mode television): "this TV" where the phone layout says "this phone". Same names as values/strings.xml. -->
+    <string name="set_group_phone">यह टीवी</string>
+    <string name="set_group_phone_sub">क्लिपबोर्ड, हिस्ट्री और बहुत कुछ</string>
+    <string name="set_group_helper">टीवी हेल्पर</string>
+    <string name="set_group_setup_sub">इस टीवी को सेट करें, या पहली बार वाला सेटअप फिर चलाएँ</string>
+    <string name="set_group_health_sub">हेल्थ चेक और इस टीवी को सेट करना</string>
+    <string name="setup_title">यह टीवी सेट अप करें</string>
+    <string name="setup_tile">यह टीवी सेट अप करें · %2$d में से %1$d चालू</string>
+    <string name="onboard_step_name">इस टीवी को नाम दें</string>
+    <string name="onboard_name_hint">आपके दूसरे डिवाइस इस टीवी को इसी नाम से दिखाते हैं।</string>
+    <string name="onboard_again_hint">शुरू से: इस टीवी का नाम रखें, अपने डिवाइस जोड़ें और चुनें कि क्या इस्तेमाल करना है।</string>
+    <string name="onboard_connection_hint">लाइव: यह टीवी आपके हर डिवाइस तक कैसे पहुँचता है, और पिछली बार दोबारा जुड़ने में कितना समय लगा।</string>
+    <string name="onboard_why_media">डिवाइसों के बीच आवाज़ चलाएँ और स्क्रीन शेयर करें; अपने फ़ोन से इस टीवी को चलाएँ।</string>
+    <string name="onboard_why_notifications">इस टीवी की सूचनाएँ अपने कंप्यूटर पर देखें और वहीं जवाब दें।</string>
+    <string name="settings_appearance_hint">इस टीवी पर my-domain कैसा दिखता है।</string>
+    <string name="clipboard_from_this_phone">यह टीवी</string>
+    <string name="chat_kept">मैसेज सिर्फ़ इसी टीवी पर रखे जाते हैं। इसे सेटिंग्स में बंद करें।</string>
+</resources>

@@ -69,6 +69,11 @@ import com.mydomain.android.core.FoundKind
 import com.mydomain.android.core.Health
 import com.mydomain.android.core.PowerPolicy
 import com.mydomain.android.PowerSaver
+import com.mydomain.android.ui.tv.LocalIsTv
+import com.mydomain.android.ui.tv.RailItem
+import com.mydomain.android.ui.tv.TvDevicesScreen
+import com.mydomain.android.ui.tv.TvHomeScreen
+import com.mydomain.android.ui.tv.TvScaffold
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.ui.platform.LocalContext
@@ -384,9 +389,97 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
     }
 
     val still = reducedMotion()
+    val isTv = LocalIsTv.current
     val bad = Health.bad
     val healthState = if (bad > 0) pluralStringResource(R.plurals.health_needs_fixing, bad, bad) else null
 
+    // The screens (a pushed one, or the tab's), the same on a phone and a TV.
+    val screens: @Composable () -> Unit = {
+        AnimatedContent(
+            targetState = top to tab,
+            // One key per screen: the same screen with another tab or
+            // topic doesn't fade (NavStack.key).
+            contentKey = { (d, t) -> d?.let(NavStack::key) ?: ("tab:" + t.name) },
+            transitionSpec = {
+                if (still) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    (fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it / 12 }) togetherWith fadeOut(tween(120))
+                }
+            },
+            label = "screen",
+        ) { (d, t) ->
+            if (d != null) {
+                Pushed(
+                    d, prefs, healthNav, push, pop, update,
+                    search = SearchState(
+                        searchQuery, { searchQuery = it },
+                        searchKinds, { searchKinds = it }, searchOpen, { searchOpen = it },
+                    ),
+                    openFound = openFound, openActivity = openActivity,
+                )
+            } else {
+                when (t) {
+                    Tab.Home -> if (isTv) {
+                        TvHomeScreen(
+                            onOpen = { openDevice(it, null) },
+                            onOpenFocus = { n, f -> openDevice(n, f) },
+                            onRename = { openDevice(it, "edit") },
+                            onDevices = { tab = Tab.Devices },
+                            onAddDevice = { tab = Tab.Devices; adding = true },
+                            onActivity = { tab = Tab.Activity },
+                            onActivityRow = openActivity,
+                            onOnboarding = { push(Dest(Dest.Kind.Onboarding)) },
+                        )
+                    } else HomeScreen(
+                        onOpen = { openDevice(it, null) },
+                        onOpenFocus = { n, f -> openDevice(n, f) },
+                        onRename = { openDevice(it, "edit") },
+                        onDevices = { tab = Tab.Devices },
+                        onAddDevice = { tab = Tab.Devices; adding = true },
+                        onBattery = { openSettings("battery") },
+                        onActivity = { tab = Tab.Activity },
+                        onActivityRow = openActivity,
+                        onOnboarding = { push(Dest(Dest.Kind.Onboarding)) },
+                        state = tabLists.getValue(Tab.Home),
+                    )
+                    Tab.Devices -> if (isTv) TvDevicesScreen(
+                        onOpen = { openDevice(it, null) },
+                        onAdd = { adding = true },
+                    ) else DevicesScreen(
+                        onOpen = { openDevice(it, null) },
+                        state = tabLists.getValue(Tab.Devices),
+                    )
+                    Tab.Activity -> ActivityScreen(
+                        onTransfers = { openTransfers(null) },
+                        onOpen = openActivity,
+                        state = tabLists.getValue(Tab.Activity),
+                    )
+                    Tab.More -> MoreScreen(state = tabLists.getValue(Tab.More)) { item ->
+                        when (item) {
+                            MoreItem.Files -> push(Dest(Dest.Kind.Files, FilesTab.Files.key))
+                            MoreItem.Messages -> openMessages(MessagesTab.Chats)
+                            MoreItem.Workspace -> push(Dest(Dest.Kind.Workspace))
+                            MoreItem.Automations -> push(Dest(Dest.Kind.Automations))
+                            MoreItem.Search -> push(Dest(Dest.Kind.Search))
+                            MoreItem.ConnHealth -> push(Dest(Dest.Kind.ConnHealth))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (isTv) {
+        TvFrame(
+            tab = tab, pushed = pushed, top = top, healthState = healthState, snack = snack,
+            onTab = { t -> if (tab == t) scope.launch { tabLists.getValue(t).animateScrollToItem(0) } else tab = t },
+            onBell = { openMessages(if (Attention.newMessages > 0) MessagesTab.Chats else MessagesTab.Notifications) },
+            onSettings = { openSettings(null) },
+            onMap = { push(Dest(Dest.Kind.LinksMap)) },
+            screens = screens,
+        )
+    } else {
     Scaffold(
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snack) },
@@ -462,66 +555,9 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
     ) { inner ->
         // The keyboard pushes every screen up, from here only.
         Box(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner).imePadding()) {
-            AnimatedContent(
-                targetState = top to tab,
-                // One key per screen: the same screen with another tab or
-                // topic doesn't fade (NavStack.key).
-                contentKey = { (d, t) -> d?.let(NavStack::key) ?: ("tab:" + t.name) },
-                transitionSpec = {
-                    if (still) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        (fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it / 12 }) togetherWith fadeOut(tween(120))
-                    }
-                },
-                label = "screen",
-            ) { (d, t) ->
-                if (d != null) {
-                    Pushed(
-                        d, prefs, healthNav, push, pop, update,
-                        search = SearchState(
-                            searchQuery, { searchQuery = it },
-                            searchKinds, { searchKinds = it }, searchOpen, { searchOpen = it },
-                        ),
-                        openFound = openFound, openActivity = openActivity,
-                    )
-                } else {
-                    when (t) {
-                        Tab.Home -> HomeScreen(
-                            onOpen = { openDevice(it, null) },
-                            onOpenFocus = { n, f -> openDevice(n, f) },
-                            onRename = { openDevice(it, "edit") },
-                            onDevices = { tab = Tab.Devices },
-                            onAddDevice = { tab = Tab.Devices; adding = true },
-                            onBattery = { openSettings("battery") },
-                            onActivity = { tab = Tab.Activity },
-                            onActivityRow = openActivity,
-                            onOnboarding = { push(Dest(Dest.Kind.Onboarding)) },
-                            state = tabLists.getValue(Tab.Home),
-                        )
-                        Tab.Devices -> DevicesScreen(
-                            onOpen = { openDevice(it, null) },
-                            state = tabLists.getValue(Tab.Devices),
-                        )
-                        Tab.Activity -> ActivityScreen(
-                            onTransfers = { openTransfers(null) },
-                            onOpen = openActivity,
-                            state = tabLists.getValue(Tab.Activity),
-                        )
-                        Tab.More -> MoreScreen(state = tabLists.getValue(Tab.More)) { item ->
-                            when (item) {
-                                MoreItem.Files -> push(Dest(Dest.Kind.Files, FilesTab.Files.key))
-                                MoreItem.Messages -> openMessages(MessagesTab.Chats)
-                                MoreItem.Workspace -> push(Dest(Dest.Kind.Workspace))
-                                MoreItem.Automations -> push(Dest(Dest.Kind.Automations))
-                                MoreItem.Search -> push(Dest(Dest.Kind.Search))
-                                MoreItem.ConnHealth -> push(Dest(Dest.Kind.ConnHealth))
-                            }
-                        }
-                    }
-                }
-            }
+            screens()
         }
+    }
     }
     // "Add a device": the join invite in a sheet (Back closes it).
     if (adding && !pushed) AddDeviceSheet(onClose = { adding = false })
@@ -631,3 +667,46 @@ private fun Pushed(
 /** Kinds saved as their names, comma-separated (unknown names dropped). */
 private fun kindsOf(saved: String): Set<FoundKind> =
     saved.split(',').mapNotNull { name -> FoundKind.entries.firstOrNull { it.name == name } }.toSet()
+
+/** The TV's frame ([TvScaffold]): the rail (Home, Devices, Activity, More;
+ *  Messages and Settings at its foot) only over the tabs, the connection
+ *  banner, and [screens] inside. Home, Devices, Settings and a device's
+ *  page are laid out for a TV and fill the width; the rest are centred. */
+@Composable
+private fun TvFrame(
+    tab: Tab,
+    pushed: Boolean,
+    top: Dest?,
+    healthState: String?,
+    snack: SnackbarHostState,
+    onTab: (Tab) -> Unit,
+    onBell: () -> Unit,
+    onSettings: () -> Unit,
+    onMap: () -> Unit,
+    screens: @Composable () -> Unit,
+) {
+    val rail = Tab.entries.map { t ->
+        // Something red in the health check: a dot on More, read out.
+        val dot = t == Tab.More && healthState != null
+        RailItem(t.icon, stringResource(t.label), selected = !pushed && tab == t, badge = if (dot) -1 else 0, state = if (dot) healthState else null) {
+            onTab(t)
+        }
+    }
+    val bell = Attention.newMessages
+    val foot = listOf(
+        RailItem(R.drawable.ic_lucide_bell, stringResource(R.string.top_bell), selected = false, badge = bell, onClick = onBell),
+        RailItem(R.drawable.ic_lucide_settings, stringResource(R.string.tab_settings), selected = false, onClick = onSettings),
+    )
+    val wide = if (top == null) {
+        tab == Tab.Home || tab == Tab.Devices
+    } else {
+        top.kind == Dest.Kind.Settings || top.kind == Dest.Kind.Device
+    }
+    TvScaffold(
+        railTop = rail, railBottom = foot, showRail = !pushed,
+        screenKey = top?.let(NavStack::key) ?: ("tab:" + tab.name),
+        wide = wide, snack = snack,
+        banner = { if (top?.kind != Dest.Kind.LinksMap) ConnectionBanner(Modifier, onOpen = onMap) },
+        content = screens,
+    )
+}

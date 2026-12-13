@@ -22,6 +22,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.mydomain.android.core.TvPlan
+import com.mydomain.android.ui.tv.FormFactor
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -409,10 +411,11 @@ fun OnboardingScreen(onClose: () -> Unit, nav: HealthNav) {
     val fix = rememberHealthFix(nav)
     val rows = rememberSetupRows()
     val turnOn = rememberTurnOn { rows.refresh() }
+    val hiddenGroups = if (FormFactor.isTv(ctx)) TvPlan.hiddenOnboardingGroups(FormFactor.hardware(ctx)) else emptySet()
     // The name typed and the groups picked survive a rotation (the groups
     // as one comma-separated line; read from the saved setup only once).
     var name by rememberSaveable { mutableStateOf(HealthPlan.suggestedName(Core.me?.name ?: "", DeviceKinds.own?.model ?: "")) }
-    var pickedLine by rememberSaveable { mutableStateOf(HealthPlan.GROUPS.joinToString(",")) }
+    var pickedLine by rememberSaveable { mutableStateOf(HealthPlan.GROUPS.filter { it !in hiddenGroups }.joinToString(",")) }
     var pickedLoaded by rememberSaveable { mutableStateOf(false) }
     val picked = pickedLine.split(',').filter { it.isNotEmpty() }.toSet()
     fun pick(next: Set<String>) {
@@ -506,7 +509,9 @@ fun OnboardingScreen(onClose: () -> Unit, nav: HealthNav) {
                 }
                 "features" -> {
                     Muted(stringResource(R.string.onboard_features_hint))
-                    HealthPlan.GROUPS.forEach { g ->
+                    // A TV has no location to find: that group is left out.
+                    val offered = HealthPlan.GROUPS.filter { it !in hiddenGroups }
+                    offered.forEach { g ->
                         SwitchRow(stringResource(groupRes(g)!!), g in picked) { on -> pick(if (on) picked + g else picked - g) }
                         Muted(stringResource(whyGroupRes(g)))
                     }

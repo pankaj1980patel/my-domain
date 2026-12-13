@@ -45,7 +45,7 @@ fun sortedPeers(): List<String> = Core.peers.map { it.nodeId }.sortedWith(
 
 /** The device Home leads with: the one you used last (the newest activity
  *  with a device), else the first connected one, else the first. */
-private fun heroPeer(): String? {
+internal fun heroPeer(): String? {
     val known = Core.peers.map { it.nodeId }.toSet()
     if (known.isEmpty()) return null
     val recent = runCatching { ActivityLog.page(ActivityQuery(limit = 20)).items.firstNotNullOfOrNull { a -> a.node?.takeIf { it in known } } }.getOrNull()
@@ -132,39 +132,7 @@ fun HomeScreen(
                 }
             } else {
                 item(key = "hero") { HeroCard(hero, onOpen = { onOpen(hero) }, onRename = { onRename(hero) }) }
-                item(key = "quick") {
-                    val st = Core.deviceStatus[hero]
-                    val ringing = stringResource(R.string.find_ringing, Core.peerName(hero))
-                    val ringQueued = stringResource(R.string.find_ring_queued, Core.peerName(hero))
-                    val asked = stringResource(R.string.clipboard_asked)
-                    val sending = stringResource(R.string.dev_sending)
-                    // Messages, clipboard asks and rings wait for a link (the
-                    // core queues them), so these work offline too. Screen only
-                    // when the device can show or share one.
-                    val actions = listOfNotNull(
-                        TileAction(R.drawable.ic_lucide_send, stringResource(R.string.home_q_send), Hues.files, !send.busy, sending) { send.files() },
-                        TileAction(R.drawable.ic_lucide_clipboard, stringResource(R.string.home_q_clipboard), Hues.files) {
-                            scope.launch { try { Core.pullClipboard(hero); toast(asked) } catch (e: Exception) { toast(friendlyError(e)) } }
-                        },
-                        TileAction(R.drawable.ic_lucide_bell_ring, stringResource(R.string.home_q_ring), Hues.alerts) {
-                            scope.launch {
-                                try { toast(if (Core.ring(hero) == "queued") ringQueued else ringing) } catch (e: Exception) { toast(friendlyError(e)) }
-                            }
-                        },
-                        if (st != null && (st.screenView || "input" in st.actions)) {
-                            TileAction(R.drawable.ic_lucide_monitor, stringResource(R.string.home_q_screen), Hues.tools) {
-                                onOpenFocus(hero, "tile:" + if (st.screenView) "screen-share" else "touchpad")
-                            }
-                        } else {
-                            null
-                        },
-                    )
-                    SoftCard(padding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) {
-                        Row(Modifier.fillMaxWidth()) {
-                            actions.forEach { a -> QuickAction(a, Modifier.weight(1f)) }
-                        }
-                    }
-                }
+                item(key = "quick") { HomeQuickActions(hero, send, onOpenFocus) }
             }
             if (hero != null) item(key = "stats") { StatRow(hero) { onOpen(hero) } }
             if (devices.isNotEmpty()) {
@@ -183,8 +151,48 @@ fun HomeScreen(
     }
 }
 
+/** The quick actions under the hero: send, clipboard, ring and (when it can)
+ *  its screen. Messages, clipboard asks and rings wait for a link (the core
+ *  queues them), so these work offline too. Shared with the TV's Home. */
+@Composable
+internal fun HomeQuickActions(hero: String, send: FileSender, onOpenFocus: (String, String) -> Unit) {
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    val st = Core.deviceStatus[hero]
+    val ringing = stringResource(R.string.find_ringing, Core.peerName(hero))
+    val ringQueued = stringResource(R.string.find_ring_queued, Core.peerName(hero))
+    val asked = stringResource(R.string.clipboard_asked)
+    val sending = stringResource(R.string.dev_sending)
+    // Messages, clipboard asks and rings wait for a link (the
+    // core queues them), so these work offline too. Screen only
+    // when the device can show or share one.
+    val actions = listOfNotNull(
+        TileAction(R.drawable.ic_lucide_send, stringResource(R.string.home_q_send), Hues.files, !send.busy, sending) { send.files() },
+        TileAction(R.drawable.ic_lucide_clipboard, stringResource(R.string.home_q_clipboard), Hues.files) {
+            scope.launch { try { Core.pullClipboard(hero); toast(asked) } catch (e: Exception) { toast(friendlyError(e)) } }
+        },
+        TileAction(R.drawable.ic_lucide_bell_ring, stringResource(R.string.home_q_ring), Hues.alerts) {
+            scope.launch {
+                try { toast(if (Core.ring(hero) == "queued") ringQueued else ringing) } catch (e: Exception) { toast(friendlyError(e)) }
+            }
+        },
+        if (st != null && (st.screenView || "input" in st.actions)) {
+            TileAction(R.drawable.ic_lucide_monitor, stringResource(R.string.home_q_screen), Hues.tools) {
+                onOpenFocus(hero, "tile:" + if (st.screenView) "screen-share" else "touchpad")
+            }
+        } else {
+            null
+        },
+    )
+    SoftCard(padding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            actions.forEach { a -> QuickAction(a, Modifier.weight(1f)) }
+        }
+    }
+}
+
 /** "Good morning" / "Good afternoon" / "Good evening", by the clock. */
-private fun greeting(): Int = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+internal fun greeting(): Int = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
     in 5..11 -> R.string.home_greet_morning
     in 12..17 -> R.string.home_greet_afternoon
     else -> R.string.home_greet_evening
@@ -193,7 +201,7 @@ private fun greeting(): Int = when (Calendar.getInstance().get(Calendar.HOUR_OF_
 /** The hero: the device's art, its name with a pencil, how it's connected,
  *  and chips for its OS, battery and network. Opens its page. */
 @Composable
-private fun HeroCard(node: String, onOpen: () -> Unit, onRename: () -> Unit) {
+internal fun HeroCard(node: String, onOpen: () -> Unit, onRename: () -> Unit) {
     val name = Core.peerName(node)
     SoftCard(onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {

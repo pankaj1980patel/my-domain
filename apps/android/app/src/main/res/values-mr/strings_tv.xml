@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The phone-as-TV-remote page (ui/tv/TvRemoteTile.kt). -->
+    <string name="tvr_title">टीव्ही रिमोट</string>
+    <string name="tvr_hint">हा फोन %1$s चा रिमोट म्हणून वापरा. प्रत्येक बटण दाबताच ते टीव्हीपर्यंत पोहोचते.</string>
+    <string name="tvr_offline">%1$s कनेक्ट नाही, म्हणून रिमोट बंद आहे. थांबवून नंतर दाबले गेलेले बटण तुम्हाला नको असलेले काहीतरी करू शकते.</string>
+    <string name="tvr_needs">बाण, OK आणि Back साठी %1$s वर Shizuku हवे, किंवा Android 13 किंवा नंतरच्यावर त्याचे ॲक्सेसिबिलिटी हेल्पर. आवाज आणि मीडिया बटणे नेहमी चालतात.</string>
+    <string name="tvr_up">वर</string>
+    <string name="tvr_down">खाली</string>
+    <string name="tvr_left">डावीकडे</string>
+    <string name="tvr_right">उजवीकडे</string>
+    <string name="tvr_ok">OK</string>
+    <string name="tvr_back">मागे</string>
+    <string name="tvr_home">होम</string>
+    <string name="tvr_vol_down">आवाज कमी</string>
+    <string name="tvr_vol_up">आवाज वाढवा</string>
+    <string name="tvr_mute">म्यूट</string>
+    <string name="tvr_previous">मागील</string>
+    <string name="tvr_next">पुढील</string>
+    <string name="tvr_play_pause">प्ले / थांबवा</string>
+</resources>

@@ -131,7 +131,11 @@ fun FactChips(node: String) {
     val wifi = st?.wifiConnected == true
     if (os == null && st?.battery == null && !wifi) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        os?.let { InfoChip(if (DeviceKinds.kinds[node]?.os == "android") R.drawable.ic_lucide_smartphone else R.drawable.ic_lucide_monitor, it, Hue.Cyan) }
+        os?.let {
+            val k = DeviceKinds.kinds[node]
+            // A TV is not a smartphone (its form says "tv").
+            InfoChip(if (k?.os == "android" && k.form != "tv") R.drawable.ic_lucide_smartphone else R.drawable.ic_lucide_monitor, it, Hue.Cyan)
+        }
         st?.battery?.let { b ->
             InfoChip(
                 if (st.charging == true) R.drawable.ic_lucide_battery_charging else R.drawable.ic_lucide_battery,

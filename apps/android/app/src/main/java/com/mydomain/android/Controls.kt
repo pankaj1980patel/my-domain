@@ -10,6 +10,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import com.mydomain.android.core.TvPlan
+import com.mydomain.android.core.TvRemotePlan
+import com.mydomain.android.ui.tv.FormFactor
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -49,7 +52,11 @@ object Controls {
 
     private var hasPhone = false
 
+    /** What a TV never lists ([TvPlan.hiddenActions]); empty on a phone. */
+    private var hidden: Set<String> = emptySet()
+
     fun init(ctx: Context) {
+        hidden = if (FormFactor.isTv(ctx)) TvPlan.hiddenActions(FormFactor.hardware(ctx)) else emptySet()
         hasPhone = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
         if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) return
         val cm = ctx.getSystemService(CameraManager::class.java) ?: return
@@ -67,7 +74,17 @@ object Controls {
         }, Handler(Looper.getMainLooper()))
     }
 
-    fun actions(): JSONArray = JSONArray().apply {
+    /** What this device lists as its actions: [allActions] less what a TV
+     *  has no use for. */
+    fun actions(): JSONArray {
+        val all = allActions()
+        if (hidden.isEmpty()) return all
+        return JSONArray().also { out ->
+            for (i in 0 until all.length()) all.getString(i).takeIf { it !in hidden }?.let { out.put(it) }
+        }
+    }
+
+    private fun allActions(): JSONArray = JSONArray().apply {
         if (torchId != null) put("flashlight")
         put("volume"); put("media"); put("ringer"); put("launch"); put("search")
         if (hasPhone) put("dial")
@@ -166,8 +183,16 @@ object Controls {
                 "search" -> DeviceActions.search(ctx, fromName, args.optString("app"), args.optString("query"))
                 "keep_awake" -> DeviceActions.keepAwake(ctx, args.optInt("minutes", 0))
                 "radio" -> args.has("on") && Radios.set(ctx, fromName, args.optString("what"), args.optBoolean("on"))
-                "key" -> PhoneHelper.instance?.press(args.optString("key"))
-                    ?: false.also { SecureMode.blocked(ctx, fromName) }
+                "key" -> {
+                    val k = args.optString("key")
+                    // A TV plays its remote's keys (D-pad, volume, media, Back,
+                    // Home) through Shizuku, the helper or the audio manager.
+                    if (FormFactor.isTv(ctx) && TvRemotePlan.keyCode(k) != null) {
+                        TvRemote.press(ctx, k, fromName)
+                    } else {
+                        PhoneHelper.instance?.press(k) ?: false.also { SecureMode.blocked(ctx, fromName) }
+                    }
+                }
                 "wifi" -> WifiNetworks.run(ctx, args)
                 "locate" -> PhoneLocation.locate(ctx, fromName)
                 "screen_settings" -> ScreenSettings.run(ctx, args)

@@ -63,8 +63,10 @@ object DeviceKinds {
     fun reportOwn(ctx: Context, engine: MdEngine) {
         val pm = ctx.packageManager
         val hinge = Build.VERSION.SDK_INT >= 30 && runCatching { pm.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE) }.getOrDefault(false)
-        @Suppress("DEPRECATION")
-        val tv = runCatching { pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }.getOrDefault(false)
+        // A TV by the one check the app uses everywhere (UI mode, or leanback
+        // with no touch screen), so the form told to your other devices is
+        // "tv" exactly when this app shows its TV layout.
+        val tv = com.mydomain.android.ui.tv.FormFactor.isTv(ctx)
         val sw = ctx.resources.configuration.smallestScreenWidthDp
         val deviceName = if (Build.VERSION.SDK_INT >= 25) {
             runCatching { Settings.Global.getString(ctx.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The phone-as-TV-remote page (ui/tv/TvRemoteTile.kt). -->
+    <string name="tvr_title">டிவி ரிமோட்</string>
+    <string name="tvr_hint">இந்த ஃபோனை %1$s இன் ரிமோட்டாகப் பயன்படுத்துங்கள். ஒவ்வொரு பொத்தானும் அழுத்தியதும் டிவிக்குச் செல்லும்.</string>
+    <string name="tvr_offline">%1$s இணைக்கப்படவில்லை, அதனால் ரிமோட் அணைந்துள்ளது. தாமதமாக அழுத்தப்படும் பொத்தான் நீங்கள் விரும்பாததைச் செய்யக்கூடும்.</string>
+    <string name="tvr_needs">அம்புகள், OK, Back ஆகியவற்றுக்கு %1$s இல் Shizuku வேண்டும், அல்லது Android 13 அல்லது அதற்குப் பிந்தையதில் அதன் அணுகல்தன்மை உதவியாளர். ஒலி, மீடியா பொத்தான்கள் எப்போதும் வேலை செய்யும்.</string>
+    <string name="tvr_up">மேலே</string>
+    <string name="tvr_down">கீழே</string>
+    <string name="tvr_left">இடது</string>
+    <string name="tvr_right">வலது</string>
+    <string name="tvr_ok">OK</string>
+    <string name="tvr_back">பின்</string>
+    <string name="tvr_home">முகப்பு</string>
+    <string name="tvr_vol_down">ஒலி குறை</string>
+    <string name="tvr_vol_up">ஒலி கூட்டு</string>
+    <string name="tvr_mute">ஒலியடக்கு</string>
+    <string name="tvr_previous">முந்தையது</string>
+    <string name="tvr_next">அடுத்தது</string>
+    <string name="tvr_play_pause">இயக்கு / இடைநிறுத்து</string>
+</resources>

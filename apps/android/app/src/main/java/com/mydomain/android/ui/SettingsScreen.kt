@@ -30,6 +30,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.mydomain.android.core.TvPlan
+import com.mydomain.android.ui.tv.FormFactor
+import com.mydomain.android.ui.tv.TvSettingsScreen
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -459,7 +462,7 @@ private fun backupLine(b: com.mydomain.android.ffi.BackupInfo): String {
 
 /** A Settings group: its row on the first page, and the tiles (by the ids
  *  Search uses) its own page shows. */
-private enum class SettingsGroup(
+internal enum class SettingsGroup(
     val icon: Int,
     val hue: Hue,
     val title: Int,
@@ -535,6 +538,11 @@ fun SettingsScreen(
     focus: String? = null,
     onBack: () -> Unit = {},
 ) {
+    // A TV: groups on the left, the focused group's page on the right.
+    if (FormFactor.isTv(LocalContext.current)) {
+        TvSettingsScreen(prefs, onAutomations, onSetup, onHealth, onOnboarding, onHelp, focus, onBack)
+        return
+    }
     var taps by remember { mutableIntStateOf(0) }
     val unlocked = stringResource(R.string.settings_developer_unlocked)
     val toast = LocalToast.current
@@ -606,7 +614,7 @@ fun SettingsScreen(
 
 /** One group's page: its tiles, as they were on the one long page. */
 @Composable
-private fun SettingsGroupPage(
+internal fun SettingsGroupPage(
     group: SettingsGroup,
     prefs: SharedPreferences,
     focus: String?,
@@ -616,6 +624,10 @@ private fun SettingsGroupPage(
     onOnboarding: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // On a TV: no touchpad, photos, wallpaper, and no location or camera
+    // without that hardware (TvPlan); nothing hidden on a phone.
+    val ctx = LocalContext.current
+    val hide = if (FormFactor.isTv(ctx)) TvPlan.hiddenSettingsTiles(FormFactor.hardware(ctx)) else emptySet()
     when (group) {
         SettingsGroup.Account -> {
             Tile(Modifier.foundMark(focus == "account"), title = stringResource(R.string.settings_account)) {
@@ -655,15 +667,15 @@ private fun SettingsGroupPage(
                 if (Flavor.sensitiveServices) ShareCodesSwitch()
                 ShareLabelsSwitch()
             }
-            Box(Modifier.foundMark(focus == "wallpaper")) { WallpaperSettingsTile() }
-            Box(Modifier.foundMark(focus == "touchpad")) { TouchpadSettingsTile() }
-            Box(Modifier.foundMark(focus == "location")) { LocationSettingsTile() }
-            Box(Modifier.foundMark(focus == "camera")) { CameraSettingsTile() }
+            if ("wallpaper" !in hide) Box(Modifier.foundMark(focus == "wallpaper")) { WallpaperSettingsTile() }
+            if ("touchpad" !in hide) Box(Modifier.foundMark(focus == "touchpad")) { TouchpadSettingsTile() }
+            if ("location" !in hide) Box(Modifier.foundMark(focus == "location")) { LocationSettingsTile() }
+            if ("camera" !in hide) Box(Modifier.foundMark(focus == "camera")) { CameraSettingsTile() }
             Box(Modifier.foundMark(focus == "nearby")) { NearbySettingsTile() }
             Box(Modifier.foundMark(focus == "wifi-direct")) { WifiDirectTile() }
         }
         SettingsGroup.Files -> {
-            Box(Modifier.foundMark(focus == "photos")) { PhotosTile() }
+            if ("photos" !in hide) Box(Modifier.foundMark(focus == "photos")) { PhotosTile() }
             Box(Modifier.foundMark(focus == "sync")) { SyncFoldersTile() }
             Box(Modifier.foundMark(focus == "print")) { PrintSettingsTile() }
             Box(Modifier.foundMark(focus == "remote-download")) { RemoteDownloadSettingsTile() }

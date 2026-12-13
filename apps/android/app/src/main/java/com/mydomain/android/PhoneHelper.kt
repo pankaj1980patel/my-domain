@@ -150,6 +150,12 @@ class PhoneHelper : AccessibilityService() {
             "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
             "quick_settings" -> GLOBAL_ACTION_QUICK_SETTINGS
             "lock" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) GLOBAL_ACTION_LOCK_SCREEN else return false
+            // A TV's D-pad (TvRemote; Android 13+: GLOBAL_ACTION_DPAD_UP .. _CENTER).
+            "dpad_up" -> if (Build.VERSION.SDK_INT >= 33) 16 else return false
+            "dpad_down" -> if (Build.VERSION.SDK_INT >= 33) 17 else return false
+            "dpad_left" -> if (Build.VERSION.SDK_INT >= 33) 18 else return false
+            "dpad_right" -> if (Build.VERSION.SDK_INT >= 33) 19 else return false
+            "dpad_center" -> if (Build.VERSION.SDK_INT >= 33) 20 else return false
             else -> return false
         }
         return performGlobalAction(action)

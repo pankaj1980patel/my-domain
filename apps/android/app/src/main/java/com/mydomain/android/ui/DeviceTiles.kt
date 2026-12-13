@@ -25,6 +25,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyListScope
 import com.mydomain.android.core.DeviceIconShapes
 import com.mydomain.android.core.DeviceKinds
+import com.mydomain.android.ui.tv.TvRemoteTile
 import com.mydomain.android.core.DeviceLabels
 import com.mydomain.android.core.LayoutScope
 import com.mydomain.android.core.PageArrangement
@@ -113,6 +114,12 @@ internal fun deviceTiles(node: String, name: String, foundMessage: Long?, foundC
     PageTile("clipboard-history", R.string.clip_history_title, available = { ClipLog.enabled }) {
         ClipHistoryTile(node, name, foundClip)
     },
+    // A TV (its form says "tv") that takes keys (it lists "key"): this
+    // phone as its remote, only while linked (TvRemoteTile).
+    PageTile(
+        "tv-remote", R.string.tvr_title,
+        available = { st -> st != null && "key" in st.actions && DeviceKinds.kinds[node]?.form == "tv" },
+    ) { TvRemoteTile(node, name, live = Core.links.containsKey(node)) },
     // Find & control, in parts (the "control" id stays: saved layouts).
     PageTile("control", R.string.ctl_group_find) { FindTile(node, name) },
     PageTile("control-sound", R.string.ctl_group_sound, available = { st -> st != null && st.actions.any { it in SOUND } }) { st ->

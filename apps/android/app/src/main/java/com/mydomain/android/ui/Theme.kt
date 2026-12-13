@@ -347,6 +347,8 @@ fun MdTheme(content: @Composable () -> Unit) {
 
     CompositionLocalProvider(LocalTokens provides t) {
         MaterialTheme(colorScheme = scheme, typography = type, shapes = shapes) {
+            // On a TV: the focus look and larger text (ui/tv/TvFocus.kt); no-op on phones.
+            com.mydomain.android.ui.tv.TvAdapt {
             Box(Modifier.fillMaxSize().background(t.bg)) {
                 if (t.starField) {
                     Image(
@@ -369,6 +371,7 @@ fun MdTheme(content: @Composable () -> Unit) {
                     )
                 }
                 content()
+            }
             }
         }
     }

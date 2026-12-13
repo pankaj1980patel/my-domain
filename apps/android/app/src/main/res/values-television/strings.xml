@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wording on a TV (UI mode television): "this TV" where the phone layout says "this phone". Same names as values/strings.xml. -->
+    <string name="set_group_phone">This TV</string>
+    <string name="set_group_phone_sub">Clipboard, history and more</string>
+    <string name="set_group_helper">TV helper</string>
+    <string name="set_group_setup_sub">Set up this TV, or run first-run setup again</string>
+    <string name="set_group_health_sub">The health check and setting up this TV</string>
+    <string name="setup_title">Set up this TV</string>
+    <string name="setup_tile">Set up this TV · %1$d of %2$d on</string>
+    <string name="onboard_step_name">Name this TV</string>
+    <string name="onboard_name_hint">Your other devices list this TV by this name.</string>
+    <string name="onboard_again_hint">Name this TV, add your devices and choose what to use, from the start.</string>
+    <string name="onboard_connection_hint">Live: how this TV reaches each of your devices, and how long the last reconnect took.</string>
+    <string name="onboard_why_media">Play sound and share the screen across devices; control this TV from your phone.</string>
+    <string name="onboard_why_notifications">See this TV’s notifications on your computer and answer them there.</string>
+    <string name="settings_appearance_hint">How my-domain looks on this TV.</string>
+    <string name="clipboard_from_this_phone">This TV</string>
+    <string name="chat_kept">Messages are kept on this TV only. Turn it off in Settings.</string>
+</resources>
