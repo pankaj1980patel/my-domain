@@ -253,6 +253,13 @@ class NetService : Service() {
     }
 
     private fun pushBattery(intent: Intent) {
+        // No battery (a TV, a box on mains): say nothing, not "0%".
+        if (!intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)) {
+            battery = null
+            batteryTemp = null
+            batteryHealth = null
+            return
+        }
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         if (level < 0 || scale <= 0) return

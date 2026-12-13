@@ -600,7 +600,7 @@
     <string name="phone_screen_view">View screen</string>
     <string name="phone_screen_control_ok">You can tap, swipe and press Back, Home and Recents on it.</string>
     <string name="phone_screen_control_helper">View only: the Accessibility helper is off on %1$s, or its app has none. Turn it on there to control it.</string>
-    <string name="phone_screen_control_allow">View only for now: to control it, turn on “Allow control” in %1$s\'s screen-sharing notification.</string>
+    <string name="phone_screen_control_allow">View only at first: press Control it under %1$s\'s screen to control it.</string>
     <string name="phone_screen_viewing">Viewing %1$s</string>
     <string name="phone_screen_desc">%1$s\'s screen</string>
     <string name="phone_screen_waiting">Waiting for %1$s to allow it…</string>

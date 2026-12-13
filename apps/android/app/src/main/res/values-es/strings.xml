@@ -612,7 +612,7 @@
     <string name="phone_screen_view">Ver pantalla</string>
     <string name="phone_screen_control_ok">Puedes tocar, deslizar y pulsar Atrás, Inicio y Recientes en él.</string>
     <string name="phone_screen_control_helper">Solo ver: el asistente de accesibilidad está apagado en %1$s, o su app no lo tiene. Actívalo allí para controlarlo.</string>
-    <string name="phone_screen_control_allow">Solo ver por ahora: para controlarlo, activa “Permitir control” en la notificación de pantalla compartida de %1$s.</string>
+    <string name="phone_screen_control_allow">Al principio solo ver: pulsa Controlarlo debajo de la pantalla de %1$s para controlarla.</string>
     <string name="phone_screen_viewing">Viendo %1$s</string>
     <string name="phone_screen_desc">Pantalla de %1$s</string>
     <string name="phone_screen_waiting">Esperando a que %1$s lo permita…</string>

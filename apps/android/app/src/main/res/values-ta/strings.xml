@@ -602,7 +602,7 @@
     <string name="phone_screen_view">திரையைப் பார்</string>
     <string name="phone_screen_control_ok">அதில் தட்டலாம், ஸ்வைப் செய்யலாம், பின், முகப்பு, சமீபத்திய ஆப்ஸ் அழுத்தலாம்.</string>
     <string name="phone_screen_control_helper">பார்க்க மட்டும்: %1$s இல் அணுகல்தன்மை உதவியாளர் அணைந்துள்ளது, அல்லது அதன் ஆப்பில் இல்லை. கட்டுப்படுத்த அங்கே இயக்குங்கள்.</string>
-    <string name="phone_screen_control_allow">இப்போதைக்குப் பார்க்க மட்டும்: கட்டுப்படுத்த %1$s இன் திரை-பகிர்வு அறிவிப்பில் “கட்டுப்பாட்டை அனுமதி” என்பதை இயக்குங்கள்.</string>
+    <string name="phone_screen_control_allow">முதலில் பார்ப்பது மட்டும்: கட்டுப்படுத்த %1$s-இன் திரைக்குக் கீழே \"இதைக் கட்டுப்படுத்து\" என்பதை அழுத்தவும்.</string>
     <string name="phone_screen_viewing">%1$s ஐப் பார்க்கிறீர்கள்</string>
     <string name="phone_screen_desc">%1$s இன் திரை</string>
     <string name="phone_screen_waiting">%1$s அனுமதிக்காகக் காத்திருக்கிறது…</string>

@@ -602,7 +602,7 @@
     <string name="phone_screen_view">સ્ક્રીન જુઓ</string>
     <string name="phone_screen_control_ok">તમે તેના પર ટેપ, સ્વાઇપ અને પાછળ, હોમ અને તાજેતરની ઍપ દબાવી શકો છો.</string>
     <string name="phone_screen_control_helper">ફક્ત જોવા માટે: %1$s પર ઍક્સેસિબિલિટી સહાયક બંધ છે, અથવા તેની ઍપમાં નથી. ચલાવવા માટે ત્યાં તેને ચાલુ કરો.</string>
-    <string name="phone_screen_control_allow">હાલ ફક્ત જોવા માટે: ચલાવવા માટે %1$s ની સ્ક્રીન-શેર સૂચનામાં “નિયંત્રણની મંજૂરી” ચાલુ કરો.</string>
+    <string name="phone_screen_control_allow">શરૂઆતમાં ફક્ત જોવું: કંટ્રોલ કરવા %1$s ની સ્ક્રીન નીચે \"તેને કંટ્રોલ કરો\" દબાવો.</string>
     <string name="phone_screen_viewing">%1$s જોઈ રહ્યા છો</string>
     <string name="phone_screen_desc">%1$s ની સ્ક્રીન</string>
     <string name="phone_screen_waiting">%1$s ની મંજૂરીની રાહ જોવાય છે…</string>
