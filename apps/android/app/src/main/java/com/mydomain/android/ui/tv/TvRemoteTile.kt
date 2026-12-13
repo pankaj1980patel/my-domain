@@ -113,15 +113,12 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            // Top: Power on · Power off · Keyboard, then Buttons | Touchpad.
+            // Top: Power · Buttons | Touchpad · Keyboard.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PowerKey(R.string.tvr_power_on, "wake", T.success, T.successSoft, enabled, press)
-                    PowerKey(R.string.tvr_power_off, "sleep", T.danger, T.dangerSoft, enabled, press)
-                }
+                RoundKey(R.drawable.ic_lucide_power, R.string.tvr_power, "power", enabled, press, tint = T.danger, bg = T.dangerSoft)
+                ModeSwitch(touchpad, enabled) { touchpad = it; RemoteLayout.setTouchpad(ctx, it) }
                 ToggleKey(R.drawable.ic_lucide_keyboard, R.string.tvr_keyboard, keyboard, enabled) { keyboard = !keyboard }
             }
-            ModeSwitch(touchpad, enabled) { touchpad = it; RemoteLayout.setTouchpad(ctx, it) }
             if (keyboard) {
                 RemoteKeyboard(enabled, onSend = { queue.trySend("text" to it) }, press = press)
             }
@@ -361,22 +358,6 @@ private fun RoundKey(
             Spacer(Modifier.height(4.dp))
             Text(text, style = MaterialTheme.typography.labelMedium, color = T.text2, maxLines = 1)
         }
-    }
-}
-
-/** Power on or Power off: a pill with the power icon and its words. */
-@Composable
-private fun PowerKey(@StringRes words: Int, key: String, tint: Color, bg: Color, enabled: Boolean, press: (String) -> Unit) {
-    val text = stringResource(words)
-    Row(
-        Modifier.height(52.dp).clip(RoundedCornerShape(26.dp)).background(bg)
-            .repeatPress(enabled, text, repeat = false) { press(key) }
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        LIcon(R.drawable.ic_lucide_power, tint, 22.dp)
-        Text(text, style = MaterialTheme.typography.labelLarge, color = tint, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

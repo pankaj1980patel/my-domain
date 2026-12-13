@@ -46,6 +46,4 @@
     <string name="tvr_send_text">पाठवा</string>
     <string name="tvr_enter">एंटर</string>
     <string name="tvr_keyboard_note">शब्द टीव्हीवर उघड्या बॉक्समध्ये जातात. फक्त साधी इंग्रजी अक्षरे, अंक आणि चिन्हे लिहिता येतात.</string>
-    <string name="tvr_power_on">चालू करा</string>
-    <string name="tvr_power_off">बंद करा</string>
 </resources>

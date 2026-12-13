@@ -46,6 +46,4 @@
     <string name="tvr_send_text">भेजें</string>
     <string name="tvr_enter">एंटर</string>
     <string name="tvr_keyboard_note">शब्द टीवी पर खुले बॉक्स में जाते हैं। केवल सादे अंग्रेज़ी अक्षर, अंक और चिह्न लिखे जा सकते हैं।</string>
-    <string name="tvr_power_on">चालू करें</string>
-    <string name="tvr_power_off">बंद करें</string>
 </resources>
