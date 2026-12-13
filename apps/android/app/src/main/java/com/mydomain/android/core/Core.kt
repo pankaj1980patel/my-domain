@@ -30,7 +30,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -119,6 +122,10 @@ data class DeviceStatus(
     /** An Android device that lets you browse all of its storage
      *  (`storage_full`; null: it didn't say). */
     val storageFull: Boolean? = null,
+    /** It takes file operations (`fsops`: delete, rename, move, copy, open,
+     *  upload into a folder) once its owner allows them; an older app
+     *  doesn't say it. */
+    val fsops: Boolean = false,
     /** A computer that plays this phone's audio (`audio_sink`; older ones
      *  would show the messages as chat). */
     val audioSink: Boolean = false,
@@ -161,6 +168,10 @@ data class FolderListing(
     val node: String, val root: String, val path: String,
     val entries: List<RemoteFile>, val next: Long?, val error: String?,
 )
+
+/** How a file operation on another device ended (`folder_op_done`, the
+ *  answer to [Core.remoteOp]): [ok], or why not in [error]. */
+data class OpResult(val ok: Boolean, val error: String?)
 
 /** What's playing on a device (`now_playing`, also in its status). Times
  *  in ms; [at] is when [position] was true (this phone's clock). An older
@@ -290,6 +301,9 @@ object Core {
 
     /** Answers to [listFolder], by request id (this process only). */
     val listings = mutableStateMapOf<String, FolderListing>()
+
+    /** Answers to file operations on other devices, by request id. */
+    val opResults = mutableStateMapOf<String, OpResult>()
 
     /** Clipboard auto-sync with the other devices (NetService acts on it). */
     var clipSync by mutableStateOf(false); private set
@@ -768,6 +782,7 @@ object Core {
                     helper = st.optBoolean("helper", false),
                     screenControl = st.optBoolean("screen_control", false),
                     storageFull = if (st.has("storage_full")) st.optBoolean("storage_full") else null,
+                    fsops = st.optInt("fsops", 0) >= 1,
                     audioSink = st.optBoolean("audio_sink", false),
                     audioSource = st.optBoolean("audio_source", false),
                     platform = st.optString("platform").ifEmpty { null },
@@ -854,6 +869,11 @@ object Core {
                     error = if (o.isNull("error")) null else o.optString("error"),
                 )
                 if (listings.size > 50) listings.keys.firstOrNull { it != req }?.let { listings.remove(it) }
+            }
+            "folder_op_done" -> {
+                val req = o.optString("req")
+                opResults[req] = OpResult(o.optBoolean("ok"), if (o.isNull("error")) null else o.optString("error"))
+                if (opResults.size > 50) opResults.keys.firstOrNull { it != req }?.let { opResults.remove(it) }
             }
             "file_progress" -> {
                 updateTransfer(o.optString("id"), { Transfer(it, node, o.optString("name"), o.optBoolean("incoming")) }) {
@@ -1299,6 +1319,56 @@ object Core {
      *  and is saved to Downloads/my-domain like any received file. */
     suspend fun downloadFile(node: String, root: String, path: String): String =
         call { it.downloadFile(node, root, path) }
+
+    /** Ask [node] to change one of its files (`ask` returns the request id)
+     *  and wait for its answer: ok, or why not (`not_allowed` when its
+     *  owner hasn't allowed it: it asks them). Null: no answer in
+     *  [OP_WAIT_MS] (the device is out of reach; it may still happen). */
+    suspend fun remoteOp(ask: (MdEngine) -> String): OpResult? {
+        val req = call(ask)
+        return withTimeoutOrNull(OP_WAIT_MS) {
+            snapshotFlow { opResults[req] }.filterNotNull().first()
+        }?.also { opResults.remove(req) }
+    }
+
+    const val OP_WAIT_MS = 45_000L
+
+    /** Upload the picked [uri] into folder [path] of [root], a shared
+     *  folder of [node]: copied to the cache, then the usual transfer with
+     *  a destination. The transfer id. */
+    suspend fun uploadFile(node: String, uri: Uri, root: String, path: String): String {
+        val file = withContext(Dispatchers.IO) { OutgoingFiles.copy(app, uri) }
+        val id = try {
+            call { it.uploadFile(node, file.path, root, path) }
+        } catch (e: Exception) {
+            OutgoingFiles.discard(file)
+            throw e
+        }
+        OutgoingFiles.track(id, file)
+        val size = file.length()
+        TransferLog.sending(id, node, file.name, uri.toString(), size)
+        onMain {
+            updateTransfer(id, { Transfer(it, node, file.name, false) }) {
+                if (it.total == 0L) it.copy(total = size) else it
+            }
+        }
+        return id
+    }
+
+    /** [uploadFile] for each of [uris], off the screen's lifetime. */
+    fun uploadFiles(node: String, uris: List<Uri>, root: String, path: String, onDone: () -> Unit = {}, onError: (Throwable) -> Unit = {}) {
+        appScope.launch {
+            for (u in uris) {
+                try {
+                    uploadFile(node, u, root, path)
+                } catch (e: Exception) {
+                    onError(e)
+                    break
+                }
+            }
+            onDone()
+        }
+    }
 
     /** Stop a transfer either way (a `file_failed` "cancelled" follows). */
     suspend fun cancelFile(id: String) = call { it.cancelFile(id) }

@@ -331,6 +331,46 @@ object FileActions {
             .onFailure { Log.w(TAG, "can't open $uri: $it") }.isSuccess
     }
 
+    /**
+     * Another device ([from]) asked to open [path], a file in a folder this
+     * phone shares, here (`open_file`; its owner allowed it): the app for
+     * its type opens it (a video plays on a TV). Started at once when the
+     * app is on screen or may draw over other apps (a TV does), else a
+     * notification opens it when tapped.
+     */
+    fun openHere(ctx: Context, from: String, name: String, path: String) {
+        val app = ctx.applicationContext
+        val file = File(path)
+        if (!file.isFile) return
+        val mime = mimeOf(name)
+        val uri = mediaUriOf(app, file) ?: runCatching { FileProvider.getUriForFile(app, "${app.packageName}.files", file) }
+            .onFailure { Log.w(TAG, "can't share $file: $it") }.getOrNull() ?: return
+        val view = viewIntent(uri, mime)
+        val canStart = Core.visible || runCatching { android.provider.Settings.canDrawOverlays(app) }.getOrDefault(false)
+        if (canStart && runCatching { app.startActivity(view) }.isSuccess) return
+        val pi = PendingIntent.getActivity(app, notifId("open-$path"), view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(app, CH_FILES)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(app.getString(R.string.open_here_title, name))
+            .setContentText(app.getString(R.string.open_here_body, Core.peerName(from)))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        runCatching { nm(app)?.notify(notifId("open-$path"), n) }
+    }
+
+    /** The MediaStore Uri of [file], if it's in the media index (the app
+     *  that opens it can read it without this app's storage access). */
+    private fun mediaUriOf(ctx: Context, file: File): Uri? = runCatching {
+        ctx.contentResolver.query(
+            MediaStore.Files.getContentUri("external"), arrayOf(MediaStore.Files.FileColumns._ID),
+            "${MediaStore.Files.FileColumns.DATA}=?", arrayOf(file.absolutePath), null,
+        )?.use { c ->
+            if (c.moveToFirst()) android.content.ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), c.getLong(0)) else null
+        }
+    }.getOrNull()
+
     private fun openApp(ctx: Context) = PendingIntent.getActivity(
         ctx, 0,
         Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),

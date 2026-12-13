@@ -53,6 +53,9 @@ data class Dest(val kind: Kind, val a: String? = null, val b: String? = null) {
 
         /** The links map and the health check. */
         ConnHealth,
+
+        /** a: the node whose shared folders to manage (browse, change, upload). */
+        RemoteFiles,
     }
 }
 

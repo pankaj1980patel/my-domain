@@ -417,16 +417,19 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
             label = "screen",
         ) { (d, t) ->
             if (d != null) {
-                Pushed(
-                    d, prefs, healthNav, push, pop, update,
-                    openDevice = openDevice,
-                    leaveDevice = { n -> stack = NavStack.leaveDevice(stack, n) },
-                    search = SearchState(
-                        searchQuery, { searchQuery = it },
-                        searchKinds, { searchKinds = it }, searchOpen, { searchOpen = it },
-                    ),
-                    openFound = openFound, openActivity = openActivity,
-                )
+                // "Browse files" on a device's page opens the file manager.
+                CompositionLocalProvider(LocalOpenRemoteFiles provides { n: String -> push(Dest(Dest.Kind.RemoteFiles, n)) }) {
+                    Pushed(
+                        d, prefs, healthNav, push, pop, update,
+                        openDevice = openDevice,
+                        leaveDevice = { n -> stack = NavStack.leaveDevice(stack, n) },
+                        search = SearchState(
+                            searchQuery, { searchQuery = it },
+                            searchKinds, { searchKinds = it }, searchOpen, { searchOpen = it },
+                        ),
+                        openFound = openFound, openActivity = openActivity,
+                    )
+                }
             } else {
                 when (t) {
                     Tab.Home -> if (isTv && TvMode.receiveOnly) {
@@ -623,6 +626,7 @@ private fun Pushed(
             d.a ?: "", d.b, onBack = pop, onLeave = { leaveDevice(d.a ?: "") },
         )
         Dest.Kind.Developer -> DeveloperScreen(onBack = pop)
+        Dest.Kind.RemoteFiles -> RemoteFilesScreen(d.a ?: "", onBack = pop)
         Dest.Kind.Automations -> AutomationsScreen(onBack = pop, found = d.a)
         Dest.Kind.Setup -> SetupScreen(onBack = pop, onHelp = { help("setup-phone") })
         Dest.Kind.Timers -> TimersScreen(onBack = pop, onHelp = { help("timers") })

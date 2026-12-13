@@ -42,6 +42,23 @@ object PeerPerms {
         runCatching { Core.engine()?.setPeerPermission(node, PermsPlan.SCREEN, on) }
             .onFailure { Log.w(TAG, "set: $it") }.isSuccess
 
+    /** Whether device [node] may change files in the folders this phone
+     *  shares, always. */
+    fun filesAllowed(node: String): Boolean =
+        runCatching { Core.engine()?.peerPermission(node, PermsPlan.FILES) == true }.getOrDefault(false)
+
+    /** The switch for "change files" on a device's page. */
+    fun setFilesAllowed(node: String, on: Boolean): Boolean =
+        runCatching { Core.engine()?.setPeerPermission(node, PermsPlan.FILES, on) }
+            .onFailure { Log.w(TAG, "set files: $it") }.isSuccess
+
+    /** What an ask for [perm] from [name] says. */
+    fun askTitle(ctx: Context, perm: String, name: String): String =
+        ctx.getString(if (perm == PermsPlan.FILES) R.string.perm_ask_files else R.string.perm_ask_screen, name)
+
+    fun askBody(ctx: Context, perm: String): String =
+        ctx.getString(if (perm == PermsPlan.FILES) R.string.perm_ask_files_body else R.string.perm_ask_body)
+
     /** You chose to share this screen with [node]: allowed for this time
      *  (unless it's allowed always). */
     fun allowForSharing(node: String) {
@@ -64,8 +81,8 @@ object PeerPerms {
         val pi = PendingIntent.getActivity(app, NOTE_ASK, ask, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(app, "screen_share")
             .setSmallIcon(android.R.drawable.ic_menu_view)
-            .setContentTitle(app.getString(R.string.perm_ask_screen, Core.peerName(from)))
-            .setContentText(app.getString(R.string.perm_ask_body))
+            .setContentTitle(askTitle(app, perm, Core.peerName(from)))
+            .setContentText(askBody(app, perm))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pi)
@@ -95,6 +112,7 @@ object PeerPerms {
         val res = when (perm) {
             PermsPlan.CONTROL -> R.string.perm_refused_control
             PermsPlan.SCREEN -> R.string.perm_refused_screen
+            PermsPlan.FILES -> R.string.perm_refused_files
             else -> R.string.perm_refused_kvm
         }
         val text = ctx.getString(res, name)
@@ -111,8 +129,8 @@ class PermissionAskActivity : Activity() {
         val perm = intent?.getStringExtra(EXTRA_PERM).orEmpty()
         if (node.isEmpty() || !PermsPlan.asksHere(perm)) return finish()
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(getString(R.string.perm_ask_screen, Core.peerName(node)))
-            .setMessage(getString(R.string.perm_ask_body))
+            .setTitle(PeerPerms.askTitle(this, perm, Core.peerName(node)))
+            .setMessage(PeerPerms.askBody(this, perm))
             .setPositiveButton(R.string.perm_always) { _, _ ->
                 PeerPerms.answer(this, node, perm, PermsPlan.ALWAYS)
                 finish()

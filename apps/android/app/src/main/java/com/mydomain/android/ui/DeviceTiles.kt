@@ -109,6 +109,8 @@ internal fun deviceTiles(node: String, name: String, foundMessage: Long?, foundC
     PageTile("files", R.string.files_title) { FilesTile(node) },
     // Its shared folders, for a device that can be browsed.
     PageTile("browse", R.string.browse_title, available = { it?.sharedFolders != null }) { BrowseTile(node, name) },
+    // Whether it may change files in the folders this one shares.
+    PageTile("files-allow", R.string.perm_files_title) { FilesAllowTile(node, name) },
     // Clipboard: the last part of Files.
     PageTile("clipboard", R.string.clipboard_title) { ClipboardTile(node) },
     // Text sent to it and from it as clipboard, kept on this phone.

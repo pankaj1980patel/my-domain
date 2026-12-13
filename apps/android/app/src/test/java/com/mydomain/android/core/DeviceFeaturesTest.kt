@@ -15,7 +15,7 @@ class DeviceFeaturesTest {
         val old = listOf(
             "chat", "files", "browse", "clipboard", "clipboard-history", "tv-remote", "control", "control-sound",
             "control-screen", "control-open", "info", "connection", "commands", "touchpad", "screen-share", "phone-screen",
-            "now-playing", "phone-audio", "computer-audio", "phone-send-audio", "phone-hear-audio", "computer-notifs", "notify", "apps",
+            "now-playing", "phone-audio", "computer-audio", "phone-send-audio", "phone-hear-audio", "computer-notifs", "notify", "apps", "files-allow",
         )
         old.forEach { assertTrue("$it has no feature", DeviceFeatures.ofTile(it) != null) }
     }

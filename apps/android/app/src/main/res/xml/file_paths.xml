@@ -7,4 +7,7 @@
     <!-- Pictures kept in the clipboard history (ClipLog), put back on the
          clipboard as a content Uri by "Copy". -->
     <files-path name="clip_images" path="clip-images/" />
+    <!-- A file another device asked this one to open (FileActions.openHere),
+         in a folder it shares: handed to the app that opens it. -->
+    <root-path name="shared" path="" />
 </paths>

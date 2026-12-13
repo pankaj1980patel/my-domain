@@ -13,7 +13,7 @@ package com.mydomain.android.core
  */
 enum class DeviceFeature(val key: String, val section: Section, val tiles: List<String>, val own: Boolean = false) {
     Messages("messages", Section.TALK, listOf("chat")),
-    Files("files", Section.TALK, listOf("files", "browse")),
+    Files("files", Section.TALK, listOf("files", "browse", "files-allow")),
     Clipboard("clipboard", Section.TALK, listOf("clipboard", "clipboard-history")),
     Notifications("notifications", Section.TALK, listOf("computer-notifs", "notify", "apps")),
     Screen("screen", Section.SEE, listOf("phone-screen", "screen-share")),

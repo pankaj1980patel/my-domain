@@ -84,11 +84,18 @@ fun BrowseTile(node: String, name: String) {
         next = answer.next
     }
 
+    // With navigation, the file manager (RemoteFilesScreen) opens instead of
+    // this inline list.
+    val openScreen = LocalOpenRemoteFiles.current
     Tile(title = stringResource(R.string.browse_title)) {
         if (!open) {
             SoftButton(stringResource(R.string.browse_open, name), {
-                open = true
-                list("", "")
+                if (openScreen != null) {
+                    openScreen(node)
+                } else {
+                    open = true
+                    list("", "")
+                }
             }, Modifier.fillMaxWidth())
             return@Tile
         }

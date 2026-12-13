@@ -10,6 +10,10 @@ package com.mydomain.android.core
  *    you sharing with it from its page). Android still asks every time.
  *  - "control" and "kvm" are a computer's: a phone never plays remote input
  *    or shares mouse and keyboard, so it never asks for them.
+ *  - "files": another device may change files in the folders this device
+ *    shares (delete, rename, move, copy, upload, open): asked here
+ *    (Allow once / Always / Don't allow) like the screen, but nothing more
+ *    from Android.
  *  - When a computer refuses what this phone asked (its touchpad, its
  *    screen), the phone says why, once in a while, not at every touch.
  */
@@ -17,6 +21,7 @@ object PermsPlan {
     const val CONTROL = "control"
     const val SCREEN = "screen"
     const val KVM = "kvm"
+    const val FILES = "files"
 
     const val ONCE = "once"
     const val ALWAYS = "always"
@@ -26,10 +31,10 @@ object PermsPlan {
      *  this often. */
     const val SAY_EVERY_MS = 8_000L
 
-    fun known(perm: String): Boolean = perm == CONTROL || perm == SCREEN || perm == KVM
+    fun known(perm: String): Boolean = perm == CONTROL || perm == SCREEN || perm == KVM || perm == FILES
 
     /** This phone shows the owner an ask for [perm]. */
-    fun asksHere(perm: String): Boolean = perm == SCREEN
+    fun asksHere(perm: String): Boolean = perm == SCREEN || perm == FILES
 
     /** After [answer] to an ask for [perm]: start Android's own prompt. */
     fun startsCapture(perm: String, answer: String): Boolean =

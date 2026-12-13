@@ -7,8 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PermsPlanTest {
-    @Test fun aPhoneAsksOnlyAboutItsScreen() {
+    @Test fun aPhoneAsksAboutItsScreenAndItsFiles() {
         assertTrue(PermsPlan.asksHere("screen"))
+        assertTrue(PermsPlan.asksHere("files"))
+        assertTrue(PermsPlan.known("files"))
+        assertFalse(PermsPlan.startsCapture("files", PermsPlan.ALWAYS))
         assertFalse(PermsPlan.asksHere("control"))
         assertFalse(PermsPlan.asksHere("kvm"))
         assertFalse(PermsPlan.asksHere("everything"))

@@ -221,6 +221,7 @@ fun checkDetail(c: HealthPlan.Check): String {
 private fun permRes(perm: String): Int = when (perm) {
     "control" -> R.string.perm_name_control
     "kvm" -> R.string.perm_name_kvm
+    "files" -> R.string.perm_name_files
     else -> R.string.perm_name_screen
 }
 
