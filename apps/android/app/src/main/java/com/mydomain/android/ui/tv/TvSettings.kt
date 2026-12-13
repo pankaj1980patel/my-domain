@@ -82,7 +82,7 @@ fun TvSettingsScreen(
                             padding = androidx.compose.foundation.layout.PaddingValues(10.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconBubble(g.icon, g.hue, 44.dp)
+                                IconBubble(if (g == SettingsGroup.Phone) R.drawable.ic_lucide_monitor else g.icon, g.hue, 44.dp)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(

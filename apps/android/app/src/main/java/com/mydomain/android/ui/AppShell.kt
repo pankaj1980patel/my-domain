@@ -70,6 +70,8 @@ import com.mydomain.android.core.Health
 import com.mydomain.android.core.PowerPolicy
 import com.mydomain.android.PowerSaver
 import com.mydomain.android.ui.tv.LocalIsTv
+import com.mydomain.android.ui.tv.TvMode
+import com.mydomain.android.ui.tv.TvReceiveScreen
 import com.mydomain.android.ui.tv.RailItem
 import com.mydomain.android.ui.tv.TvDevicesScreen
 import com.mydomain.android.ui.tv.TvHomeScreen
@@ -390,6 +392,9 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
 
     val still = reducedMotion()
     val isTv = LocalIsTv.current
+    // A TV opens receive-only unless it was switched to the full app (TvMode).
+    remember { TvMode.load(prefs) }
+    LaunchedEffect(isTv && TvMode.receiveOnly) { if (isTv && TvMode.receiveOnly) tab = Tab.Home }
     val bad = Health.bad
     val healthState = if (bad > 0) pluralStringResource(R.plurals.health_needs_fixing, bad, bad) else null
 
@@ -420,7 +425,16 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
                 )
             } else {
                 when (t) {
-                    Tab.Home -> if (isTv) {
+                    Tab.Home -> if (isTv && TvMode.receiveOnly) {
+                        TvReceiveScreen(
+                            onOpen = { openDevice(it, null) },
+                            onActivityRow = openActivity,
+                            onAddDevice = { adding = true },
+                            onMessages = { openMessages(if (Attention.newMessages > 0) MessagesTab.Chats else MessagesTab.Notifications) },
+                            onSettings = { openSettings(null) },
+                            onFullApp = { TvMode.set(prefs, false) },
+                        )
+                    } else if (isTv) {
                         TvHomeScreen(
                             onOpen = { openDevice(it, null) },
                             onOpenFocus = { n, f -> openDevice(n, f) },
@@ -703,7 +717,7 @@ private fun TvFrame(
         top.kind == Dest.Kind.Settings || top.kind == Dest.Kind.Device
     }
     TvScaffold(
-        railTop = rail, railBottom = foot, showRail = !pushed,
+        railTop = rail, railBottom = foot, showRail = !pushed && !TvMode.receiveOnly,
         screenKey = top?.let(NavStack::key) ?: ("tab:" + tab.name),
         wide = wide, snack = snack,
         banner = { if (top?.kind != Dest.Kind.LinksMap) ConnectionBanner(Modifier, onOpen = onMap) },

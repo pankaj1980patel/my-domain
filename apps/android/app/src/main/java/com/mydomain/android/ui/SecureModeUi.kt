@@ -138,7 +138,8 @@ fun SecureModeHomeCard() {
     val ctx = LocalContext.current
     val state by secureState(ctx)
     var hidden by remember { mutableStateOf(SecureMode.cardHidden(ctx)) }
-    if (hidden || state != SecureModePlan.State.HELPER_ON) return
+    // A TV runs no banking or ticket apps: nothing to warn about there.
+    if (hidden || state != SecureModePlan.State.HELPER_ON || com.mydomain.android.ui.tv.FormFactor.isTv(ctx)) return
     Tile(title = stringResource(R.string.secure_card_title)) {
         Muted(stringResource(R.string.secure_card_body))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

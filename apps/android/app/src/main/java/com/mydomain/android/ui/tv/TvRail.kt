@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -63,7 +63,7 @@ class RailItem(
 )
 
 private val RAIL_COLLAPSED = 80.dp
-private val RAIL_EXPANDED = 264.dp
+private val RAIL_EXPANDED = 340.dp
 
 /**
  * The TV's navigation rail, down the left edge: icons only until it has
@@ -82,8 +82,11 @@ fun TvRail(top: List<RailItem>, bottom: List<RailItem>, onFocusChange: (Boolean)
     // Reserve the collapsed width; the expanded panel overlaps the content.
     Box(modifier.width(RAIL_COLLAPSED).fillMaxHeight()) {
         Column(
-            Modifier.requiredWidth(width).fillMaxHeight()
-                .background(if (expanded) T.bar else Color.Transparent)
+            // Anchored to the left edge: a wider child is otherwise centred
+            // on the 80 dp slot and its left part falls off the screen.
+            Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(width).fillMaxHeight()
+                // Solid, so the content it covers doesn't show through the labels.
+                .background(if (expanded) T.bar.copy(alpha = 1f) else Color.Transparent)
                 .padding(vertical = TvSafeVertical, horizontal = 12.dp)
                 .onFocusChanged { expanded = it.hasFocus; onFocusChange(it.hasFocus) }
                 .focusProperties { enter = { entryReq } }
@@ -123,7 +126,7 @@ private fun RailEntry(item: RailItem, modifier: Modifier) {
         }
         Spacer(Modifier.width(16.dp))
         Text(
-            item.label, style = MaterialTheme.typography.titleSmall, color = color, maxLines = 1, overflow = TextOverflow.Clip, softWrap = false,
+            item.label, style = MaterialTheme.typography.titleSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
             fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
         )
     }

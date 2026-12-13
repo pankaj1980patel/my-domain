@@ -254,6 +254,11 @@ object ThemeStore {
         current = id
     }
 
+    /** The theme actually drawn: a TV is always dark (a light screen glares
+     *  across a dark room), so a light choice shows as Cosmic Blue there. */
+    fun shown(ctx: Context): ThemeId =
+        if (current.tokens.isLight && com.mydomain.android.ui.tv.FormFactor.isTv(ctx)) ThemeId.CosmicBlue else current
+
     /** Switch now and remember it for the next launch. */
     fun set(prefs: SharedPreferences, id: ThemeId) {
         current = id
@@ -313,7 +318,7 @@ private val shapes = Shapes(
 fun MdTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     remember { ThemeStore.load(ctx.getSharedPreferences("md", Context.MODE_PRIVATE)) }
-    val t = ThemeStore.current.tokens
+    val t = ThemeStore.shown(ctx).tokens
     val base = if (t.isLight) lightColorScheme() else darkColorScheme()
     val scheme = base.copy(
         primary = t.primary, onPrimary = t.onPrimary,

@@ -659,6 +659,13 @@ internal fun SettingsGroupPage(
                     style = MaterialTheme.typography.bodyMedium, color = T.text,
                 )
                 OwnFingerprint()
+                if (FormFactor.isTv(ctx)) {
+                    // Receive only (the default) or the full app (TvMode).
+                    SwitchRow(stringResource(R.string.tv_mode_receive), com.mydomain.android.ui.tv.TvMode.receiveOnly) {
+                        com.mydomain.android.ui.tv.TvMode.set(prefs, it)
+                    }
+                    Muted(stringResource(R.string.tv_mode_receive_hint))
+                }
                 ClipSyncSwitch(stringResource(R.string.settings_clip_sync))
                 ChatHistorySwitch()
                 ClipHistorySwitch()

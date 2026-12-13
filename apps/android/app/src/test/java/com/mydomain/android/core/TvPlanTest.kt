@@ -195,4 +195,14 @@ class TvPlanTest {
         locales.forEach { l -> assertEquals("values$l strings_tv", english, names(File(dir(l), "strings_tv.xml"))) }
         assertNotNull(english)
     }
+
+    @Test
+    fun the_receive_screen_lists_what_came_in_not_links_or_what_the_tv_sent() {
+        listOf("file_received", "clip_in", "msg_in", "link_downloaded", "notification").forEach {
+            assertTrue(it, TvPlan.isReceived(it))
+        }
+        listOf("link_up", "link_down", "file_sent", "clip_out", "msg_out", "link_downloaded_there", "key_changed").forEach {
+            assertFalse(it, TvPlan.isReceived(it))
+        }
+    }
 }

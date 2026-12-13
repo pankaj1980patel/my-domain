@@ -18,4 +18,14 @@
     <string name="tvr_previous">Anterior</string>
     <string name="tvr_next">Siguiente</string>
     <string name="tvr_play_pause">Reproducir / pausar</string>
+    <!-- The receive-only TV screen (ui/tv/TvReceive.kt). -->
+    <string name="tv_receive_ready">Listo para recibir</string>
+    <string name="tv_receive_waiting">Esperando a tus dispositivos</string>
+    <string name="tv_receive_hint">Envía archivos, enlaces y tu portapapeles a esta TV, muestra una pantalla en ella o usa tu teléfono como mando, todo desde tus otros dispositivos.</string>
+    <string name="tv_receive_connected">Conectados ahora</string>
+    <string name="tv_receive_none">Ninguno de tus dispositivos está conectado ahora. Abre my-domain en tu teléfono o computadora.</string>
+    <string name="tv_receive_no_devices">Aún no hay otros dispositivos. Añade tu teléfono o computadora para enviar cosas a esta TV.</string>
+    <string name="tv_receive_full">Abrir la app completa</string>
+    <string name="tv_mode_receive">Solo recibir</string>
+    <string name="tv_mode_receive_hint">Una pantalla sencilla en esta TV, que manejas desde tus otros dispositivos. Desactívalo para usar toda la app aquí.</string>
 </resources>

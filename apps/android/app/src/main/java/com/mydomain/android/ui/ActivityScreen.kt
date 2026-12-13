@@ -457,13 +457,17 @@ private fun dayLabel(ctx: Context, ts: Long): String {
 
 /** Home's Recent activity: the newest [n] rows, each opening where it lives. */
 @Composable
-fun RecentActivity(n: Int, onOpen: (ActivityRow) -> Unit) {
+fun RecentActivity(n: Int, onOpen: (ActivityRow) -> Unit, keep: ((ActivityRow) -> Boolean)? = null) {
     val ctx = LocalContext.current
     val sources = listOf(
         ActivityLog.version, ChatHistory.version, ClipLog.list, TransferLog.list,
         Notes.byId.size, ReadLater.byId.size, Timers.byId.size, Core.peers,
     )
-    val rows = remember(sources) { ActivityLog.page(ActivityQuery(limit = n)).items.take(n) }
+    // [keep]: only some rows (the TV's receive-only screen); look further back for them.
+    val rows = remember(sources) {
+        if (keep == null) ActivityLog.page(ActivityQuery(limit = n)).items.take(n)
+        else ActivityLog.page(ActivityQuery(limit = n * 20)).items.filter(keep).take(n)
+    }
     if (rows.isEmpty()) {
         Muted(stringResource(R.string.activity_empty_body), Modifier.padding(8.dp))
         return

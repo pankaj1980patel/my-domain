@@ -28,6 +28,16 @@ data class TvHardware(
 
 /** What a TV hides or says differently. */
 object TvPlan {
+    /** What the receive-only TV screen lists under Recent activity: what
+     *  came in from your other devices, not links going up or down or what
+     *  the TV sent. */
+    private val RECEIVED = setOf(
+        "file_received", "file_receiving", "file_receive_failed", "link_downloaded",
+        "clip_in", "msg_in", "notification", "call", "read_later", "note", "timer",
+    )
+
+    fun isReceived(action: String): Boolean = action in RECEIVED
+
     /** Settings groups (by name) with nothing for a TV: "Save battery". */
     val hiddenSettingsGroups: Set<String> = setOf("Battery")
 

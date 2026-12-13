@@ -33,8 +33,12 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun ThemePicker(prefs: SharedPreferences) {
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ThemeId.entries.forEach { id ->
-            val selected = ThemeStore.current == id
+        // A TV is always dark (ThemeStore.shown), so light themes aren't offered there.
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val tv = com.mydomain.android.ui.tv.FormFactor.isTv(ctx)
+        val shown = ThemeStore.shown(ctx)
+        ThemeId.entries.filter { !tv || !it.tokens.isLight }.forEach { id ->
+            val selected = shown == id
             val sw = id.tokens
             Surface(
                 shape = MaterialTheme.shapes.small,

@@ -18,4 +18,14 @@
     <string name="tvr_previous">முந்தையது</string>
     <string name="tvr_next">அடுத்தது</string>
     <string name="tvr_play_pause">இயக்கு / இடைநிறுத்து</string>
+    <!-- The receive-only TV screen (ui/tv/TvReceive.kt). -->
+    <string name="tv_receive_ready">பெறத் தயார்</string>
+    <string name="tv_receive_waiting">உங்கள் சாதனங்களுக்காகக் காத்திருக்கிறது</string>
+    <string name="tv_receive_hint">உங்கள் மற்ற சாதனங்களிலிருந்து இந்த டிவிக்குக் கோப்புகள், இணைப்புகள், கிளிப்போர்டை அனுப்பலாம், அதில் திரையைக் காட்டலாம், அல்லது ஃபோனை அதன் ரிமோட்டாகப் பயன்படுத்தலாம்.</string>
+    <string name="tv_receive_connected">இப்போது இணைந்தவை</string>
+    <string name="tv_receive_none">இப்போது உங்கள் சாதனம் எதுவும் இணைக்கப்படவில்லை. உங்கள் ஃபோன் அல்லது கணினியில் my-domain-ஐத் திறக்கவும்.</string>
+    <string name="tv_receive_no_devices">இன்னும் வேறு சாதனம் இல்லை. இந்த டிவிக்கு அனுப்ப உங்கள் ஃபோன் அல்லது கணினியைச் சேர்க்கவும்.</string>
+    <string name="tv_receive_full">முழு ஆப்பைத் திற</string>
+    <string name="tv_mode_receive">பெறுவது மட்டும்</string>
+    <string name="tv_mode_receive_hint">இந்த டிவியில் ஒரு எளிய திரை, உங்கள் மற்ற சாதனங்களிலிருந்து இயக்கப்படும். இங்கே முழு ஆப்பைப் பயன்படுத்த இதை அணைக்கவும்.</string>
 </resources>
