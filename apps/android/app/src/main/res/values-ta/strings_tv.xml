@@ -4,7 +4,7 @@
     <string name="tvr_title">டிவி ரிமோட்</string>
     <string name="tvr_hint">இந்த ஃபோனை %1$s இன் ரிமோட்டாகப் பயன்படுத்துங்கள். ஒவ்வொரு பொத்தானும் அழுத்தியதும் டிவிக்குச் செல்லும்.</string>
     <string name="tvr_offline">%1$s இணைக்கப்படவில்லை, அதனால் ரிமோட் அணைந்துள்ளது. தாமதமாக அழுத்தப்படும் பொத்தான் நீங்கள் விரும்பாததைச் செய்யக்கூடும்.</string>
-    <string name="tvr_needs">அம்புகள், OK, Back ஆகியவற்றுக்கு %1$s இல் Shizuku வேண்டும், அல்லது Android 13 அல்லது அதற்குப் பிந்தையதில் அதன் அணுகல்தன்மை உதவியாளர். ஒலி, மீடியா பொத்தான்கள் எப்போதும் வேலை செய்யும்.</string>
+    <string name="tvr_needs">அம்புகள், OK, Back-க்கு %1$s-இல் Shizuku, அல்லது Android 13 அல்லது பிறகு அதன் Accessibility உதவி தேவை. பவர், மெனு, அமைப்புகள், சேனல்கள், தட்டச்சுக்கு Shizuku தேவை. ஒலி, மீடியா பொத்தான்கள் எப்போதும் வேலை செய்யும்.</string>
     <string name="tvr_up">மேலே</string>
     <string name="tvr_down">கீழே</string>
     <string name="tvr_left">இடது</string>
@@ -28,4 +28,22 @@
     <string name="tv_receive_full">முழு ஆப்பைத் திற</string>
     <string name="tv_mode_receive">பெறுவது மட்டும்</string>
     <string name="tv_mode_receive_hint">இந்த டிவியில் ஒரு எளிய திரை, உங்கள் மற்ற சாதனங்களிலிருந்து இயக்கப்படும். இங்கே முழு ஆப்பைப் பயன்படுத்த இதை அணைக்கவும்.</string>
+    <string name="tvr_power">பவர்</string>
+    <string name="tvr_keyboard">கீபோர்டு</string>
+    <string name="tvr_menu">மெனு</string>
+    <string name="tvr_settings">அமைப்புகள்</string>
+    <string name="tvr_vol">VOL</string>
+    <string name="tvr_ch">CH</string>
+    <string name="tvr_ch_up">சேனல் மேலே</string>
+    <string name="tvr_ch_down">சேனல் கீழே</string>
+    <string name="tvr_rewind">பின்னோக்கி</string>
+    <string name="tvr_fast_forward">முன்னோக்கி</string>
+    <string name="tvr_touchpad_hint">நகர்த்த ஸ்வைப் செய்யவும், OK-க்கு தட்டவும்</string>
+    <string name="tvr_mode_buttons">பொத்தான்கள்</string>
+    <string name="tvr_mode_touchpad">டச்பேட்</string>
+    <string name="tvr_keyboard_hint">இங்கே தட்டச்சு செய்து, அனுப்பவும்</string>
+    <string name="tvr_backspace">பேக்ஸ்பேஸ்</string>
+    <string name="tvr_send_text">அனுப்பு</string>
+    <string name="tvr_enter">என்டர்</string>
+    <string name="tvr_keyboard_note">சொற்கள் டிவியில் திறந்திருக்கும் பெட்டிக்குச் செல்லும். எளிய ஆங்கில எழுத்துகள், எண்கள், குறிகள் மட்டுமே தட்டச்சு செய்யலாம்.</string>
 </resources>

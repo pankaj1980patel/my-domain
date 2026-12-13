@@ -1,32 +1,57 @@
 package com.mydomain.android.ui.tv
 
+import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mydomain.android.R
 import com.mydomain.android.core.Core
@@ -36,26 +61,37 @@ import com.mydomain.android.ui.LocalToast
 import com.mydomain.android.ui.Muted
 import com.mydomain.android.ui.T
 import com.mydomain.android.ui.Tile
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
+import kotlin.math.abs
 
 /**
- * This phone as a TV's remote, on the TV's page: a D-pad (arrows and OK),
- * Back and Home, volume, and media keys. Each press is the TV's `key`
- * action ([com.mydomain.android.core.TvRemotePlan] names), played there by
- * [com.mydomain.android.TvRemote]. Presses go one after another in order,
- * and only over a live link: a key that waited for a link and arrived
- * minutes later would press something you no longer mean.
+ * This phone as a TV's remote, on the TV's page, laid out like a hand
+ * remote: Power, a Buttons/Touchpad switch and the keyboard on top; a big
+ * round D-pad with OK in the middle (or a touchpad: swipe to move, tap for
+ * OK); Back, Home and Menu; the volume and channel rockers with Mute and
+ * Settings between them; and the media keys. Arrows and the rockers repeat
+ * while held. Each press is the TV's `key` action
+ * ([com.mydomain.android.core.TvRemotePlan] names) and the keyboard its
+ * `text` action, played there by [com.mydomain.android.TvRemote]. Presses
+ * go one after another in order, and only over a live link: a key that
+ * waited for a link and arrived minutes later would press something you no
+ * longer mean.
  */
 @Composable
 fun TvRemoteTile(node: String, name: String, live: Boolean) {
     val toast = LocalToast.current
     val haptic = LocalHapticFeedback.current
-    val queue = remember(node) { Channel<String>(Channel.UNLIMITED) }
+    val ctx = LocalContext.current
+    val queue = remember(node) { Channel<Pair<String, String>>(Channel.UNLIMITED) }
     LaunchedEffect(node) {
-        for (key in queue) {
+        for ((action, value) in queue) {
             try {
-                Core.call { it.runAction(node, "key", JSONObject().put("key", key).toString()) }
+                val args = if (action == "text") JSONObject().put("text", value) else JSONObject().put("key", value)
+                Core.call { it.runAction(node, action, args.toString()) }
             } catch (e: Exception) {
                 toast(friendlyError(e))
             }
@@ -63,73 +99,334 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
     }
     val press = { key: String ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        queue.trySend(key)
+        queue.trySend("key" to key)
         Unit
     }
+    var touchpad by remember { mutableStateOf(RemoteLayout.touchpad(ctx)) }
+    var keyboard by remember { mutableStateOf(false) }
+    val enabled = live
+
     Tile(title = stringResource(R.string.tvr_title)) {
         Muted(stringResource(if (live) R.string.tvr_hint else R.string.tvr_offline, name))
-        val enabled = live
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            // The D-pad: a cross with OK in the middle.
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                RemoteKey(R.drawable.ic_lucide_arrow_up, R.string.tvr_up, "dpad_up", enabled, press)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RemoteKey(R.drawable.ic_lucide_arrow_left, R.string.tvr_left, "dpad_left", enabled, press)
-                    RemoteKey(null, R.string.tvr_ok, "dpad_center", enabled, press, accent = true)
-                    RemoteKey(R.drawable.ic_lucide_arrow_right, R.string.tvr_right, "dpad_right", enabled, press)
+        Column(
+            Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            // Top: Power · Buttons | Touchpad · Keyboard.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                RoundKey(R.drawable.ic_lucide_power, R.string.tvr_power, "power", enabled, press, tint = T.danger, bg = T.dangerSoft)
+                ModeSwitch(touchpad, enabled) { touchpad = it; RemoteLayout.setTouchpad(ctx, it) }
+                ToggleKey(R.drawable.ic_lucide_keyboard, R.string.tvr_keyboard, keyboard, enabled) { keyboard = !keyboard }
+            }
+            if (keyboard) {
+                RemoteKeyboard(enabled, onSend = { queue.trySend("text" to it) }, press = press)
+            }
+            if (touchpad) Touchpad(enabled, press) else DPad(enabled, press)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                RoundKey(R.drawable.ic_lucide_chevron_left, R.string.tvr_back, "back", enabled, press, caption = true)
+                RoundKey(R.drawable.ic_lucide_house, R.string.tvr_home, "home", enabled, press, caption = true)
+                RoundKey(R.drawable.ic_lucide_menu, R.string.tvr_menu, "menu", enabled, press, caption = true)
+            }
+            // The rockers, with Mute and Settings between them.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                Rocker(R.string.tvr_vol, "volume_up", "volume_down", R.string.tvr_vol_up, R.string.tvr_vol_down, enabled, press)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    RoundKey(R.drawable.ic_lucide_volume_x, R.string.tvr_mute, "mute", enabled, press, caption = true)
+                    RoundKey(R.drawable.ic_lucide_settings, R.string.tvr_settings, "settings", enabled, press, caption = true)
                 }
-                RemoteKey(R.drawable.ic_lucide_arrow_down, R.string.tvr_down, "dpad_down", enabled, press)
+                Rocker(R.string.tvr_ch, "channel_up", "channel_down", R.string.tvr_ch_up, R.string.tvr_ch_down, enabled, press)
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                RemoteKey(R.drawable.ic_lucide_chevron_left, R.string.tvr_back, "back", enabled, press, caption = true)
-                RemoteKey(R.drawable.ic_lucide_house, R.string.tvr_home, "home", enabled, press, caption = true)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(T.surface2).padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                FlatKey(R.drawable.ic_lucide_rewind, R.string.tvr_rewind, "rewind", enabled, press)
+                FlatKey(R.drawable.ic_lucide_skip_back, R.string.tvr_previous, "previous", enabled, press)
+                FlatKey(R.drawable.ic_lucide_play, R.string.tvr_play_pause, "play_pause", enabled, press)
+                FlatKey(R.drawable.ic_lucide_skip_forward, R.string.tvr_next, "next", enabled, press)
+                FlatKey(R.drawable.ic_lucide_fast_forward, R.string.tvr_fast_forward, "fast_forward", enabled, press)
             }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RemoteKey(R.drawable.ic_lucide_volume_1, R.string.tvr_vol_down, "volume_down", enabled, press, caption = true)
-            RemoteKey(R.drawable.ic_lucide_volume_x, R.string.tvr_mute, "mute", enabled, press, caption = true)
-            RemoteKey(R.drawable.ic_lucide_volume_2, R.string.tvr_vol_up, "volume_up", enabled, press, caption = true)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RemoteKey(R.drawable.ic_lucide_skip_back, R.string.tvr_previous, "previous", enabled, press, caption = true)
-            RemoteKey(R.drawable.ic_lucide_play, R.string.tvr_play_pause, "play_pause", enabled, press, caption = true)
-            RemoteKey(R.drawable.ic_lucide_skip_forward, R.string.tvr_next, "next", enabled, press, caption = true)
         }
         Muted(stringResource(R.string.tvr_needs, name))
     }
 }
 
-/** One round remote key: an icon (or "OK") and, for the smaller keys
- *  ([caption]), its words under it. One button for TalkBack. */
+/** Remembers Buttons or Touchpad between visits. */
+private object RemoteLayout {
+    private const val PREFS = "tv_remote"
+    fun touchpad(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("touchpad", false)
+    fun setTouchpad(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("touchpad", on).apply()
+    }
+}
+
+/** Presses [onPress] once on touch and, while held past a moment, again
+ *  and again (an arrow held down keeps moving, a volume key keeps
+ *  turning). TalkBack gets a plain button that presses once. */
+private fun Modifier.repeatPress(enabled: Boolean, label: String, repeat: Boolean, onPress: () -> Unit): Modifier =
+    this
+        .semantics(mergeDescendants = true) {
+            contentDescription = label
+            role = Role.Button
+            if (enabled) onClick { onPress(); true }
+        }
+        .pointerInput(enabled, repeat) {
+            if (!enabled) return@pointerInput
+            coroutineScopeTap(repeat, onPress)
+        }
+
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.coroutineScopeTap(repeat: Boolean, onPress: () -> Unit) {
+    kotlinx.coroutines.coroutineScope {
+        detectTapGestures(onPress = {
+            onPress()
+            var job: Job? = null
+            if (repeat) {
+                job = launch {
+                    delay(400)
+                    while (true) {
+                        onPress()
+                        delay(110)
+                    }
+                }
+            }
+            tryAwaitRelease()
+            job?.cancel()
+        })
+    }
+}
+
+/** The big round D-pad: four arrows round a ring and OK in the middle. */
 @Composable
-private fun RemoteKey(
-    @DrawableRes icon: Int?,
+private fun DPad(enabled: Boolean, press: (String) -> Unit) {
+    val size = 250.dp
+    Box(
+        Modifier.size(size).clip(CircleShape).background(T.surface2).border(1.dp, T.border, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        val arm = 78.dp
+        ArrowZone(R.drawable.ic_lucide_chevron_up, R.string.tvr_up, "dpad_up", enabled, press, Modifier.align(Alignment.TopCenter).size(arm))
+        ArrowZone(R.drawable.ic_lucide_chevron_down, R.string.tvr_down, "dpad_down", enabled, press, Modifier.align(Alignment.BottomCenter).size(arm))
+        ArrowZone(R.drawable.ic_lucide_chevron_left, R.string.tvr_left, "dpad_left", enabled, press, Modifier.align(Alignment.CenterStart).size(arm))
+        ArrowZone(R.drawable.ic_lucide_chevron_right, R.string.tvr_right, "dpad_right", enabled, press, Modifier.align(Alignment.CenterEnd).size(arm))
+        val ok = stringResource(R.string.tvr_ok)
+        Box(
+            Modifier.size(96.dp).clip(CircleShape).background(T.accentBg)
+                .repeatPress(enabled, ok, repeat = false) { press("dpad_center") },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(ok, style = MaterialTheme.typography.titleLarge, color = T.accentFg, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+@Composable
+private fun ArrowZone(@DrawableRes icon: Int, @StringRes words: Int, key: String, enabled: Boolean, press: (String) -> Unit, modifier: Modifier) {
+    val text = stringResource(words)
+    Box(modifier.clip(CircleShape).repeatPress(enabled, text, repeat = true) { press(key) }, contentAlignment = Alignment.Center) {
+        LIcon(icon, T.text, 34.dp)
+    }
+}
+
+/** The touchpad: a swipe moves one step per stretch of finger travel (so
+ *  a long swipe walks across a row), a tap is OK. */
+@Composable
+private fun Touchpad(enabled: Boolean, press: (String) -> Unit) {
+    val step = with(LocalDensity.current) { 56.dp.toPx() }
+    val pressNow by rememberUpdatedState(press)
+    val label = stringResource(R.string.tvr_touchpad_hint)
+    Box(
+        Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(28.dp)).background(T.surface2)
+            .border(1.dp, T.border, RoundedCornerShape(28.dp))
+            .semantics { contentDescription = label }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures(onTap = { pressNow("dpad_center") })
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                var dx = 0f
+                var dy = 0f
+                detectDragGestures(onDragStart = { dx = 0f; dy = 0f }) { change, drag ->
+                    change.consume()
+                    dx += drag.x
+                    dy += drag.y
+                    // One axis at a time: the one the finger moved most on.
+                    if (abs(dx) >= abs(dy)) {
+                        while (abs(dx) >= step) {
+                            pressNow(if (dx > 0) "dpad_right" else "dpad_left")
+                            dx -= if (dx > 0) step else -step
+                            dy = 0f
+                        }
+                    } else {
+                        while (abs(dy) >= step) {
+                            pressNow(if (dy > 0) "dpad_down" else "dpad_up")
+                            dy -= if (dy > 0) step else -step
+                            dx = 0f
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LIcon(R.drawable.ic_lucide_mouse_pointer_2, T.text3, 30.dp)
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = T.text3)
+        }
+    }
+}
+
+/** Buttons | Touchpad. */
+@Composable
+private fun ModeSwitch(touchpad: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(24.dp)).background(T.surface2).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Segment(R.drawable.ic_lucide_circle_dot, R.string.tvr_mode_buttons, !touchpad, enabled) { onChange(false) }
+        Segment(R.drawable.ic_lucide_mouse_pointer_2, R.string.tvr_mode_touchpad, touchpad, enabled) { onChange(true) }
+    }
+}
+
+@Composable
+private fun Segment(@DrawableRes icon: Int, @StringRes words: Int, on: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val text = stringResource(words)
+    Row(
+        Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) T.accentBg else Color.Transparent)
+            .repeatPress(enabled, text, repeat = false, onPress = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        LIcon(icon, if (on) T.accentFg else T.text2, 18.dp)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = if (on) T.accentFg else T.text2, maxLines = 1)
+    }
+}
+
+/** A volume or channel rocker: a tall pill, + on top, − below, its name
+ *  in the middle. */
+@Composable
+private fun Rocker(
+    @StringRes title: Int,
+    up: String,
+    down: String,
+    @StringRes upWords: Int,
+    @StringRes downWords: Int,
+    enabled: Boolean,
+    press: (String) -> Unit,
+) {
+    val shape: Shape = RoundedCornerShape(36.dp)
+    Column(
+        Modifier.width(72.dp).clip(shape).background(T.surface2).border(1.dp, T.border, shape),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val upText = stringResource(upWords)
+        val downText = stringResource(downWords)
+        Box(Modifier.size(72.dp).repeatPress(enabled, upText, repeat = true) { press(up) }, contentAlignment = Alignment.Center) {
+            LIcon(R.drawable.ic_lucide_plus, T.text, 28.dp)
+        }
+        Text(stringResource(title), style = MaterialTheme.typography.labelLarge, color = T.text2, fontWeight = FontWeight.Bold)
+        Box(Modifier.size(72.dp).repeatPress(enabled, downText, repeat = true) { press(down) }, contentAlignment = Alignment.Center) {
+            LIcon(R.drawable.ic_lucide_minus, T.text, 28.dp)
+        }
+    }
+}
+
+/** One round key: an icon and, for [caption], its words under it. */
+@Composable
+private fun RoundKey(
+    @DrawableRes icon: Int,
     @StringRes words: Int,
     key: String,
     enabled: Boolean,
     press: (String) -> Unit,
-    accent: Boolean = false,
     caption: Boolean = false,
+    tint: Color = T.text,
+    bg: Color = T.surface2,
+    size: Dp = 58.dp,
 ) {
     val text = stringResource(words)
-    Column(
-        Modifier.alpha(if (enabled) 1f else 0.45f).semantics(mergeDescendants = true) { contentDescription = text },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(60.dp).clip(CircleShape)
-                .background(if (accent) T.accentBg else T.surface2)
-                .clickable(enabled = enabled, role = Role.Button) { press(key) },
+            Modifier.size(size).clip(CircleShape).background(bg).repeatPress(enabled, text, repeat = false) { press(key) },
             contentAlignment = Alignment.Center,
         ) {
-            if (icon != null) {
-                LIcon(icon, if (accent) T.accentFg else T.text, 26.dp)
-            } else {
-                Text(text, style = MaterialTheme.typography.titleSmall, color = T.accentFg, fontWeight = FontWeight.ExtraBold)
-            }
+            LIcon(icon, tint, 24.dp)
         }
         if (caption) {
+            Spacer(Modifier.height(4.dp))
             Text(text, style = MaterialTheme.typography.labelMedium, color = T.text2, maxLines = 1)
         }
+    }
+}
+
+/** A round on/off key (the keyboard). */
+@Composable
+private fun ToggleKey(@DrawableRes icon: Int, @StringRes words: Int, on: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val text = stringResource(words)
+    Box(
+        Modifier.size(58.dp).clip(CircleShape).background(if (on) T.accentBg else T.surface2)
+            .repeatPress(enabled, text, repeat = false, onPress = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        LIcon(icon, if (on) T.accentFg else T.text, 24.dp)
+    }
+}
+
+/** A media key in the media bar: an icon only, its words for TalkBack. */
+@Composable
+private fun FlatKey(@DrawableRes icon: Int, @StringRes words: Int, key: String, enabled: Boolean, press: (String) -> Unit) {
+    val text = stringResource(words)
+    Box(
+        Modifier.size(52.dp).clip(CircleShape).repeatPress(enabled, text, repeat = false) { press(key) },
+        contentAlignment = Alignment.Center,
+    ) {
+        LIcon(icon, T.text, 24.dp)
+    }
+}
+
+/** The keyboard: type here and Send puts the words in the TV's focused
+ *  box; Backspace and Enter are the TV's own keys. */
+@Composable
+private fun RemoteKeyboard(enabled: Boolean, onSend: (String) -> Unit, press: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val send = {
+        if (text.isNotBlank()) {
+            val t = text
+            text = ""
+            scope.launch { onSend(t) }
+        }
+        Unit
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            enabled = enabled,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text(stringResource(R.string.tvr_keyboard_hint)) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { send() }),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            RoundKey(R.drawable.ic_lucide_delete, R.string.tvr_backspace, "del", enabled, press, caption = true)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val sendText = stringResource(R.string.tvr_send_text)
+                Box(
+                    Modifier.size(58.dp).clip(CircleShape).background(T.accentBg)
+                        .repeatPress(enabled, sendText, repeat = false) { send() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LIcon(R.drawable.ic_lucide_send, T.accentFg, 24.dp)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(sendText, style = MaterialTheme.typography.labelMedium, color = T.text2, maxLines = 1)
+            }
+            RoundKey(R.drawable.ic_lucide_corner_down_left, R.string.tvr_enter, "enter", enabled, press, caption = true)
+        }
+        Muted(stringResource(R.string.tvr_keyboard_note))
     }
 }

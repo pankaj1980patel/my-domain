@@ -4,7 +4,7 @@
     <string name="tvr_title">टीवी रिमोट</string>
     <string name="tvr_hint">इस फ़ोन को %1$s के रिमोट की तरह इस्तेमाल करें। हर बटन दबाते ही टीवी तक पहुँचता है।</string>
     <string name="tvr_offline">%1$s से कनेक्शन नहीं है, इसलिए रिमोट बंद है। रोककर बाद में दबाया गया बटन ऐसा कुछ कर सकता है जो आप नहीं चाहते थे।</string>
-    <string name="tvr_needs">तीर, OK और Back के लिए %1$s पर Shizuku चाहिए, या Android 13 या उसके बाद में उसका एक्सेसिबिलिटी हेल्पर। वॉल्यूम और मीडिया बटन हमेशा काम करते हैं।</string>
+    <string name="tvr_needs">तीर, OK और Back के लिए %1$s पर Shizuku, या Android 13 या बाद में उसका Accessibility हेल्पर चाहिए। पावर, मेनू, सेटिंग्स, चैनल और लिखने के लिए Shizuku चाहिए। वॉल्यूम और मीडिया बटन हमेशा काम करते हैं।</string>
     <string name="tvr_up">ऊपर</string>
     <string name="tvr_down">नीचे</string>
     <string name="tvr_left">बाएँ</string>
@@ -28,4 +28,22 @@
     <string name="tv_receive_full">पूरा ऐप खोलें</string>
     <string name="tv_mode_receive">सिर्फ़ पाना</string>
     <string name="tv_mode_receive_hint">इस टीवी पर एक सादी स्क्रीन, जिसे आपके दूसरे डिवाइस चलाते हैं। यहाँ पूरा ऐप इस्तेमाल करने के लिए इसे बंद करें।</string>
+    <string name="tvr_power">पावर</string>
+    <string name="tvr_keyboard">कीबोर्ड</string>
+    <string name="tvr_menu">मेनू</string>
+    <string name="tvr_settings">सेटिंग्स</string>
+    <string name="tvr_vol">VOL</string>
+    <string name="tvr_ch">CH</string>
+    <string name="tvr_ch_up">चैनल ऊपर</string>
+    <string name="tvr_ch_down">चैनल नीचे</string>
+    <string name="tvr_rewind">पीछे करें</string>
+    <string name="tvr_fast_forward">आगे करें</string>
+    <string name="tvr_touchpad_hint">हिलाने के लिए स्वाइप करें, OK के लिए टैप करें</string>
+    <string name="tvr_mode_buttons">बटन</string>
+    <string name="tvr_mode_touchpad">टचपैड</string>
+    <string name="tvr_keyboard_hint">यहाँ लिखें, फिर भेजें</string>
+    <string name="tvr_backspace">बैकस्पेस</string>
+    <string name="tvr_send_text">भेजें</string>
+    <string name="tvr_enter">एंटर</string>
+    <string name="tvr_keyboard_note">शब्द टीवी पर खुले बॉक्स में जाते हैं। केवल सादे अंग्रेज़ी अक्षर, अंक और चिह्न लिखे जा सकते हैं।</string>
 </resources>

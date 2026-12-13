@@ -4,7 +4,7 @@
     <string name="tvr_title">TV remote</string>
     <string name="tvr_hint">Use this phone as the remote for %1$s. Each key goes to the TV as you press it.</string>
     <string name="tvr_offline">%1$s isn’t connected, so the remote is off. A key held back and pressed later could do something you didn’t mean.</string>
-    <string name="tvr_needs">Arrows, OK and Back need Shizuku on %1$s, or its Accessibility helper on Android 13 or later. Volume and media keys always work.</string>
+    <string name="tvr_needs">Arrows, OK and Back need Shizuku on %1$s, or its Accessibility helper on Android 13 or later. Power, Menu, Settings, channels and typing need Shizuku. Volume and media keys always work.</string>
     <string name="tvr_up">Up</string>
     <string name="tvr_down">Down</string>
     <string name="tvr_left">Left</string>
@@ -28,4 +28,22 @@
     <string name="tv_receive_full">Open the full app</string>
     <string name="tv_mode_receive">Receive only</string>
     <string name="tv_mode_receive_hint">A simple screen on this TV, driven from your other devices. Turn this off to use the whole app here.</string>
+    <string name="tvr_power">Power</string>
+    <string name="tvr_keyboard">Keyboard</string>
+    <string name="tvr_menu">Menu</string>
+    <string name="tvr_settings">Settings</string>
+    <string name="tvr_vol">VOL</string>
+    <string name="tvr_ch">CH</string>
+    <string name="tvr_ch_up">Channel up</string>
+    <string name="tvr_ch_down">Channel down</string>
+    <string name="tvr_rewind">Rewind</string>
+    <string name="tvr_fast_forward">Fast forward</string>
+    <string name="tvr_touchpad_hint">Swipe to move, tap for OK</string>
+    <string name="tvr_mode_buttons">Buttons</string>
+    <string name="tvr_mode_touchpad">Touchpad</string>
+    <string name="tvr_keyboard_hint">Type here, then Send</string>
+    <string name="tvr_backspace">Backspace</string>
+    <string name="tvr_send_text">Send</string>
+    <string name="tvr_enter">Enter</string>
+    <string name="tvr_keyboard_note">Words go into the box that’s open on the TV. Only plain English letters, numbers and signs can be typed.</string>
 </resources>

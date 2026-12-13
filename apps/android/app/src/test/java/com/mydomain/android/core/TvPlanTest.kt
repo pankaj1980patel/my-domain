@@ -108,6 +108,10 @@ class TvPlanTest {
             "dpad_up" to 19, "dpad_down" to 20, "dpad_left" to 21, "dpad_right" to 22, "dpad_center" to 23,
             "back" to 4, "home" to 3, "volume_up" to 24, "volume_down" to 25, "mute" to 164,
             "play_pause" to 85, "next" to 87, "previous" to 88,
+            // POWER 26, MENU 82, SETTINGS 176, CHANNEL_UP 166, CHANNEL_DOWN 167,
+            // MEDIA_REWIND 89, MEDIA_FAST_FORWARD 90, DEL 67, ENTER 66.
+            "power" to 26, "menu" to 82, "settings" to 176, "channel_up" to 166, "channel_down" to 167,
+            "rewind" to 89, "fast_forward" to 90, "del" to 67, "enter" to 66,
         )
         assertEquals(expect.keys, TvRemotePlan.KEYS.toSet())
         expect.forEach { (k, code) -> assertEquals(k, code, TvRemotePlan.keyCode(k)) }
@@ -116,9 +120,8 @@ class TvPlanTest {
 
     @Test
     fun unknownKeysAreRefused() {
-        assertNull(TvRemotePlan.keyCode("power"))
         assertNull(TvRemotePlan.keyCode("recents"))
-        assertEquals(TvRemotePlan.Route.NONE, TvRemotePlan.route("power", shizuku = true, helper = true, sdk = 34))
+        assertEquals(TvRemotePlan.Route.NONE, TvRemotePlan.route("recents", shizuku = true, helper = true, sdk = 34))
     }
 
     @Test
@@ -204,5 +207,21 @@ class TvPlanTest {
         listOf("link_up", "link_down", "file_sent", "clip_out", "msg_out", "link_downloaded_there", "key_changed").forEach {
             assertFalse(it, TvPlan.isReceived(it))
         }
+    }
+
+    @Test
+    fun powerAndMenuNeedShizukuButMediaKeysDoNot() {
+        assertEquals(TvRemotePlan.Route.NONE, TvRemotePlan.route("power", shizuku = false, helper = true, sdk = 34))
+        assertEquals(TvRemotePlan.Route.NONE, TvRemotePlan.route("menu", shizuku = false, helper = true, sdk = 34))
+        assertEquals(TvRemotePlan.Route.AUDIO, TvRemotePlan.route("rewind", shizuku = false, helper = false, sdk = 28))
+        assertEquals(TvRemotePlan.Route.AUDIO, TvRemotePlan.route("fast_forward", shizuku = false, helper = false, sdk = 28))
+    }
+
+    @Test
+    fun typedTextBecomesOneInputArgument() {
+        assertEquals("hello%sworld", TvRemotePlan.inputText("hello world"))
+        assertEquals("caf", TvRemotePlan.inputText("café"))
+        assertNull(TvRemotePlan.inputText("  "))
+        assertNull(TvRemotePlan.inputText("नमस्ते"))
     }
 }

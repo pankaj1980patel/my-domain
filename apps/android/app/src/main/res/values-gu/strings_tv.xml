@@ -4,7 +4,7 @@
     <string name="tvr_title">ટીવી રિમોટ</string>
     <string name="tvr_hint">આ ફોનને %1$s ના રિમોટ તરીકે વાપરો. દરેક બટન દબાવતાં જ ટીવી સુધી પહોંચે છે.</string>
     <string name="tvr_offline">%1$s કનેક્ટ નથી, તેથી રિમોટ બંધ છે. રોકી રાખેલું બટન પછીથી દબાય તો તમે ન ઇચ્છતા હો તે થઈ શકે.</string>
-    <string name="tvr_needs">તીર, OK અને Back માટે %1$s પર Shizuku જોઈએ, અથવા Android 13 કે પછીના પર તેનું એક્સેસિબિલિટી હેલ્પર. વૉલ્યુમ અને મીડિયા બટન હંમેશાં કામ કરે છે.</string>
+    <string name="tvr_needs">તીર, OK અને Back માટે %1$s પર Shizuku, અથવા Android 13 કે પછી તેનો Accessibility હેલ્પર જોઈએ. પાવર, મેનુ, સેટિંગ્સ, ચેનલ અને લખવા માટે Shizuku જોઈએ. વૉલ્યૂમ અને મીડિયા બટન હંમેશા ચાલે છે.</string>
     <string name="tvr_up">ઉપર</string>
     <string name="tvr_down">નીચે</string>
     <string name="tvr_left">ડાબે</string>
@@ -28,4 +28,22 @@
     <string name="tv_receive_full">આખી ઍપ ખોલો</string>
     <string name="tv_mode_receive">ફક્ત મેળવો</string>
     <string name="tv_mode_receive_hint">આ ટીવી પર એક સાદી સ્ક્રીન, જે તમારા બીજા ડિવાઇસથી ચાલે છે. અહીં આખી ઍપ વાપરવા આ બંધ કરો.</string>
+    <string name="tvr_power">પાવર</string>
+    <string name="tvr_keyboard">કીબોર્ડ</string>
+    <string name="tvr_menu">મેનુ</string>
+    <string name="tvr_settings">સેટિંગ્સ</string>
+    <string name="tvr_vol">VOL</string>
+    <string name="tvr_ch">CH</string>
+    <string name="tvr_ch_up">ચેનલ ઉપર</string>
+    <string name="tvr_ch_down">ચેનલ નીચે</string>
+    <string name="tvr_rewind">પાછળ</string>
+    <string name="tvr_fast_forward">આગળ</string>
+    <string name="tvr_touchpad_hint">ખસેડવા સ્વાઇપ કરો, OK માટે ટૅપ કરો</string>
+    <string name="tvr_mode_buttons">બટન</string>
+    <string name="tvr_mode_touchpad">ટચપૅડ</string>
+    <string name="tvr_keyboard_hint">અહીં લખો, પછી મોકલો</string>
+    <string name="tvr_backspace">બૅકસ્પેસ</string>
+    <string name="tvr_send_text">મોકલો</string>
+    <string name="tvr_enter">એન્ટર</string>
+    <string name="tvr_keyboard_note">શબ્દો ટીવી પર ખુલ્લા બૉક્સમાં જાય છે. ફક્ત સાદા અંગ્રેજી અક્ષરો, અંકો અને ચિહ્નો લખી શકાય છે.</string>
 </resources>

@@ -201,6 +201,8 @@ object Controls {
                         PhoneHelper.instance?.press(k) ?: false.also { SecureMode.blocked(ctx, fromName) }
                     }
                 }
+                // The TV remote's keyboard: words typed into the focused box.
+                "text" -> FormFactor.isTv(ctx) && TvRemote.type(ctx, args.optString("text"), fromName)
                 "wifi" -> WifiNetworks.run(ctx, args)
                 "locate" -> PhoneLocation.locate(ctx, fromName)
                 "screen_settings" -> ScreenSettings.run(ctx, args)

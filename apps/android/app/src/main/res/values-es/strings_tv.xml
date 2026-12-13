@@ -4,7 +4,7 @@
     <string name="tvr_title">Mando del televisor</string>
     <string name="tvr_hint">Usa este teléfono como mando de %1$s. Cada tecla llega al televisor en cuanto la pulsas.</string>
     <string name="tvr_offline">%1$s no está conectado, así que el mando está apagado. Una tecla retenida y pulsada después podría hacer algo que no querías.</string>
-    <string name="tvr_needs">Las flechas, OK y Atrás necesitan Shizuku en %1$s, o su ayudante de accesibilidad en Android 13 o posterior. Las teclas de volumen y multimedia siempre funcionan.</string>
+    <string name="tvr_needs">Las flechas, OK y Atrás necesitan Shizuku en %1$s, o su asistente de Accesibilidad en Android 13 o posterior. Encender, Menú, Ajustes, los canales y escribir necesitan Shizuku. El volumen y los botones multimedia siempre funcionan.</string>
     <string name="tvr_up">Arriba</string>
     <string name="tvr_down">Abajo</string>
     <string name="tvr_left">Izquierda</string>
@@ -28,4 +28,22 @@
     <string name="tv_receive_full">Abrir la app completa</string>
     <string name="tv_mode_receive">Solo recibir</string>
     <string name="tv_mode_receive_hint">Una pantalla sencilla en esta TV, que manejas desde tus otros dispositivos. Desactívalo para usar toda la app aquí.</string>
+    <string name="tvr_power">Encender/apagar</string>
+    <string name="tvr_keyboard">Teclado</string>
+    <string name="tvr_menu">Menú</string>
+    <string name="tvr_settings">Ajustes</string>
+    <string name="tvr_vol">VOL</string>
+    <string name="tvr_ch">CH</string>
+    <string name="tvr_ch_up">Canal arriba</string>
+    <string name="tvr_ch_down">Canal abajo</string>
+    <string name="tvr_rewind">Retroceder</string>
+    <string name="tvr_fast_forward">Avanzar</string>
+    <string name="tvr_touchpad_hint">Desliza para moverte, toca para OK</string>
+    <string name="tvr_mode_buttons">Botones</string>
+    <string name="tvr_mode_touchpad">Panel táctil</string>
+    <string name="tvr_keyboard_hint">Escribe aquí y pulsa Enviar</string>
+    <string name="tvr_backspace">Borrar</string>
+    <string name="tvr_send_text">Enviar</string>
+    <string name="tvr_enter">Intro</string>
+    <string name="tvr_keyboard_note">El texto va al cuadro abierto en la TV. Solo se pueden escribir letras sin acentos, números y signos.</string>
 </resources>

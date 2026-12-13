@@ -4,7 +4,7 @@
     <string name="tvr_title">टीव्ही रिमोट</string>
     <string name="tvr_hint">हा फोन %1$s चा रिमोट म्हणून वापरा. प्रत्येक बटण दाबताच ते टीव्हीपर्यंत पोहोचते.</string>
     <string name="tvr_offline">%1$s कनेक्ट नाही, म्हणून रिमोट बंद आहे. थांबवून नंतर दाबले गेलेले बटण तुम्हाला नको असलेले काहीतरी करू शकते.</string>
-    <string name="tvr_needs">बाण, OK आणि Back साठी %1$s वर Shizuku हवे, किंवा Android 13 किंवा नंतरच्यावर त्याचे ॲक्सेसिबिलिटी हेल्पर. आवाज आणि मीडिया बटणे नेहमी चालतात.</string>
+    <string name="tvr_needs">बाण, OK आणि Back साठी %1$s वर Shizuku, किंवा Android 13 किंवा नंतर त्याचा Accessibility हेल्पर लागतो. पॉवर, मेनू, सेटिंग्ज, चॅनेल आणि लिहिण्यासाठी Shizuku लागतो. आवाज आणि मीडिया बटणे नेहमी चालतात.</string>
     <string name="tvr_up">वर</string>
     <string name="tvr_down">खाली</string>
     <string name="tvr_left">डावीकडे</string>
@@ -28,4 +28,22 @@
     <string name="tv_receive_full">पूर्ण ॲप उघडा</string>
     <string name="tv_mode_receive">फक्त मिळवा</string>
     <string name="tv_mode_receive_hint">या टीव्हीवर एक साधी स्क्रीन, जी तुमच्या इतर डिव्हाइसवरून चालते. इथे पूर्ण ॲप वापरण्यासाठी हे बंद करा.</string>
+    <string name="tvr_power">पॉवर</string>
+    <string name="tvr_keyboard">कीबोर्ड</string>
+    <string name="tvr_menu">मेनू</string>
+    <string name="tvr_settings">सेटिंग्ज</string>
+    <string name="tvr_vol">VOL</string>
+    <string name="tvr_ch">CH</string>
+    <string name="tvr_ch_up">चॅनेल वर</string>
+    <string name="tvr_ch_down">चॅनेल खाली</string>
+    <string name="tvr_rewind">मागे</string>
+    <string name="tvr_fast_forward">पुढे</string>
+    <string name="tvr_touchpad_hint">हलवण्यासाठी स्वाइप करा, OK साठी टॅप करा</string>
+    <string name="tvr_mode_buttons">बटणे</string>
+    <string name="tvr_mode_touchpad">टचपॅड</string>
+    <string name="tvr_keyboard_hint">इथे लिहा, मग पाठवा</string>
+    <string name="tvr_backspace">बॅकस्पेस</string>
+    <string name="tvr_send_text">पाठवा</string>
+    <string name="tvr_enter">एंटर</string>
+    <string name="tvr_keyboard_note">शब्द टीव्हीवर उघड्या बॉक्समध्ये जातात. फक्त साधी इंग्रजी अक्षरे, अंक आणि चिन्हे लिहिता येतात.</string>
 </resources>

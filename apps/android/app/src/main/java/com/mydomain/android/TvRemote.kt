@@ -47,6 +47,18 @@ object TvRemote {
         }
     }
 
+    /** Type [text] into whatever box has focus on this TV (the remote's
+     *  keyboard): `input text` through Shizuku, plain ASCII only. */
+    fun type(ctx: Context, text: String, fromName: String): Boolean {
+        val arg = TvRemotePlan.inputText(text) ?: return false
+        if (!Privileged.ready()) {
+            Log.w(TAG, "text: no Shizuku")
+            return false
+        }
+        shell.execute { Privileged.run("input", "text", arg) }
+        return true
+    }
+
     /** Volume, mute and media keys with nothing privileged. */
     private fun audio(ctx: Context, key: String, code: Int): Boolean {
         val am = ctx.getSystemService(AudioManager::class.java) ?: return false

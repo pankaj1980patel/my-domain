@@ -98,6 +98,8 @@ object TvRemotePlan {
         "back", "home",
         "volume_up", "volume_down", "mute",
         "play_pause", "next", "previous",
+        "power", "menu", "settings", "channel_up", "channel_down",
+        "rewind", "fast_forward", "del", "enter",
     )
 
     /** Android key codes (`KeyEvent.KEYCODE_*`, written out so this stays pure). */
@@ -106,7 +108,12 @@ object TvRemotePlan {
         "back" to 4, "home" to 3,
         "volume_up" to 24, "volume_down" to 25, "mute" to 164,
         "play_pause" to 85, "next" to 87, "previous" to 88,
+        "power" to 26, "menu" to 82, "settings" to 176, "channel_up" to 166, "channel_down" to 167,
+        "rewind" to 89, "fast_forward" to 90, "del" to 67, "enter" to 66,
     )
+
+    /** Media keys the audio manager can play without Shizuku. */
+    private val MEDIA = setOf("play_pause", "next", "previous", "rewind", "fast_forward")
 
     /** The key code for [key], or null if the remote doesn't have it. */
     fun keyCode(key: String): Int? = CODES[key]
@@ -141,8 +148,17 @@ object TvRemotePlan {
         if (shizuku) return Route.SHELL
         val dpad = key.startsWith("dpad_")
         if (helper && (key == "back" || key == "home" || (dpad && sdk >= DPAD_GLOBAL_SDK))) return Route.HELPER
-        if (key.startsWith("volume_") || key == "mute" || key == "play_pause" || key == "next" || key == "previous") return Route.AUDIO
+        if (key.startsWith("volume_") || key == "mute" || key in MEDIA) return Route.AUDIO
         return Route.NONE
+    }
+
+    /** Typed words as one `input text` argument: `input` reads "%s" as a
+     *  space, and it can only type plain ASCII, so anything else is
+     *  dropped. Null when nothing typeable is left. */
+    fun inputText(text: String): String? {
+        val kept = text.filter { it.code in 0x20..0x7E }
+        if (kept.isBlank()) return null
+        return kept.replace(" ", "%s")
     }
 
     /** The remote can't do much: no Shizuku and no helper means only
