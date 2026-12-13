@@ -46,4 +46,6 @@
     <string name="tvr_send_text">Enviar</string>
     <string name="tvr_enter">Intro</string>
     <string name="tvr_keyboard_note">El texto va al cuadro abierto en la TV. Solo se pueden escribir letras sin acentos, números y signos.</string>
+    <string name="tvr_power_on">Encender</string>
+    <string name="tvr_power_off">Apagar</string>
 </resources>

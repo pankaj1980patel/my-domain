@@ -46,4 +46,6 @@
     <string name="tvr_send_text">அனுப்பு</string>
     <string name="tvr_enter">என்டர்</string>
     <string name="tvr_keyboard_note">சொற்கள் டிவியில் திறந்திருக்கும் பெட்டிக்குச் செல்லும். எளிய ஆங்கில எழுத்துகள், எண்கள், குறிகள் மட்டுமே தட்டச்சு செய்யலாம்.</string>
+    <string name="tvr_power_on">இயக்கு</string>
+    <string name="tvr_power_off">அணை</string>
 </resources>

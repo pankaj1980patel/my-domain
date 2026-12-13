@@ -46,4 +46,6 @@
     <string name="tvr_send_text">મોકલો</string>
     <string name="tvr_enter">એન્ટર</string>
     <string name="tvr_keyboard_note">શબ્દો ટીવી પર ખુલ્લા બૉક્સમાં જાય છે. ફક્ત સાદા અંગ્રેજી અક્ષરો, અંકો અને ચિહ્નો લખી શકાય છે.</string>
+    <string name="tvr_power_on">ચાલુ કરો</string>
+    <string name="tvr_power_off">બંધ કરો</string>
 </resources>

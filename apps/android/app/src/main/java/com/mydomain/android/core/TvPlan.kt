@@ -98,7 +98,7 @@ object TvRemotePlan {
         "back", "home",
         "volume_up", "volume_down", "mute",
         "play_pause", "next", "previous",
-        "power", "menu", "settings", "channel_up", "channel_down",
+        "power", "wake", "sleep", "menu", "settings", "channel_up", "channel_down",
         "rewind", "fast_forward", "del", "enter",
     )
 
@@ -108,7 +108,7 @@ object TvRemotePlan {
         "back" to 4, "home" to 3,
         "volume_up" to 24, "volume_down" to 25, "mute" to 164,
         "play_pause" to 85, "next" to 87, "previous" to 88,
-        "power" to 26, "menu" to 82, "settings" to 176, "channel_up" to 166, "channel_down" to 167,
+        "power" to 26, "wake" to 224, "sleep" to 223, "menu" to 82, "settings" to 176, "channel_up" to 166, "channel_down" to 167,
         "rewind" to 89, "fast_forward" to 90, "del" to 67, "enter" to 66,
     )
 

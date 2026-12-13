@@ -108,9 +108,9 @@ class TvPlanTest {
             "dpad_up" to 19, "dpad_down" to 20, "dpad_left" to 21, "dpad_right" to 22, "dpad_center" to 23,
             "back" to 4, "home" to 3, "volume_up" to 24, "volume_down" to 25, "mute" to 164,
             "play_pause" to 85, "next" to 87, "previous" to 88,
-            // POWER 26, MENU 82, SETTINGS 176, CHANNEL_UP 166, CHANNEL_DOWN 167,
+            // POWER 26, WAKEUP 224, SLEEP 223, MENU 82, SETTINGS 176, CHANNEL_UP 166, CHANNEL_DOWN 167,
             // MEDIA_REWIND 89, MEDIA_FAST_FORWARD 90, DEL 67, ENTER 66.
-            "power" to 26, "menu" to 82, "settings" to 176, "channel_up" to 166, "channel_down" to 167,
+            "power" to 26, "wake" to 224, "sleep" to 223, "menu" to 82, "settings" to 176, "channel_up" to 166, "channel_down" to 167,
             "rewind" to 89, "fast_forward" to 90, "del" to 67, "enter" to 66,
         )
         assertEquals(expect.keys, TvRemotePlan.KEYS.toSet())
