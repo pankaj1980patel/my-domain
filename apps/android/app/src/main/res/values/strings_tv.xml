@@ -46,4 +46,5 @@
     <string name="tvr_send_text">Send</string>
     <string name="tvr_enter">Enter</string>
     <string name="tvr_keyboard_note">Words go into the box that’s open on the TV. Only plain English letters, numbers and signs can be typed.</string>
+    <string name="tvr_help">Which keys need what</string>
 </resources>

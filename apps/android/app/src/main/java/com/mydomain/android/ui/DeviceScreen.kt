@@ -183,7 +183,7 @@ fun DeviceScreen(
                     Modifier.weight(1f).fillMaxSize(),
                     contentPadding = PaddingValues(end = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) { featureRows(node, name, st, features, available, openFeature) }
+                ) { featureRows(node, name, st, features, available, openFeature, grid = !tv) }
             }
         } else {
             LazyColumn(
@@ -194,7 +194,7 @@ fun DeviceScreen(
             ) {
                 item(key = "hero") { heroBlock() }
                 item(key = "cards") { QuickActions(node, name, st, available, send, openFeature) }
-                featureRows(node, name, st, features, available, openFeature)
+                featureRows(node, name, st, features, available, openFeature, grid = !tv)
             }
         }
     }
@@ -209,6 +209,7 @@ private fun LazyListScope.featureRows(
     features: List<DeviceFeature>,
     available: Set<String>,
     open: (DeviceFeature, String?) -> Unit,
+    grid: Boolean = false,
 ) {
     var first = true
     for (section in DeviceFeature.Section.entries) {
@@ -219,6 +220,25 @@ private fun LazyListScope.featureRows(
                 stringResource(sectionTitle(section)), Modifier.padding(top = 10.dp, start = 4.dp).semantics { heading() },
                 style = MaterialTheme.typography.labelLarge, color = T.text2,
             )
+        }
+        if (grid) {
+            // A phone: two to a line, so the page is half as long.
+            for (pair in here.chunked(2)) {
+                item(key = "features:${pair.joinToString { it.key }}") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for (f in pair) {
+                            val badge = if (f == DeviceFeature.Messages) Attention.newFrom(node) else 0
+                            FeatureCard(
+                                icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
+                                subtitle = featureSummary(f, node, name, st, available), badge = badge,
+                                modifier = Modifier.weight(1f),
+                            ) { open(f, null) }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            continue
         }
         for (f in here) {
             val focusFirst = first
@@ -264,6 +284,34 @@ private fun FeatureRow(
             }
             LIcon(R.drawable.ic_lucide_chevron_right, T.text3, 22.dp)
         }
+    }
+}
+
+/** A phone's half-width feature card: icon (and new-message count) on
+ *  top, the title, and what's in it now in two short lines. */
+@Composable
+private fun FeatureCard(
+    icon: Int,
+    hue: Hue,
+    title: String,
+    subtitle: String,
+    badge: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    SoftCard(modifier, onClick = onClick, padding = PaddingValues(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconBubble(icon, hue, 40.dp)
+            Spacer(Modifier.weight(1f))
+            if (badge > 0) {
+                Text(
+                    badge.toString(), color = T.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.background(T.primary, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Text(title, style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = T.text2, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -106,16 +106,18 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
     var keyboard by remember { mutableStateOf(false) }
     val enabled = live
 
+    var help by remember { mutableStateOf(false) }
     Tile(title = stringResource(R.string.tvr_title)) {
-        Muted(stringResource(if (live) R.string.tvr_hint else R.string.tvr_offline, name))
+        // Only what needs saying: offline. What each key needs is one tap away.
+        if (!live) Muted(stringResource(R.string.tvr_offline, name))
         Column(
             Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Top: Power · Buttons | Touchpad · Keyboard.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                RoundKey(R.drawable.ic_lucide_power, R.string.tvr_power, "power", enabled, press, tint = T.danger, bg = T.dangerSoft)
+                RoundKey(R.drawable.ic_lucide_power, R.string.tvr_power, "power", enabled, press, tint = T.danger, bg = T.dangerSoft, size = 52.dp)
                 ModeSwitch(touchpad, enabled) { touchpad = it; RemoteLayout.setTouchpad(ctx, it) }
                 ToggleKey(R.drawable.ic_lucide_keyboard, R.string.tvr_keyboard, keyboard, enabled) { keyboard = !keyboard }
             }
@@ -123,22 +125,24 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
                 RemoteKeyboard(enabled, onSend = { queue.trySend("text" to it) }, press = press)
             }
             if (touchpad) Touchpad(enabled, press) else DPad(enabled, press)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                RoundKey(R.drawable.ic_lucide_chevron_left, R.string.tvr_back, "back", enabled, press, caption = true)
-                RoundKey(R.drawable.ic_lucide_house, R.string.tvr_home, "home", enabled, press, caption = true)
-                RoundKey(R.drawable.ic_lucide_menu, R.string.tvr_menu, "menu", enabled, press, caption = true)
-            }
-            // The rockers, with Mute and Settings between them.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            // The rockers, with Back, Home, Menu and Mute, Settings between them.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Rocker(R.string.tvr_vol, "volume_up", "volume_down", R.string.tvr_vol_up, R.string.tvr_vol_down, enabled, press)
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    RoundKey(R.drawable.ic_lucide_volume_x, R.string.tvr_mute, "mute", enabled, press, caption = true)
-                    RoundKey(R.drawable.ic_lucide_settings, R.string.tvr_settings, "settings", enabled, press, caption = true)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        RoundKey(R.drawable.ic_lucide_chevron_left, R.string.tvr_back, "back", enabled, press, caption = true, size = 50.dp)
+                        RoundKey(R.drawable.ic_lucide_house, R.string.tvr_home, "home", enabled, press, caption = true, size = 50.dp)
+                        RoundKey(R.drawable.ic_lucide_menu, R.string.tvr_menu, "menu", enabled, press, caption = true, size = 50.dp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        RoundKey(R.drawable.ic_lucide_volume_x, R.string.tvr_mute, "mute", enabled, press, caption = true, size = 50.dp)
+                        RoundKey(R.drawable.ic_lucide_settings, R.string.tvr_settings, "settings", enabled, press, caption = true, size = 50.dp)
+                    }
                 }
                 Rocker(R.string.tvr_ch, "channel_up", "channel_down", R.string.tvr_ch_up, R.string.tvr_ch_down, enabled, press)
             }
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(T.surface2).padding(vertical = 6.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(T.surface2).padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
                 FlatKey(R.drawable.ic_lucide_rewind, R.string.tvr_rewind, "rewind", enabled, press)
@@ -148,7 +152,19 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
                 FlatKey(R.drawable.ic_lucide_fast_forward, R.string.tvr_fast_forward, "fast_forward", enabled, press)
             }
         }
-        Muted(stringResource(R.string.tvr_needs, name))
+        val helpText = stringResource(R.string.tvr_help)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .repeatPress(true, helpText, repeat = false) { help = !help }
+                .padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LIcon(R.drawable.ic_lucide_info, T.text3, 16.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(helpText, style = MaterialTheme.typography.labelMedium, color = T.text3)
+        }
+        if (help) Muted(stringResource(R.string.tvr_needs, name))
     }
 }
 
@@ -200,19 +216,19 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.coroutin
 /** The big round D-pad: four arrows round a ring and OK in the middle. */
 @Composable
 private fun DPad(enabled: Boolean, press: (String) -> Unit) {
-    val size = 250.dp
+    val size = 224.dp
     Box(
         Modifier.size(size).clip(CircleShape).background(T.surface2).border(1.dp, T.border, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        val arm = 78.dp
+        val arm = 70.dp
         ArrowZone(R.drawable.ic_lucide_chevron_up, R.string.tvr_up, "dpad_up", enabled, press, Modifier.align(Alignment.TopCenter).size(arm))
         ArrowZone(R.drawable.ic_lucide_chevron_down, R.string.tvr_down, "dpad_down", enabled, press, Modifier.align(Alignment.BottomCenter).size(arm))
         ArrowZone(R.drawable.ic_lucide_chevron_left, R.string.tvr_left, "dpad_left", enabled, press, Modifier.align(Alignment.CenterStart).size(arm))
         ArrowZone(R.drawable.ic_lucide_chevron_right, R.string.tvr_right, "dpad_right", enabled, press, Modifier.align(Alignment.CenterEnd).size(arm))
         val ok = stringResource(R.string.tvr_ok)
         Box(
-            Modifier.size(96.dp).clip(CircleShape).background(T.accentBg)
+            Modifier.size(86.dp).clip(CircleShape).background(T.accentBg)
                 .repeatPress(enabled, ok, repeat = false) { press("dpad_center") },
             contentAlignment = Alignment.Center,
         ) {
@@ -237,7 +253,7 @@ private fun Touchpad(enabled: Boolean, press: (String) -> Unit) {
     val pressNow by rememberUpdatedState(press)
     val label = stringResource(R.string.tvr_touchpad_hint)
     Box(
-        Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(28.dp)).background(T.surface2)
+        Modifier.fillMaxWidth().height(224.dp).clip(RoundedCornerShape(28.dp)).background(T.surface2)
             .border(1.dp, T.border, RoundedCornerShape(28.dp))
             .semantics { contentDescription = label }
             .pointerInput(enabled) {
@@ -318,16 +334,16 @@ private fun Rocker(
 ) {
     val shape: Shape = RoundedCornerShape(36.dp)
     Column(
-        Modifier.width(72.dp).clip(shape).background(T.surface2).border(1.dp, T.border, shape),
+        Modifier.width(64.dp).clip(shape).background(T.surface2).border(1.dp, T.border, shape),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val upText = stringResource(upWords)
         val downText = stringResource(downWords)
-        Box(Modifier.size(72.dp).repeatPress(enabled, upText, repeat = true) { press(up) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(64.dp).repeatPress(enabled, upText, repeat = true) { press(up) }, contentAlignment = Alignment.Center) {
             LIcon(R.drawable.ic_lucide_plus, T.text, 28.dp)
         }
         Text(stringResource(title), style = MaterialTheme.typography.labelLarge, color = T.text2, fontWeight = FontWeight.Bold)
-        Box(Modifier.size(72.dp).repeatPress(enabled, downText, repeat = true) { press(down) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(64.dp).repeatPress(enabled, downText, repeat = true) { press(down) }, contentAlignment = Alignment.Center) {
             LIcon(R.drawable.ic_lucide_minus, T.text, 28.dp)
         }
     }
