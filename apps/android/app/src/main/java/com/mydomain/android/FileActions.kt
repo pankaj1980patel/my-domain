@@ -88,10 +88,52 @@ object FileActions {
         } else if (sdk < Build.VERSION_CODES.Q) {
             add(SharedDir(SUBFOLDER, downloadDir(ctx).absolutePath))
         }
+        // All of it, once allowed (askFullAccess): first in the list.
+        if (fullAccess(ctx)) add(0, SharedDir(STORAGE, Environment.getExternalStorageDirectory().absolutePath))
         if (canReadMedia(ctx)) {
             add(SharedDir("Pictures", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES).absolutePath))
             add(SharedDir("Camera", File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Camera").absolutePath))
         }
+    }
+
+    /** The name the whole storage is shared under. */
+    const val STORAGE = "Storage"
+
+    /** It may read all of its shared storage: "All files access" on Android
+     *  11+, the storage permission before (this app targets Android 9). */
+    fun fullAccess(ctx: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else canReadMedia(ctx)
+
+    /**
+     * Another device ([fromName]) asked to browse all of this storage. With
+     * Shizuku it's granted at once (the app-op, the same switch as Android's
+     * page); otherwise Android's "All files access" page opens here (on
+     * screen, or allowed to draw over other apps), else a notification
+     * opens it. True if granted or asked.
+     */
+    fun askFullAccess(ctx: Context, fromName: String): Boolean {
+        if (fullAccess(ctx)) return true.also { shareFolders(ctx) }
+        val app = ctx.applicationContext
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        if (Privileged.ready() && Privileged.run("appops", "set", app.packageName, "MANAGE_EXTERNAL_STORAGE", "allow")) {
+            shareFolders(app)
+            Controls.onChange()
+            return true
+        }
+        val page = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${app.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if ((Core.visible || android.provider.Settings.canDrawOverlays(app)) && runCatching { app.startActivity(page) }.isSuccess) return true
+        val pi = PendingIntent.getActivity(app, 0, page, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(app, CH_FILES)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(app.getString(R.string.storage_ask_title, fromName))
+            .setContentText(app.getString(R.string.storage_ask_body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        runCatching { nm(app)?.notify(notifId("storage-ask"), n) }
+        return true
     }
 
     private fun canReadMedia(ctx: Context): Boolean {

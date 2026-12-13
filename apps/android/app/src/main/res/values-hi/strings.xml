@@ -2168,4 +2168,13 @@
     <string name="banner_open">कनेक्शन</string>
     <string name="devices_loading">आपके डिवाइस लोड हो रहे हैं…</string>
     <string name="onboard_device_joined">एक डिवाइस जुड़ गया। अगले चरण पर चलते हैं।</string>
+    <string name="phone_screen_control_it">इसे कंट्रोल करें</string>
+    <string name="phone_screen_control_asked">%1$s से कंट्रोल की अनुमति माँगी। अनुमति मिलने पर फिर दबाएँ।</string>
+    <string name="screen_control_ask_title">%1$s इस स्क्रीन को कंट्रोल करना चाहता है</string>
+    <string name="screen_control_ask_body">देखते समय इसे इस फ़ोन पर टैप और स्वाइप करने दें।</string>
+    <string name="browse_full_hint">%1$s सिर्फ़ कुछ फ़ोल्डर शेयर करता है। उसकी पूरी स्टोरेज देखने के लिए पूरी स्टोरेज की अनुमति माँगें।</string>
+    <string name="browse_full_ask">पूरी स्टोरेज की अनुमति माँगें</string>
+    <string name="browse_full_asked">%1$s से पूरी स्टोरेज की अनुमति माँगी। अनुमति मिलने पर उसके फ़ोल्डर फिर खोलें।</string>
+    <string name="storage_ask_title">%1$s इस डिवाइस की स्टोरेज देखना चाहता है</string>
+    <string name="storage_ask_body">इसकी अनुमति देने के लिए my-domain के लिए सभी फ़ाइलों का ऐक्सेस चालू करें।</string>
 </resources>

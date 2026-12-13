@@ -2200,4 +2200,13 @@
     <string name="banner_open">Conexiones</string>
     <string name="devices_loading">Cargando tus dispositivos…</string>
     <string name="onboard_device_joined">Se ha unido un dispositivo. Pasamos al siguiente paso.</string>
+    <string name="phone_screen_control_it">Controlarlo</string>
+    <string name="phone_screen_control_asked">Se pidió a %1$s que permita el control. Vuelve a pulsar cuando lo haga.</string>
+    <string name="screen_control_ask_title">%1$s quiere controlar esta pantalla</string>
+    <string name="screen_control_ask_body">Deja que toque y deslice en este teléfono mientras la ve.</string>
+    <string name="browse_full_hint">%1$s solo comparte algunas carpetas. Pídele todo su almacenamiento para ver todo lo que tiene.</string>
+    <string name="browse_full_ask">Pedir acceso a todo el almacenamiento</string>
+    <string name="browse_full_asked">Se pidió a %1$s acceso a todo su almacenamiento. Vuelve a abrir sus carpetas cuando lo permita.</string>
+    <string name="storage_ask_title">%1$s quiere ver el almacenamiento de este dispositivo</string>
+    <string name="storage_ask_body">Activa el acceso a todos los archivos para my-domain para permitirlo.</string>
 </resources>

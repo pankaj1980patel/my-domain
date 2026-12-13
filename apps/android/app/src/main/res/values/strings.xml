@@ -2171,4 +2171,13 @@
     <string name="banner_open">Connections</string>
     <string name="devices_loading">Loading your devices…</string>
     <string name="onboard_device_joined">A device joined. On to the next step.</string>
+    <string name="phone_screen_control_it">Control it</string>
+    <string name="phone_screen_control_asked">Asked %1$s to allow control. Press again once it does.</string>
+    <string name="screen_control_ask_title">%1$s wants to control this screen</string>
+    <string name="screen_control_ask_body">Allow it to tap and swipe on this phone while it watches.</string>
+    <string name="browse_full_hint">%1$s shares only some folders. Ask it for all of its storage to browse everything on it.</string>
+    <string name="browse_full_ask">Ask for full storage access</string>
+    <string name="browse_full_asked">Asked %1$s for full storage access. Open its folders again once it allows it.</string>
+    <string name="storage_ask_title">%1$s wants to browse this device’s storage</string>
+    <string name="storage_ask_body">Turn on All files access for my-domain to let it.</string>
 </resources>

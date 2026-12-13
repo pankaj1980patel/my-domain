@@ -153,6 +153,12 @@ fun DeviceScreen(node: String, onBack: () -> Unit, focus: String? = null, onHeal
     val prefs = remember { ctx.getSharedPreferences("md", Context.MODE_PRIVATE) }
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
+    // Its status, whichever tab opens first: tiles shown only for what it
+    // can do (Browse files needs its shared folders) wait for it. Over a
+    // live link only (asking would otherwise wake it by push), and again
+    // when one comes up.
+    val linked = Core.links.containsKey(node)
+    LaunchedEffect(node, linked) { if (linked) runCatching { Core.requestStatus(node) } }
     var editing by rememberSaveable(node, focus) { mutableStateOf(focus == "edit") }
     var menu by remember { mutableStateOf(false) }
     val list = rememberLazyListState()

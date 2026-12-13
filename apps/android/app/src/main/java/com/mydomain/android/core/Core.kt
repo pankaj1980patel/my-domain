@@ -116,6 +116,9 @@ data class DeviceStatus(
     val screenSend: Boolean = false,
     val helper: Boolean = false,
     val screenControl: Boolean = false,
+    /** An Android device that lets you browse all of its storage
+     *  (`storage_full`; null: it didn't say). */
+    val storageFull: Boolean? = null,
     /** A computer that plays this phone's audio (`audio_sink`; older ones
      *  would show the messages as chat). */
     val audioSink: Boolean = false,
@@ -764,6 +767,7 @@ object Core {
                     screenSend = st.optBoolean("screen_send", false),
                     helper = st.optBoolean("helper", false),
                     screenControl = st.optBoolean("screen_control", false),
+                    storageFull = if (st.has("storage_full")) st.optBoolean("storage_full") else null,
                     audioSink = st.optBoolean("audio_sink", false),
                     audioSource = st.optBoolean("audio_source", false),
                     platform = st.optString("platform").ifEmpty { null },

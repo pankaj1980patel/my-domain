@@ -104,12 +104,20 @@ object ScreenShare {
         Log.i(TAG, "asked to share the screen (app on screen: ${Core.visible}, sharing: ${svc != null})")
         val app = ctx.applicationContext
         channel(app)
+        // A TV: no "Start now" press needed (the owner already allowed this
+        // device to watch). Android skips its prompt for an app allowed
+        // PROJECT_MEDIA, which Shizuku can grant.
+        val tv = com.mydomain.android.ui.tv.FormFactor.isTv(app)
+        if (svc == null && tv) skipPrompt(app)
         val ask = Intent(app, ScreenConsentActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(ScreenConsentActivity.EXTRA_NODE, from)
         // Already sharing with another computer: ask by notification only
         // (never pop a screen over what you're showing).
-        if (svc == null && Core.visible && runCatching { app.startActivity(ask) }.onFailure { Log.w(TAG, "can't open the prompt: $it") }.isSuccess) return
+        // On screen, or a TV allowed to draw over other apps (skipPrompt):
+        // open it now; otherwise a notification asks.
+        val canOpen = Core.visible || (tv && android.provider.Settings.canDrawOverlays(app))
+        if (svc == null && canOpen && runCatching { app.startActivity(ask) }.onFailure { Log.w(TAG, "can't open the prompt: $it") }.isSuccess) return
         val pi = PendingIntent.getActivity(app, NOTE_ASK, ask, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val title = if (svc == null) R.string.screen_ask_title else R.string.screen_also_ask_title
         val n = NotificationCompat.Builder(app, CH)
@@ -160,7 +168,7 @@ object ScreenShare {
         if (events == null || !svc.isViewer(from)) return
         // Secure mode: say so here (once a while), with a way to turn it off.
         val helper = PhoneHelper.instance
-        if (helper == null) {
+        if (!canTouch()) {
             SecureMode.blocked(ctx, Core.peerName(from))
             return
         }
@@ -176,11 +184,81 @@ object ScreenShare {
                 ScreenTouch.toScreen(e.optInt("x2"), e.optInt("y2"), fw, fh, real.first, real.second) ?: continue
             } else from0
             val ms = if (kind == "swipe") e.optInt("ms", 300).toLong() else TAP_MS
-            if (!helper.touch(from0.first, from0.second, to.first, to.second, ms)) Log.w(TAG, "$kind not played")
+            val played = if (helper != null) {
+                helper.touch(from0.first, from0.second, to.first, to.second, ms)
+            } else {
+                // No helper: Shizuku's `input` plays it (a TV, where the helper is often off).
+                val (x, y) = from0
+                val (x2, y2) = to
+                touchShell.execute {
+                    if (kind == "tap") Privileged.run("input", "tap", "$x", "$y")
+                    else Privileged.run("input", "swipe", "$x", "$y", "$x2", "$y2", "$ms")
+                }
+                true
+            }
+            if (!played) Log.w(TAG, "$kind not played")
         }
     }
 
     private const val TAP_MS = 50L
+
+    /** [from], watching this screen, pressed "Control it". A TV (no
+     *  notification shade to flip "Allow control" in; its owner already let
+     *  that device watch) allows it at once; a phone asks its owner. */
+    fun controlAsked(ctx: Context, from: String): Boolean {
+        val svc = ScreenShareService.current ?: return false
+        if (from.isEmpty() || !svc.isViewer(from)) return false
+        if (!canTouch()) {
+            SecureMode.blocked(ctx, Core.peerName(from))
+            return false
+        }
+        if (svc.controlAllowed) return true
+        if (com.mydomain.android.ui.tv.FormFactor.isTv(ctx)) {
+            svc.setControl(true)
+            return true
+        }
+        val app = ctx.applicationContext
+        val allow = PendingIntent.getService(
+            app, 2,
+            Intent(app, ScreenShareService::class.java)
+                .setAction(ScreenShareService.ACTION_CONTROL)
+                .putExtra(ScreenShareService.EXTRA_ON, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(app, CH)
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle(app.getString(R.string.screen_control_ask_title, Core.peerName(from)))
+            .setContentText(app.getString(R.string.screen_control_ask_body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .addAction(0, app.getString(R.string.screen_allow_control), allow)
+            .build()
+        runCatching { app.getSystemService(NotificationManager::class.java)?.notify(NOTE_ASK, n) }
+        return true
+    }
+
+    @Volatile private var promptSkipped = false
+
+    /** Allow this app to capture the screen without Android's "Start now"
+     *  (the PROJECT_MEDIA app-op, set through Shizuku; once per run). */
+    private fun skipPrompt(app: Context) {
+        if (promptSkipped || !Privileged.ready()) return
+        promptSkipped = Privileged.run("appops", "set", app.packageName, "PROJECT_MEDIA", "allow")
+        // Drawing over other apps lets it open the share's start while
+        // another app is on the TV (background starts are blocked otherwise).
+        if (!android.provider.Settings.canDrawOverlays(app)) {
+            Privileged.run("appops", "set", app.packageName, "SYSTEM_ALERT_WINDOW", "allow")
+        }
+        Log.i(TAG, "capture prompt ${if (promptSkipped) "skipped from now on" else "still asked (appops failed)"}")
+    }
+
+    /** Taps and swipes can be played here: the helper, or Shizuku. */
+    fun canTouch(): Boolean = PhoneHelper.instance != null || Privileged.ready()
+
+    /** Shizuku's `input` runs one process per touch: in order, off the caller. */
+    private val touchShell = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "screen-touch").apply { isDaemon = true }
+    }
 
     /** The whole screen in pixels, as it's turned now. */
     @Suppress("DEPRECATION")
@@ -289,6 +367,10 @@ class ScreenShareService : Service() {
     private var reader: ImageReader? = null
     /** The picture's pixels, reused (the share's thread only). */
     private var frameBitmap: Bitmap? = null
+    /** The last picture sent, and when: a still screen makes no new ones,
+     *  and a viewer that hears nothing for a while takes it as stopped. */
+    private var lastJpeg: ByteArray? = null
+    private var lastSentAt = 0L
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
     private var screenOff: BroadcastReceiver? = null
@@ -353,6 +435,7 @@ class ScreenShareService : Service() {
         current = this
         ResourceLedger.hold(ResourceBook.Kind.SERVICE, "ScreenShareService")
         controlAllowed = false
+        Log.i(TAG, "sharing: control ${if (controlAllowed) "allowed" else "off"} (tv ${com.mydomain.android.ui.tv.FormFactor.isTv(this)}, shizuku ${Privileged.ready()}, helper ${PhoneHelper.instance != null})")
         graceUntil = System.currentTimeMillis() + START_GRACE_MS
         lastWatched = 0L
         val t = HandlerThread("screen-share").also { it.start() }
@@ -393,6 +476,8 @@ class ScreenShareService : Service() {
                 if (current === this@ScreenShareService) h.postDelayed(this, EVERY_MS)
             }
         })
+        // Viewers added before the prompt was answered hear the control state now.
+        changed()
     }
 
     fun isViewer(node: String) = node in viewers
@@ -430,7 +515,7 @@ class ScreenShareService : Service() {
     fun setControl(on: Boolean) {
         val was = controlAllowed
         // Taps need the helper; without it there's nothing to allow.
-        controlAllowed = on && PhoneHelper.instance != null
+        controlAllowed = on && ScreenShare.canTouch()
         changed()
         if (was && !controlAllowed) SecureMode.controlEnded(this, wasAllowed = true)
     }
@@ -462,7 +547,15 @@ class ScreenShareService : Service() {
             return
         }
         lastWatched = now
-        val image = r.acquireLatestImage() ?: return
+        val image = r.acquireLatestImage()
+        if (image == null) {
+            val again = lastJpeg
+            if (again != null && now - lastSentAt >= RESEND_MS) {
+                lastSentAt = now
+                ffi("screenFrameTo") { engine.screenFrameTo(again, to) }
+            }
+            return
+        }
         val jpeg = try { runCatching {
             val plane = image.planes[0]
             val padded = plane.rowStride / plane.pixelStride
@@ -482,7 +575,11 @@ class ScreenShareService : Service() {
         }.getOrNull() } finally {
             runCatching { image.close() }
         }
-        if (jpeg != null) ffi("screenFrameTo") { engine.screenFrameTo(jpeg, to) }
+        if (jpeg != null) {
+            lastJpeg = jpeg
+            lastSentAt = now
+            ffi("screenFrameTo") { engine.screenFrameTo(jpeg, to) }
+        }
     }
 
     /** Tell computers that understand it that the sharing stopped. */
@@ -554,6 +651,9 @@ class ScreenShareService : Service() {
         private const val WIDTH = 720
         private const val QUALITY = 50
         private const val EVERY_MS = 500L
+        /** A still screen's picture again this often (the viewer calls a
+         *  share stopped after 6 s without one: PhoneScreenPlan.STALE_MS). */
+        private const val RESEND_MS = 2_000L
         /** Time for a computer to start watching after the share starts
          *  (it hears the offer, or Android's prompt was answered). */
         private const val START_GRACE_MS = 20_000L

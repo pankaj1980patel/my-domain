@@ -106,6 +106,22 @@ fun BrowseTile(node: String, name: String) {
             GhostButton(stringResource(R.string.browse_close), { open = false }, small = true)
         }
         error?.let { Muted(browseError(it), Modifier.announce()) }
+        // It shares only some folders: ask it for all of its storage.
+        val st = Core.deviceStatus[node]
+        if (root.isEmpty() && st?.storageFull == false && "storage_access" in st.actions) {
+            Muted(stringResource(R.string.browse_full_hint, name))
+            SoftButton(stringResource(R.string.browse_full_ask), {
+                scope.launch {
+                    try {
+                        Core.runAction(node, "storage_access")
+                        if (Core.deviceStatus[node]?.storageFull == true) list("", "")
+                        else toast(ctx.getString(R.string.browse_full_asked, name))
+                    } catch (e: Exception) {
+                        toast(friendlyError(e))
+                    }
+                }
+            }, Modifier.fillMaxWidth(), icon = R.drawable.ic_lucide_folder)
+        }
         if (waiting && entries.isEmpty()) Muted(stringResource(R.string.browse_loading), Modifier.announce())
         if (!waiting && error == null && entries.isEmpty()) {
             Muted(stringResource(if (root.isEmpty()) R.string.browse_none_shared else R.string.browse_empty))

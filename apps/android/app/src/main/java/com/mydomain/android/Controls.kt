@@ -86,7 +86,7 @@ object Controls {
 
     private fun allActions(): JSONArray = JSONArray().apply {
         if (torchId != null) put("flashlight")
-        put("volume"); put("media"); put("ringer"); put("launch"); put("search")
+        put("volume"); put("media"); put("ringer"); put("launch"); put("search"); put("screen_control"); put("storage_access")
         if (hasPhone) put("dial")
         put("keep_awake")
         put("radio")
@@ -113,13 +113,17 @@ object Controls {
         ScreenSettings.state(ctx, o)
         LostMode.state(ctx, o)
         DndWatch.state(ctx, o)
-        o.put("helper", PhoneHelper.instance != null)
+        // A TV with Shizuku plays keys, taps and swipes without the helper
+        // (TvRemote, ScreenShare.canTouch): viewers may offer control.
+        o.put("helper", PhoneHelper.instance != null || (com.mydomain.android.ui.tv.FormFactor.isTv(ctx) && Privileged.ready()))
         // The helper is off on purpose (Secure mode, so banking apps work):
         // computers say so instead of "turn it on in Accessibility".
         if (SecureMode.isOn(ctx)) o.put("secure_mode", true)
         // It can share its screen from here (screen_offer) and take taps
         // and swipes on it; control is allowed now (the share's own switch).
         o.put("screen_send", true)
+        // All of its storage can be browsed (or "storage_access" asks).
+        o.put("storage_full", FileActions.fullAccess(ctx))
         o.put("screen_control", ScreenShareService.current?.controlAllowed == true)
         if (torchId != null) o.put("torch", torchOn)
         DeviceActions.awakeUntil.takeIf { it > System.currentTimeMillis() }?.let { o.put("awake_until", it / 1000) }
@@ -136,7 +140,7 @@ object Controls {
     }
 
     /** Run action [name]; returns false if it's unknown or couldn't be done. */
-    fun run(ctx: Context, name: String, args: JSONObject, fromName: String = ""): Boolean {
+    fun run(ctx: Context, name: String, args: JSONObject, fromName: String = "", from: String = ""): Boolean {
         val am = ctx.getSystemService(AudioManager::class.java)
         val ok = runCatching {
             when (name) {
@@ -183,6 +187,10 @@ object Controls {
                 "search" -> DeviceActions.search(ctx, fromName, args.optString("app"), args.optString("query"))
                 "keep_awake" -> DeviceActions.keepAwake(ctx, args.optInt("minutes", 0))
                 "radio" -> args.has("on") && Radios.set(ctx, fromName, args.optString("what"), args.optBoolean("on"))
+                // A viewer of this screen asks to control it (its "Control it").
+                "screen_control" -> ScreenShare.controlAsked(ctx, from)
+                // Another device's Files tab asks to browse all of this storage.
+                "storage_access" -> FileActions.askFullAccess(ctx, fromName)
                 "key" -> {
                     val k = args.optString("key")
                     // A TV plays its remote's keys (D-pad, volume, media, Back,

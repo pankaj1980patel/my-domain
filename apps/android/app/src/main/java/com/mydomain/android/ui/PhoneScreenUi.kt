@@ -94,6 +94,7 @@ private fun controlHint(c: PhoneScreenPlan.Control, name: String): String? = whe
  */
 @Composable
 fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     val name = Core.peerName(node)
@@ -130,6 +131,10 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
             delay(RENEW_MS)
         }
     }
+    // Status is asked for, never pushed: once when the picture starts, so
+    // this shows whether control is on for this share.
+    val showing = frame != null
+    LaunchedEffect(node, round, showing) { if (showing) runCatching { Core.requestStatus(node) } }
     DisposableEffect(node) {
         onDispose {
             AppScope.bg("screen unwatch") { Core.screenWatch(node, false) }
@@ -138,10 +143,17 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
     }
     BackHandler(onBack = onClose)
 
-    val keys = control == PhoneScreenPlan.Control.OK
+    // A TV takes its remote's keys (D-pad, OK, Back, Home) whenever it's
+    // linked, control or not (TvRemote): the arrows below steer it.
+    val tv = com.mydomain.android.core.DeviceKinds.kinds[node]?.form == "tv"
+    val tvKeys = tv && Core.links.containsKey(node)
+    val keys = control == PhoneScreenPlan.Control.OK || tvKeys
+    // In order: one press after another, as on a remote.
+    val keyOrder = remember { kotlinx.coroutines.sync.Mutex() }
     val key = { k: String ->
         scope.launch {
-            try { Core.runAction(node, "key", JSONObject().put("key", k)) } catch (e: Exception) { toast(friendlyError(e)) }
+            keyOrder.lock()
+            try { Core.runAction(node, "key", JSONObject().put("key", k)) } catch (e: Exception) { toast(friendlyError(e)) } finally { keyOrder.unlock() }
         }
         Unit
     }
@@ -206,11 +218,42 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
                 }
             }
         }
-        controlHint(control, name)?.let { Muted(it, Modifier.fillMaxWidth(), center = true) }
+        val canAsk = control == PhoneScreenPlan.Control.NOT_ALLOWED && frame != null
+        if (!canAsk) controlHint(control, name)?.let { Muted(it, Modifier.fillMaxWidth(), center = true) }
+        // Not allowed yet: ask for it. A TV allows it at once; a phone asks
+        // its owner (then this checks back a few times while they answer).
+        if (canAsk) {
+            SoftButton(stringResource(R.string.phone_screen_control_it), {
+                scope.launch {
+                    try {
+                        // Asks, then reads its status once (runAction).
+                        Core.runAction(node, "screen_control")
+                        if (controlOf(Core.deviceStatus[node]) != PhoneScreenPlan.Control.OK) {
+                            toast(ctx.getString(R.string.phone_screen_control_asked, name))
+                        }
+                    } catch (e: Exception) {
+                        toast(friendlyError(e))
+                    }
+                }
+            }, Modifier.align(Alignment.CenterHorizontally), icon = R.drawable.ic_lucide_mouse_pointer_2)
+        }
+        if (tv) {
+            // The TV's D-pad: arrows round OK.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                KeyButton(R.drawable.ic_lucide_arrow_left, stringResource(R.string.tvr_left), tvKeys) { key("dpad_left") }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    KeyButton(R.drawable.ic_lucide_arrow_up, stringResource(R.string.tvr_up), tvKeys) { key("dpad_up") }
+                    SoftButton(stringResource(R.string.tvr_ok), { key("dpad_center") }, enabled = tvKeys)
+                    KeyButton(R.drawable.ic_lucide_arrow_down, stringResource(R.string.tvr_down), tvKeys) { key("dpad_down") }
+                }
+                KeyButton(R.drawable.ic_lucide_arrow_right, stringResource(R.string.tvr_right), tvKeys) { key("dpad_right") }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            KeyButton(R.drawable.ic_lucide_arrow_left, stringResource(R.string.phone_screen_back), keys) { key("back") }
+            KeyButton(if (tv) R.drawable.ic_lucide_chevron_left else R.drawable.ic_lucide_arrow_left, stringResource(R.string.phone_screen_back), keys) { key("back") }
             KeyButton(R.drawable.ic_lucide_house, stringResource(R.string.phone_screen_home), keys) { key("home") }
-            KeyButton(R.drawable.ic_lucide_square, stringResource(R.string.phone_screen_recents), keys) { key("recents") }
+            // A TV has no recent-apps key.
+            if (!tv) KeyButton(R.drawable.ic_lucide_square, stringResource(R.string.phone_screen_recents), keys) { key("recents") }
             Spacer(Modifier.width(8.dp))
             KeyButton(R.drawable.ic_lucide_x, stringResource(R.string.phone_screen_close), true, onClose)
         }

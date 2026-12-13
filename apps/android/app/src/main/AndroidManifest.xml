@@ -13,6 +13,9 @@
         android:protectionLevel="dangerous" />
 
     <!-- LAN networking + multicast discovery -->
+    <!-- A TV (granted through Shizuku): open the screen-share start from the
+         background, so a phone can watch while another app is on the TV. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -68,6 +71,11 @@
     <!-- No maxSdkVersion: targeting Android 9, this is the photo permission
          on every phone (see Sdk.kt). -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- "All files access" (Android 11+): only when you ask for it from
+         another device's Files tab, so it can browse all of this storage
+         (FileActions.askFullAccess). Never asked for by itself. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
     <!-- Switch Wi-Fi (targeting Android 9 allows it; Radios.kt). -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <!-- Android shows Wi-Fi scan results only to apps with this

@@ -2171,4 +2171,13 @@
     <string name="banner_open">કનેક્શન</string>
     <string name="devices_loading">તમારા ડિવાઇસ લોડ થઈ રહ્યા છે…</string>
     <string name="onboard_device_joined">એક ડિવાઇસ જોડાયું. આગળના પગલે જઈએ.</string>
+    <string name="phone_screen_control_it">તેને કંટ્રોલ કરો</string>
+    <string name="phone_screen_control_asked">%1$s પાસે કંટ્રોલની મંજૂરી માંગી. મંજૂરી મળે પછી ફરી દબાવો.</string>
+    <string name="screen_control_ask_title">%1$s આ સ્ક્રીનને કંટ્રોલ કરવા માંગે છે</string>
+    <string name="screen_control_ask_body">જોતી વખતે તેને આ ફોન પર ટૅપ અને સ્વાઇપ કરવા દો.</string>
+    <string name="browse_full_hint">%1$s ફક્ત થોડા ફોલ્ડર શેર કરે છે. તેમાંનું બધું જોવા તેની આખી સ્ટોરેજની મંજૂરી માંગો.</string>
+    <string name="browse_full_ask">આખી સ્ટોરેજની મંજૂરી માંગો</string>
+    <string name="browse_full_asked">%1$s પાસે આખી સ્ટોરેજની મંજૂરી માંગી. મંજૂરી મળે પછી તેના ફોલ્ડર ફરી ખોલો.</string>
+    <string name="storage_ask_title">%1$s આ ડિવાઇસની સ્ટોરેજ જોવા માંગે છે</string>
+    <string name="storage_ask_body">મંજૂરી આપવા my-domain માટે બધી ફાઇલોનો ઍક્સેસ ચાલુ કરો.</string>
 </resources>

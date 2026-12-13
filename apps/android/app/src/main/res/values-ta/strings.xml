@@ -2171,4 +2171,13 @@
     <string name="banner_open">இணைப்புகள்</string>
     <string name="devices_loading">உங்கள் சாதனங்கள் ஏற்றப்படுகின்றன…</string>
     <string name="onboard_device_joined">ஒரு சாதனம் சேர்ந்தது. அடுத்த படிக்குச் செல்கிறோம்.</string>
+    <string name="phone_screen_control_it">இதைக் கட்டுப்படுத்து</string>
+    <string name="phone_screen_control_asked">%1$s-இடம் கட்டுப்பாட்டு அனுமதி கேட்கப்பட்டது. அனுமதித்ததும் மீண்டும் அழுத்தவும்.</string>
+    <string name="screen_control_ask_title">%1$s இந்தத் திரையைக் கட்டுப்படுத்த விரும்புகிறது</string>
+    <string name="screen_control_ask_body">பார்க்கும்போது இந்த ஃபோனில் தட்டவும் தேய்க்கவும் அனுமதிக்கவும்.</string>
+    <string name="browse_full_hint">%1$s சில கோப்புறைகளை மட்டுமே பகிர்கிறது. அதில் உள்ள அனைத்தையும் பார்க்க முழுச் சேமிப்பக அனுமதி கேட்கவும்.</string>
+    <string name="browse_full_ask">முழுச் சேமிப்பக அனுமதி கேள்</string>
+    <string name="browse_full_asked">%1$s-இடம் முழுச் சேமிப்பக அனுமதி கேட்கப்பட்டது. அனுமதித்ததும் அதன் கோப்புறைகளை மீண்டும் திறக்கவும்.</string>
+    <string name="storage_ask_title">%1$s இந்தச் சாதனத்தின் சேமிப்பகத்தைப் பார்க்க விரும்புகிறது</string>
+    <string name="storage_ask_body">அனுமதிக்க my-domain-க்கு அனைத்துக் கோப்பு அணுகலை இயக்கவும்.</string>
 </resources>
