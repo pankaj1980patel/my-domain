@@ -93,8 +93,8 @@ The Mac can build and install the app too (SDK in `~/Library/Android/sdk`,
 
 ```sh
 cd apps/android
-JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew assembleDebug -Prust.targets=arm64
-~/Library/Android/sdk/platform-tools/adb install -r app/build/outputs/apk/debug/app-debug.apk
+JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew assembleFullDebug -Prust.targets=arm64
+~/Library/Android/sdk/platform-tools/adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk
 ```
 
 `-Prust.targets=arm64` builds the core for the phone only (the default

@@ -164,7 +164,8 @@ private val SETTINGS_SECTIONS = listOf(
  *  app runs, so they're built once). */
 private fun staticFindables(ctx: Context, topics: List<HelpTopic>): List<Findable> {
     val settings = ctx.getString(R.string.tab_settings)
-    val sections = SETTINGS_SECTIONS.map { s ->
+    // Secure mode turns the phone helper off: not in the sideload build.
+    val sections = SETTINGS_SECTIONS.filter { com.mydomain.android.Flavor.sensitiveServices || it.id != "secure-mode" }.map { s ->
         Findable(
             FoundKind.SETTINGS, s.id, ctx.getString(s.title), settings,
             s.words.joinToString(" ") { ctx.getString(it) },

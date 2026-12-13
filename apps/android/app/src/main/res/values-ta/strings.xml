@@ -637,6 +637,7 @@
     <string name="secure_switch">பாதுகாப்பு பயன்முறை (ஃபோன் உதவியாளர் அணைப்பு)</string>
     <string name="secure_state_on">பாதுகாப்பு பயன்முறை இயக்கத்தில்: ஃபோன் உதவியாளர் அணைக்கப்பட்டுள்ளது, அதனால் வங்கி ஆப்கள் வேலை செய்யும்.</string>
     <string name="secure_state_turning_off">ஃபோன் உதவியாளர் அணைக்கப்படுகிறது…</string>
+    <string name="sideload_helper_missing">my-domain இன் இந்தப் பதிவிறக்கத்தில் ஃபோன் உதவியாளரும் அறிவிப்பு அணுகலும் இல்லை: இவற்றைக் கேட்கும் பதிவிறக்கிய ஆப்களை Google Play Protect தடுக்கிறது. கீழே உள்ள Shizuku மூலம் உங்கள் கணினிகள் இந்த ஃபோனின் ரேடியோக்களை இன்னும் மாற்றலாம்.</string>
     <string name="secure_state_helper_on">பாதுகாப்பு பயன்முறை அணைப்பில்: ஃபோன் உதவியாளர் இயக்கத்தில் உள்ளது.</string>
     <string name="secure_state_helper_off">ஃபோன் உதவியாளர் அணைக்கப்பட்டுள்ளது.</string>
     <string name="secure_tile_hint">விரைவு அமைப்புகளிலும்: உங்கள் டைல்களைத் திருத்தி பாதுகாப்பு பயன்முறையைச் சேருங்கள்.</string>

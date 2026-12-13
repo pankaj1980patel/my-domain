@@ -51,6 +51,27 @@ android {
         }
     }
 
+    // Two builds of the same app (same id, same signature):
+    //  - sideload: the APK on GitHub Releases. Leaves out notification
+    //    access and the Accessibility "phone helper", which Google Play
+    //    Protect's enhanced fraud protection blocks outright in apps
+    //    installed from a browser, chat app or file manager.
+    //  - full: everything (src/full/AndroidManifest.xml), installed with
+    //    adb or from a store. The default for local builds.
+    // BuildConfig.SENSITIVE_SERVICES tells the code which (Flavor.kt).
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("full") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "SENSITIVE_SERVICES", "true")
+        }
+        create("sideload") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SENSITIVE_SERVICES", "false")
+        }
+    }
+
     buildTypes {
         release {
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
@@ -160,12 +181,13 @@ cargo {
 // never trust the merge's up-to-date check: on 2026-11-02 we found every APK
 // for a day had shipped a stale (pre-QUIC) libmydomain_net.so because
 // mergeDebugJniLibFolders kept reporting UP-TO-DATE. Re-merging is a cheap copy.
+// Task names carry the flavor (mergeSideloadReleaseJniLibFolders, ...).
 tasks.whenTaskAdded {
-    if (name == "mergeDebugJniLibFolders" || name == "mergeReleaseJniLibFolders") {
+    if (name.matches(Regex("merge\\w*(Debug|Release)JniLibFolders"))) {
         dependsOn("cargoBuild")
         outputs.upToDateWhen { false }
     }
-    if (name == "compileDebugKotlin" || name == "compileReleaseKotlin") {
+    if (name.matches(Regex("compile\\w*(Debug|Release)Kotlin"))) {
         dependsOn("generateUniffiBindings")
     }
     // Anything that reads the assets (merge, lint) after the help copy.

@@ -637,6 +637,7 @@
     <string name="secure_switch">સુરક્ષિત મોડ (ફોન હેલ્પર બંધ)</string>
     <string name="secure_state_on">સુરક્ષિત મોડ ચાલુ છે: ફોન હેલ્પર બંધ છે, તેથી બેંકિંગ ઍપ્સ કામ કરશે.</string>
     <string name="secure_state_turning_off">ફોન હેલ્પર બંધ થઈ રહ્યું છે…</string>
+    <string name="sideload_helper_missing">my-domain ના આ ડાઉનલોડમાં ફોન હેલ્પર અને નોટિફિકેશન ઍક્સેસ નથી: Google Play Protect આ માગતી ડાઉનલોડ કરેલી ઍપ્સ બ્લૉક કરે છે. નીચેના Shizuku થી તમારા કમ્પ્યુટર હજુ પણ આ ફોનના રેડિયો બદલી શકે છે.</string>
     <string name="secure_state_helper_on">સુરક્ષિત મોડ બંધ છે: ફોન હેલ્પર ચાલુ છે.</string>
     <string name="secure_state_helper_off">ફોન હેલ્પર બંધ છે.</string>
     <string name="secure_tile_hint">ક્વિક સેટિંગ્સમાં પણ: તમારી ટાઇલ્સ સંપાદિત કરો અને સુરક્ષિત મોડ ઉમેરો.</string>

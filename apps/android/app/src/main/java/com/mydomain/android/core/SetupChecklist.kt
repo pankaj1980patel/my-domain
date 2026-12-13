@@ -16,10 +16,13 @@ enum class SetupItem(
     val needsTarget: Boolean = false,
     /** Shown with an explanation only: its state can't be read. */
     val infoOnly: Boolean = false,
+    /** Needs a service only the "full" build declares (Flavor.kt): not
+     *  listed at all in the sideload build. */
+    val sensitive: Boolean = false,
 ) {
     NOTIFICATIONS,
-    NOTIFICATION_ACCESS,
-    ACCESSIBILITY_HELPER,
+    NOTIFICATION_ACCESS(sensitive = true),
+    ACCESSIBILITY_HELPER(sensitive = true),
     BATTERY,
     /** The phone maker's autostart / background page ([OemAutostart]):
      *  only on makers that have one; its state can't be read. */
@@ -46,6 +49,8 @@ class SetupChecklist(
     /** `Build.MANUFACTURER` and `Build.BRAND` (the autostart page). */
     private val manufacturer: String = "",
     private val brand: String = "",
+    /** This build has notification access and the phone helper (Flavor.kt). */
+    private val sensitiveServices: Boolean = true,
 ) {
 
     /** [item] matters on this phone (Android version, app target, maker). */
@@ -56,9 +61,10 @@ class SetupChecklist(
     /** Every item, in display order: the ones that apply first (in the
      *  enum's order, which never changes as you turn things on), then the
      *  explain-only ones, then those not needed on this Android version.
+     *  Items this build can't offer ([SetupItem.sensitive]) are left out.
      *  [isOn] is asked only for items that apply and can be read. */
     fun rows(isOn: (SetupItem) -> Boolean): List<SetupRow> {
-        val all = SetupItem.entries.map { item ->
+        val all = SetupItem.entries.filter { sensitiveServices || !it.sensitive }.map { item ->
             val status = when {
                 !applies(item) -> SetupStatus.NOT_NEEDED
                 item.infoOnly -> SetupStatus.INFO

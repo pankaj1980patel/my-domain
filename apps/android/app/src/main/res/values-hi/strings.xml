@@ -637,6 +637,7 @@
     <string name="secure_switch">सुरक्षित मोड (फ़ोन हेल्पर बंद)</string>
     <string name="secure_state_on">सुरक्षित मोड चालू है: फ़ोन हेल्पर बंद है, इसलिए बैंकिंग ऐप काम करेंगे।</string>
     <string name="secure_state_turning_off">फ़ोन हेल्पर बंद हो रहा है…</string>
+    <string name="sideload_helper_missing">my-domain के इस डाउनलोड में फ़ोन हेल्पर और नोटिफ़िकेशन ऐक्सेस नहीं है: Google Play Protect इन्हें मांगने वाले डाउनलोड किए गए ऐप ब्लॉक करता है। नीचे Shizuku से आपके कंप्यूटर अब भी इस फ़ोन के रेडियो बदल सकते हैं।</string>
     <string name="secure_state_helper_on">सुरक्षित मोड बंद है: फ़ोन हेल्पर चालू है।</string>
     <string name="secure_state_helper_off">फ़ोन हेल्पर बंद है।</string>
     <string name="secure_tile_hint">क्विक सेटिंग्स में भी: अपनी टाइलें बदलें और सुरक्षित मोड जोड़ें।</string>

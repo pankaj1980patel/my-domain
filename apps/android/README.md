@@ -55,8 +55,20 @@ Data is exchanged between Kotlin and Rust primarily through JSON strings, allowi
 The Rust module is automatically built as part of the Gradle build process (configured in `app/build.gradle.kts`).
 
 ```bash
-./gradlew assembleDebug
+./gradlew assembleFullDebug      # or installFullDebug
 ```
+
+### Two builds: `full` and `sideload`
+`full` (the default) has everything. `sideload` is the APK published on GitHub
+Releases. It leaves out notification access (`NotifListener`) and the
+Accessibility phone helper (`PhoneHelper`, plus Secure mode), and
+`QUERY_ALL_PACKAGES` (only the notification-sharing app picker uses it). Google Play
+Protect's enhanced fraud protection blocks any app installed from a browser,
+chat app or file manager that declares either one ("App blocked to protect your
+device", with no way to install anyway). The declarations live in
+`app/src/full/AndroidManifest.xml`. The code checks `Flavor.sensitiveServices`
+to hide what needs them. To get the `full` APK past that block, install it
+with `adb install`.
 
 ## Contributing
 The project is divided into the Android frontend (`/app`) and the Rust backend (`/rust`). Ensure any changes to the JNI interface in `lib.rs` are reflected in `RustNet.kt`.

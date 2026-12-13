@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "full" build only (see productFlavors in app/build.gradle.kts).
+     Notification access and an Accessibility service are what Google Play
+     Protect's enhanced fraud protection blocks in apps installed from a
+     browser, chat app or file manager ("App blocked to protect your device",
+     no way to install anyway). So the "sideload" APK, the one on GitHub
+     Releases, doesn't declare them: their classes are still compiled in,
+     but Android never runs a service the manifest doesn't name, and the UI
+     hides what needs them (Flavor.kt). Merged into main/AndroidManifest.xml. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Lists installed apps for the notification-sharing picker
+         (NetService.publishInstalledApps), which needs notification access.
+         Only matters from targetSdk 30; Play Protect counts it against
+         downloaded apps, so the sideload build leaves it out. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <application>
+        <!-- Captures other apps' notifications for the pub/sub sharing feature.
+             User must enable it under Settings → Notification access. -->
+        <service
+            android:name=".NotifListener"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- Taps radio switches and presses keys for your computers (PhoneHelper.kt). -->
+        <service
+            android:name=".PhoneHelper"
+            android:exported="true"
+            android:label="@string/helper_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/phone_helper" />
+        </service>
+        <!-- Quick Settings tile (SecureMode.kt): Secure mode, the phone helper
+             off so banking apps work, and back on. -->
+        <service
+            android:name=".SecureModeTileService"
+            android:exported="true"
+            android:icon="@android:drawable/ic_lock_idle_lock"
+            android:label="@string/secure_title"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <!-- Secure mode's "Turn helper on" (a notification button). -->
+        <activity
+            android:name=".SecureModeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

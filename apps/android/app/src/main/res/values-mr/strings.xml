@@ -637,6 +637,7 @@
     <string name="secure_switch">सुरक्षित मोड (फोन मदतनीस बंद)</string>
     <string name="secure_state_on">सुरक्षित मोड चालू आहे: फोन मदतनीस बंद आहे, त्यामुळे बँकिंग ॲप्स काम करतील.</string>
     <string name="secure_state_turning_off">फोन मदतनीस बंद होत आहे…</string>
+    <string name="sideload_helper_missing">my-domain च्या या डाउनलोडमध्ये फोन हेल्पर आणि नोटिफिकेशन ॲक्सेस नाही: Google Play Protect हे मागणारी डाउनलोड केलेली ॲप्स ब्लॉक करते. खालील Shizuku मुळे तुमचे संगणक अजूनही या फोनचे रेडिओ बदलू शकतात.</string>
     <string name="secure_state_helper_on">सुरक्षित मोड बंद आहे: फोन मदतनीस चालू आहे.</string>
     <string name="secure_state_helper_off">फोन मदतनीस बंद आहे.</string>
     <string name="secure_tile_hint">क्विक सेटिंग्जमध्येही: तुमच्या टाइल्स संपादित करा आणि सुरक्षित मोड जोडा.</string>

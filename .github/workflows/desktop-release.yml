@@ -265,7 +265,11 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           if [ -n "$GS_JSON" ]; then printf '%s' "$GS_JSON" > apps/android/google-services-android.json;
           else echo "::warning::GOOGLE_SERVICES_ANDROID_JSON secret missing: this APK has push wake-up (FCM) off."; fi
-      - name: Build release APK
+      # Both flavors (app/build.gradle.kts). The plain `_android.apk` is
+      # the sideload one: no notification access or Accessibility helper,
+      # which Play Protect blocks in apps downloaded from a browser.
+      # `-full` has everything, for installing with adb.
+      - name: Build release APKs
         working-directory: apps/android
         env:
           MD_RELEASE_KEYSTORE: ${{ runner.temp }}/release.jks
@@ -274,7 +278,8 @@ jobs:
         run: ./gradlew --no-daemon assembleRelease
       - run: |
           mkdir -p dist
-          cp apps/android/app/build/outputs/apk/release/app-release.apk "dist/my-domain_${VERSION}_android.apk"
+          cp apps/android/app/build/outputs/apk/sideload/release/app-sideload-release.apk "dist/my-domain_${VERSION}_android.apk"
+          cp apps/android/app/build/outputs/apk/full/release/app-full-release.apk "dist/my-domain_${VERSION}_android-full.apk"
           rm -f "$RUNNER_TEMP/release.jks" apps/android/google-services-android.json
       - uses: actions/upload-artifact@v4
         with:

@@ -97,4 +97,18 @@ class SetupChecklistTest {
             SetupChecklist.count(rows),
         )
     }
+
+    @Test
+    fun sideloadBuildLeavesOutNotificationAccessAndHelper() {
+        val asked = mutableListOf<SetupItem>()
+        val rows = SetupChecklist(34, 28, sensitiveServices = false).rows { asked += it; false }
+        val items = rows.map { it.item }
+        assertFalse(SetupItem.NOTIFICATION_ACCESS in items)
+        assertFalse(SetupItem.ACCESSIBILITY_HELPER in items)
+        assertFalse(SetupItem.NOTIFICATION_ACCESS in asked || SetupItem.ACCESSIBILITY_HELPER in asked)
+        assertEquals(SetupItem.entries.size - 2, rows.size)
+        // The full build (the default) still lists both.
+        val full = SetupChecklist(34, 28).rows { false }.map { it.item }
+        assertTrue(SetupItem.NOTIFICATION_ACCESS in full && SetupItem.ACCESSIBILITY_HELPER in full)
+    }
 }

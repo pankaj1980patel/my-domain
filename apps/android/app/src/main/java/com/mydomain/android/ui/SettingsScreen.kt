@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mydomain.android.BuildConfig
 import com.mydomain.android.CameraShare
+import com.mydomain.android.Flavor
 import com.mydomain.android.NotifListener
 import com.mydomain.android.PhoneHelper
 import com.mydomain.android.PhoneLocation
@@ -390,6 +391,16 @@ fun ShizukuSettingsTile() {
         while (true) {
             Core.awaitOnScreen()
             state = Privileged.state()
+/** The sideload build in place of the phone helper: why it's missing
+ *  (Play Protect blocks it in downloaded apps) and that Shizuku still
+ *  switches radios. */
+@Composable
+private fun SideloadHelperTile() {
+    Tile(title = stringResource(R.string.helper_title)) {
+        Muted(stringResource(R.string.sideload_helper_missing))
+    }
+}
+
             delay(2_000)
         }
     }
@@ -628,7 +639,8 @@ private fun SettingsGroupPage(
                 ChatHistorySwitch()
                 ClipHistorySwitch()
                 HideConcealedSwitch()
-                ShareCodesSwitch()
+                // Codes are read from notifications: needs notification access.
+                if (Flavor.sensitiveServices) ShareCodesSwitch()
                 ShareLabelsSwitch()
             }
             Box(Modifier.foundMark(focus == "wallpaper")) { WallpaperSettingsTile() }
@@ -653,8 +665,13 @@ private fun SettingsGroupPage(
         }
         SettingsGroup.Battery -> Box(Modifier.foundMark(focus == "battery")) { SaveBatteryTile() }
         SettingsGroup.Helper -> {
-            Box(Modifier.foundMark(focus == "helper")) { HelperSettingsTile() }
-            Box(Modifier.foundMark(focus == "secure-mode")) { SecureModeTile() }
+            // Not in the sideload build (Flavor.kt).
+            if (Flavor.sensitiveServices) {
+                Box(Modifier.foundMark(focus == "helper")) { HelperSettingsTile() }
+                Box(Modifier.foundMark(focus == "secure-mode")) { SecureModeTile() }
+            } else {
+                SideloadHelperTile()
+            }
             Box(Modifier.foundMark(focus == "shizuku")) { ShizukuSettingsTile() }
         }
         SettingsGroup.Health -> {

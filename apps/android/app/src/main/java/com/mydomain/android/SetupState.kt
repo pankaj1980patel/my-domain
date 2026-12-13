@@ -30,6 +30,7 @@ object SetupState {
 
     fun checklist() = SetupChecklist(
         Build.VERSION.SDK_INT, BuildConfig.TARGET_SDK, Build.MANUFACTURER.orEmpty(), Build.BRAND.orEmpty(),
+        Flavor.sensitiveServices,
     )
 
     fun rows(ctx: Context): List<SetupRow> = checklist().rows { isOn(ctx, it) }

@@ -635,6 +635,7 @@
     <string name="secure_hint">Banking and train-ticket apps (like IRCTC) may refuse to work, or warn you, while any Accessibility service is on. Secure mode turns my-domain’s phone helper off so they work. Your computers can’t control this phone, press its keys or tap radio switches until you turn it off again.</string>
     <string name="secure_switch">Secure mode (phone helper off)</string>
     <string name="secure_state_on">Secure mode is on: the phone helper is off, so banking apps work.</string>
+    <string name="sideload_helper_missing">This download of my-domain leaves out the phone helper and notification access: Google Play Protect blocks downloaded apps that ask for them. Shizuku, below, still lets your computers switch this phone\'s radios.</string>
     <string name="secure_state_turning_off">Turning the phone helper off…</string>
     <string name="secure_state_helper_on">Secure mode is off: the phone helper is on.</string>
     <string name="secure_state_helper_off">The phone helper is off.</string>

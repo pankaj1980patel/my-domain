@@ -647,6 +647,7 @@
     <string name="secure_switch">Modo seguro (asistente del teléfono desactivado)</string>
     <string name="secure_state_on">Modo seguro activado: el asistente del teléfono está desactivado, así que las apps de banca funcionan.</string>
     <string name="secure_state_turning_off">Desactivando el asistente del teléfono…</string>
+    <string name="sideload_helper_missing">Esta descarga de my-domain no incluye el asistente del teléfono ni el acceso a notificaciones: Google Play Protect bloquea las apps descargadas que los piden. Con Shizuku, abajo, tus ordenadores aún pueden cambiar las radios de este teléfono.</string>
     <string name="secure_state_helper_on">Modo seguro desactivado: el asistente del teléfono está activado.</string>
     <string name="secure_state_helper_off">El asistente del teléfono está desactivado.</string>
     <string name="secure_tile_hint">También en Ajustes rápidos: edita tus iconos y añade Modo seguro.</string>

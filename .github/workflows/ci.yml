@@ -133,13 +133,14 @@ jobs:
         run: |
           NDK=$(grep -oP 'ndkVersion = "\K[^"]+' apps/android/app/build.gradle.kts)
           sdkmanager "ndk;$NDK"
-      - name: Build debug APK
+      # Both flavors: "full" and "sideload" (app/build.gradle.kts).
+      - name: Build debug APKs
         working-directory: apps/android
         run: ./gradlew --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: app-debug.apk
-          path: apps/android/app/build/outputs/apk/debug/*.apk
+          path: apps/android/app/build/outputs/apk/*/debug/*.apk
 
   deny:
     name: cargo-deny (licenses + advisories)

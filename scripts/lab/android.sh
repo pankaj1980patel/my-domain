@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the Android app on the arch host and drive the phone attached to it.
-#   scripts/lab/android.sh build    # assembleDebug
+#   scripts/lab/android.sh build    # assembleFullDebug
 #   scripts/lab/android.sh install  # build + install on the phone + launch
 #   scripts/lab/android.sh start    # install + launch logged in with the test account
 #   scripts/lab/android.sh test     # instrumentation tests on the phone
@@ -20,11 +20,11 @@ esac
 "$(dirname "$0")/sync.sh"
 
 case "$cmd" in
-  build)   remote "cd apps/android && ./gradlew --no-daemon assembleDebug" ;;
-  install) remote "cd apps/android && ANDROID_SERIAL=$MD_ANDROID_SERIAL ./gradlew --no-daemon installDebug && $ADB shell monkey -p $APP_ID -c android.intent.category.LAUNCHER 1 >/dev/null" ;;
+  build)   remote "cd apps/android && ./gradlew --no-daemon assembleFullDebug" ;;
+  install) remote "cd apps/android && ANDROID_SERIAL=$MD_ANDROID_SERIAL ./gradlew --no-daemon installFullDebug && $ADB shell monkey -p $APP_ID -c android.intent.category.LAUNCHER 1 >/dev/null" ;;
   start)
     # Creds come from the synced test-creds.env on the laptop (not this command line).
-    remote ". scripts/lab/test-creds.env && cd apps/android && ANDROID_SERIAL=$MD_ANDROID_SERIAL ./gradlew --no-daemon installDebug &&
+    remote ". scripts/lab/test-creds.env && cd apps/android && ANDROID_SERIAL=$MD_ANDROID_SERIAL ./gradlew --no-daemon installFullDebug &&
       $ADB shell am force-stop $APP_ID &&
       $ADB shell am start -n $APP_ID/.MainActivity -e md_server \$MD_DEV_SERVER -e md_user \$MD_DEV_USER -e md_pass \$MD_DEV_PASS -e md_key \$MD_DEV_KEY" ;;
   test)    remote "cd apps/android && ANDROID_SERIAL=$MD_ANDROID_SERIAL ./gradlew --no-daemon connectedDebugAndroidTest" ;;
