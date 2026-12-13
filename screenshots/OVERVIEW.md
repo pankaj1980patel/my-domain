@@ -10,20 +10,20 @@ Android screenshots don’t exist yet. `scripts/screenshots-android.sh` will mak
 
 ### The deep-space look
 
-![Home, Cosmic Blue](desktop/008-home-dark.jpg)
+![Home, Cosmic Blue](desktop/dark/008-home-dark.jpg)
 
 - **The canvas** is a star-field photo (`/space.webp`) under a navy veil that tints it towards the background colour, with one soft radial glow at the top right. The background is fixed, so panels scroll over a still sky. Deep navy is used, never pure black.
 - **Glass panels.** The sidebar, sign-in card, device cards, tiles, Activity and empty states are translucent and blur the sky behind them (`backdrop-filter: blur(var(--glass-blur))`, 18 px). Cards have a 1 px hairline border, 18 px corners and no shadow; a clickable card’s border turns cyan on hover.
 - **The logo** is the owner’s galaxy image, used as it is (never recoloured, cropped or redrawn). Dark themes show it in a rounded square (22 % corner mask) with a soft drop shadow; Cosmic Light uses a frameless light galaxy with a faint blue shadow.
 - **Wordmark:** “My-Domain”, extra-bold, with “Domain” in the accent colour, and the gold tagline “YOUR DEVICES. YOUR DOMAIN.” below it, on sign-in in both apps and in the desktop sidebar. Other copy uses the lowercase name “my-domain”.
 
-![Sign in, dark](desktop/001-sign-in-dark.jpg)
+![Sign in, dark](desktop/dark/001-sign-in-dark.jpg)
 
 Source of truth: the owner’s brand kit (`docs/design/my-domain-brand-theme-kit.html`), written up in `docs/design/theme.md`. The desktop tokens live in `apps/desktop/ui/src/styles/tokens.css`; Android mirrors the same values in `ui/Theme.kt`, so both apps feel like one product. `app.css` has no raw colours: components use tokens only.
 
 ### Five themes
 
-Picked in Settings → Appearance ([screenshot](desktop/090-settings-appearance-dark.jpg)), remembered per device, same ids on both apps.
+Picked in Settings → Appearance ([screenshot](desktop/dark/090-settings-appearance-dark.jpg)), remembered per device, same ids on both apps.
 
 | Theme | id | Character | Canvas |
 |---|---|---|---|
@@ -61,7 +61,7 @@ Kit rules in plain words: cyan is for interaction, gold only for important momen
 
 | Cosmic Blue | Cosmic Light |
 |---|---|
-| ![Device page, dark](desktop/010-device-phone-dark.jpg) | ![Device page, light](desktop/011-device-phone-light.jpg) |
+| ![Device page, dark](desktop/dark/010-device-phone-dark.jpg) | ![Device page, light](desktop/light/011-device-phone-light.jpg) |
 
 ### Typography
 
@@ -70,7 +70,7 @@ Kit rules in plain words: cyan is for interaction, gold only for important momen
 - **Eyebrow labels:** 12 px, weight 800, uppercase, 0.16 em letter spacing, in the accent colour.
 - **Indian scripts.** Inter has no Devanagari (Hindi, Marathi), Gujarati or Tamil letters, so the desktop font stack names each system’s face for them right after Inter: Kohinoor and Sangam MN (macOS), Nirmala UI (Windows), Noto Sans and Lohit (Linux). The browser picks per character, so Latin text stays in Inter. Because vowel signs sit above and below the line, `html:lang(hi)`, `lang(mr)`, `lang(gu)` and `lang(ta)` raise the body line height from 1.55 to 1.65. Android’s `Theme.kt` has no script-specific rule.
 
-![Home in Hindi](desktop/102-home-hindi-dark.jpg)
+![Home in Hindi](desktop/dark/102-home-hindi-dark.jpg)
 
 ### Spacing, shape and elevation
 
@@ -86,7 +86,7 @@ Kit rules in plain words: cyan is for interaction, gold only for important momen
 
 | Mac | Windows | Linux |
 |---|---|---|
-| ![Mac page](desktop/022-device-mac-dark.jpg) | ![Windows page](desktop/030-device-windows-dark.jpg) | ![Linux page](desktop/037-device-linux-dark.jpg) |
+| ![Mac page](desktop/dark/022-device-mac-dark.jpg) | ![Windows page](desktop/dark/030-device-windows-dark.jpg) | ![Linux page](desktop/dark/037-device-linux-dark.jpg) |
 
 ### Motion
 
@@ -95,7 +95,7 @@ Kit rules in plain words: cyan is for interaction, gold only for important momen
 
 ### Light and dark
 
-Four themes are dark (`color-scheme: dark`); Cosmic Light is the light companion. The desktop sets `<html data-theme>` before the first render, so the window never flashes the wrong theme, and updates the window chrome colour to match. Most screens in this set have a light twin, e.g. [Home light](desktop/009-home-light.jpg), [Settings light](desktop/065-settings-light.jpg), [Quick panel light](desktop/093-quick-panel-light.jpg).
+Four themes are dark (`color-scheme: dark`); Cosmic Light is the light companion. The desktop sets `<html data-theme>` before the first render, so the window never flashes the wrong theme, and updates the window chrome colour to match. Most screens in this set have a light twin, e.g. [Home light](desktop/light/009-home-light.jpg), [Settings light](desktop/light/065-settings-light.jpg), [Quick panel light](desktop/light/093-quick-panel-light.jpg).
 
 ### Accessibility
 
@@ -109,19 +109,19 @@ Target: **WCAG 2.2 AA** on both apps (`docs/accessibility.md`).
 
 ### Tone of copy
 
-- Plain words, no jargon: “Connected directly”, “Connected via relay”, not QUIC or RELAY; errors say what to do (“Your phone is offline. Open my-domain on it.”). Technical details live on a hidden Developer screen (tap the version 7 times) ([screenshot](desktop/091-developer-dark.jpg)).
+- Plain words, no jargon: “Connected directly”, “Connected via relay”, not QUIC or RELAY; errors say what to do (“Your phone is offline. Open my-domain on it.”). Technical details live on a hidden Developer screen (tap the version 7 times) ([screenshot](desktop/dark/091-developer-dark.jpg)).
 - Short sentences addressed to “you”, typographic apostrophes and quotes (’ “ ”), and limits stated honestly in Help (“The phone’s screen is a picture about twice a second, not smooth video”).
 - Permissions are asked when a feature is first used, with a one-line “why”.
 
 ### Tiles and page layout
 
-![Phone page, scrolled](desktop/014-device-phone-02160px-dark.jpg)
+![Phone page, scrolled](desktop/dark/014-device-phone-02160px-dark.jpg)
 
 - **Home** is a grid of device cards; a device’s **page** is a grid of tiles, one per feature. Some tiles span the full width (chat, notifications and their history, clipboard history, browse, connection, schedules, photos, apps).
 - The tile list is `TILES` in `screens/Device.tsx` (24 tiles): chat, notifications, notification history, clipboard, clipboard history, files, browse, sync, control, info, connection, schedules, commands, screen, camera, insert, now playing, phone audio, computer audio, photos, lost mode, permissions, notify, apps. Some show only on a phone’s page (camera, insert, phone audio, computer audio), and some only when the device offers them right now (e.g. commands when it lists `run`, screen when it lists `screen`).
 - **Which layout a page uses:** `phone` or `computer`, worked out from the device’s own status (platform), then its kind, then its icon.
 - **“Edit page”** (desktop; “Arrange” or a long-press on the phone) lets you drag a tile by its handle or use Move up / Move down, hide and show tiles, and Reset to default. Changes save as you go. A layout is saved **for all phones or all computers**, or, with “Only for this device”, **for one device**; resetting a device’s own layout sends it back to the shared one. A tile added in a later version appears at its default place, never lost. Each move is announced to screen readers.
-- Scrolling captures of the full pages: phone ([720 px](desktop/012-device-phone-00720px-dark.jpg) … [7,200 px](desktop/021-device-phone-07200px-dark.jpg)), [Mac](desktop/024-device-mac-00720px-dark.jpg), [Windows](desktop/032-device-windows-00720px-dark.jpg), [Linux](desktop/039-device-linux-00720px-dark.jpg).
+- Scrolling captures of the full pages: phone ([720 px](desktop/dark/012-device-phone-00720px-dark.jpg) … [7,200 px](desktop/dark/021-device-phone-07200px-dark.jpg)), [Mac](desktop/dark/024-device-mac-00720px-dark.jpg), [Windows](desktop/dark/032-device-windows-00720px-dark.jpg), [Linux](desktop/dark/039-device-linux-00720px-dark.jpg).
 
 ---
 
@@ -131,28 +131,28 @@ Target: **WCAG 2.2 AA** on both apps (`docs/accessibility.md`).
 
 ### Connection & security
 
-- **Links that find a way:** direct QUIC on the local network (mDNS discovery), hole punching, IPv6, UPnP / NAT-PMP port opening, and a relay over `wss://` as a fallback; the faster route takes over in the background. Devices wake each other by FCM push, with no always-on socket. See the [links map](desktop/044-links-map-dark.jpg).
+- **Links that find a way:** direct QUIC on the local network (mDNS discovery), hole punching, IPv6, UPnP / NAT-PMP port opening, and a relay over `wss://` as a fallback; the faster route takes over in the background. Devices wake each other by FCM push, with no always-on socket. See the [links map](desktop/dark/044-links-map-dark.jpg).
 - **Bluetooth LE** carries small messages with no network at all (first step: phone advertises, computer connects).
 - **End-to-end encryption** with replay protection (envelope v2 binds sender, recipient, time and a message id).
-- **A key per device**, pinned on first use; each device shows its fingerprint to compare (Settings → [Your security key](desktop/087-settings-key-dark.jpg)). A device whose key changed is refused until you trust it ([dialog](desktop/094-dialog-key-changed-dark.jpg)).
+- **A key per device**, pinned on first use; each device shows its fingerprint to compare (Settings → [Your security key](desktop/dark/087-settings-key-dark.jpg)). A device whose key changed is refused until you trust it ([dialog](desktop/dark/094-dialog-key-changed-dark.jpg)).
 - **Add a device** by QR code or a 6-digit code, valid 5 minutes, single use.
-- **Remove a device:** a signed revocation list synced to all your devices ([Removed devices](desktop/068-settings-removed-devices-dark.jpg)).
-- **Per-device permissions** for remote input, seeing the screen and sharing mouse & keyboard: off for every device until you allow it ([Settings](desktop/067-settings-permissions-dark.jpg), [prompt](desktop/095-dialog-permission-dark.jpg)).
-- **Change passphrase on all devices** (key rotation) ([screenshot](desktop/069-settings-key-rotation-dark.jpg)).
+- **Remove a device:** a signed revocation list synced to all your devices ([Removed devices](desktop/dark/068-settings-removed-devices-dark.jpg)).
+- **Per-device permissions** for remote input, seeing the screen and sharing mouse & keyboard: off for every device until you allow it ([Settings](desktop/dark/067-settings-permissions-dark.jpg), [prompt](desktop/dark/095-dialog-permission-dark.jpg)).
+- **Change passphrase on all devices** (key rotation) ([screenshot](desktop/dark/069-settings-key-rotation-dark.jpg)).
 - **Server hardening:** pairing, sign-in, sign-up, relay and push limits; revocable sessions; invite mode. 3 of 3 high and 20 of 22 medium findings of the November security review are fixed.
 - **Check connection:** a per-device report of why a link is slow or down, plus a speed test.
 
 ### Files & sharing
 
-- **Send files and folders**, as batches with pause, retry and resume after a restart; drop files on a device’s page. All in one [Transfers](desktop/050-transfers-dark.jpg) screen. Folders are capped at 10,000 files.
+- **Send files and folders**, as batches with pause, retry and resume after a restart; drop files on a device’s page. All in one [Transfers](desktop/dark/050-transfers-dark.jpg) screen. Folders are capped at 10,000 files.
 - **Big files when near:** 20 MB or more moves over Wi-Fi Direct (phone ↔ phone, phone ↔ Windows) or the phone’s hotspot (Mac, Linux), even with no internet. Not on macOS’s Wi-Fi Direct (Apple has no public API).
 - **Browse and download** another device’s shared folders; a **Photos** tile of the phone’s recent photos and videos; **photo auto-backup** to the computer on unmetered Wi-Fi.
-- **Synced folders,** both ways or one way, conflicts kept as copies, deletions in a 7-day trash ([Settings](desktop/077-settings-sync-dark.jpg)). Phone side lives in Downloads/my-domain/Sync.
-- **Send from the file manager:** Finder Services → Send with my-domain (macOS), Send to (Windows), Open with / Dolphin / Nautilus scripts (Linux), from a Settings switch ([screenshot](desktop/076-settings-file-manager-dark.jpg)).
+- **Synced folders,** both ways or one way, conflicts kept as copies, deletions in a 7-day trash ([Settings](desktop/dark/077-settings-sync-dark.jpg)). Phone side lives in Downloads/my-domain/Sync.
+- **Send from the file manager:** Finder Services → Send with my-domain (macOS), Send to (Windows), Open with / Dolphin / Nautilus scripts (Linux), from a Settings switch ([screenshot](desktop/dark/076-settings-file-manager-dark.jpg)).
 - **Android share sheet** with each device as its own Direct Share target.
-- **Download on <device>:** share a link and another device downloads the file itself ([dialog](desktop/097-dialog-download-dark.jpg)).
-- **Print from the phone** on a computer’s printer (my-domain is an Android print service). macOS and Linux (CUPS); **not on Windows**, which has no built-in way to print a PDF ([Settings](desktop/082-settings-print-dark.jpg), [prompt](desktop/098-dialog-print-dark.jpg)).
-- **Insert from phone** (like Continuity Camera): take a photo or scan documents with the phone into the computer ([Settings](desktop/081-settings-insert-dark.jpg)).
+- **Download on <device>:** share a link and another device downloads the file itself ([dialog](desktop/dark/097-dialog-download-dark.jpg)).
+- **Print from the phone** on a computer’s printer (my-domain is an Android print service). macOS and Linux (CUPS); **not on Windows**, which has no built-in way to print a PDF ([Settings](desktop/dark/082-settings-print-dark.jpg), [prompt](desktop/dark/098-dialog-print-dark.jpg)).
+- **Insert from phone** (like Continuity Camera): take a photo or scan documents with the phone into the computer ([Settings](desktop/dark/081-settings-insert-dark.jpg)).
 
 ### Clipboard
 
@@ -165,13 +165,13 @@ Target: **WCAG 2.2 AA** on both apps (`docs/accessibility.md`).
 
 - **Phone notifications on the computer:** conversations with pictures, reply and buttons from the pop-up, private mode, per-app mute; dismissing on either side clears both.
 - **Notification history:** the last 500 kept on disk, searchable, by day.
-- **Computer notifications on the phone:** Linux only. Windows not yet (only packaged apps can read notifications); macOS not possible ([Settings](desktop/074-settings-computer-notifs-dark.jpg)).
+- **Computer notifications on the phone:** Linux only. Windows not yet (only packaged apps can read notifications); macOS not possible ([Settings](desktop/dark/074-settings-computer-notifs-dark.jpg)).
 - **Verification codes:** a one-time code in a phone notification shows on the computer as “Code 482913 from Bank · Copy” (Copy on macOS and Windows; Linux shows a plain notification). Off by default.
 - **Quiet when my phone is quiet:** computers hold my-domain’s pop-ups while the phone is on Do Not Disturb.
 
 ### Calls & audio
 
-- **Calls on this computer** over Bluetooth hands-free, off by default ([Settings](desktop/073-settings-calls-dark.jpg), [incoming call](desktop/099-dialog-incoming-call-dark.jpg)):
+- **Calls on this computer** over Bluetooth hands-free, off by default ([Settings](desktop/dark/073-settings-calls-dark.jpg), [incoming call](desktop/dark/099-dialog-incoming-call-dark.jpg)):
   - **Mac:** answer, decline, hang up, dial, keypad. The call’s sound stays on the phone: macOS refuses call audio to apps (`kIOReturnUnsupported`).
   - **Linux:** controls and sound through the computer’s speaker and microphone.
   - **Windows:** controls only; the sound stays on the phone (Windows gives call audio only to system drivers); no Mute or moving the audio.
@@ -185,49 +185,49 @@ Target: **WCAG 2.2 AA** on both apps (`docs/accessibility.md`).
 - **Computer screen on the phone** behind the full-screen touchpad, with Point & click. macOS and Linux (X11 via ImageMagick; Wayland via portals); the code reports Windows as unsupported.
 - **Control another computer** from its screen tile (click, right-click, scroll, type).
 - **Phone as touchpad and keyboard** for a computer: move, clicks, two-finger scroll, typing, three- and four-finger swipes.
-- **Share mouse and keyboard** between your Macs, Windows PCs and Linux computers (like Barrier/Synergy), with a hotkey that always takes control back ([Settings](desktop/080-settings-kvm-dark.jpg)). On Wayland, controlling others needs the input-capture portal (GNOME 45+, KDE Plasma 6+); without it, e.g. on Sway, the computer is **receive only**, and being controlled falls back to `/dev/uinput`.
+- **Share mouse and keyboard** between your Macs, Windows PCs and Linux computers (like Barrier/Synergy), with a hotkey that always takes control back ([Settings](desktop/dark/080-settings-kvm-dark.jpg)). On Wayland, controlling others needs the input-capture portal (GNOME 45+, KDE Plasma 6+); without it, e.g. on Sway, the computer is **receive only**, and being controlled falls back to `/dev/uinput`.
 - **Phone camera on the computer:** live view, front/back, torch, Take photo; about 12 pictures a second (not a video call).
 - **Slide remote** from the phone: next, previous, black screen. macOS (needs Accessibility) and Linux (xdotool or wtype); not on Windows yet.
 
 ### Phone tools
 
 - **Ring** a device, **Lost mode** (your message over the lock screen), **Find my phone** and **Find my computer** (macOS, Windows location services, Linux GeoClue).
-- **Radios from the computer:** Wi-Fi on/off and joining a network, Bluetooth (through the Accessibility helper or Shizuku), Location; airplane mode, mobile data and hotspot open the phone’s settings. **Share this computer’s Wi-Fi** with the phone; join the phone’s hotspot ([dialog](desktop/101-dialog-hotspot-dark.jpg)).
+- **Radios from the computer:** Wi-Fi on/off and joining a network, Bluetooth (through the Accessibility helper or Shizuku), Location; airplane mode, mobile data and hotspot open the phone’s settings. **Share this computer’s Wi-Fi** with the phone; join the phone’s hotspot ([dialog](desktop/dark/101-dialog-hotspot-dark.jpg)).
 - **Flashlight, ringer mode, volume, brightness / timeout / auto-rotate.**
 - **Battery and device info** with a 24-hour battery graph, battery alerts, and the phone’s battery in the menu bar.
-- **Wake a sleeping computer** (Wake-on-LAN, same network) and **keep awake** ([Settings](desktop/075-settings-wake-dark.jpg)).
+- **Wake a sleeping computer** (Wake-on-LAN, same network) and **keep awake** ([Settings](desktop/dark/075-settings-wake-dark.jpg)).
 - **Home-screen widgets** (computer status; Notes) and **Quick Settings tiles**; **Set up this phone** checklist of optional permissions.
 - **Battery saving** on the phone: background work slows in Battery Saver, at low battery or in doze.
 
 ### Productivity
 
-- **Notes:** a shared notepad on all your devices, with reminders (Done / Snooze) and a phone widget ([list](desktop/052-notes-dark.jpg), [open note](desktop/054-notes-open-dark.jpg)). Up to 2,000 notes.
-- **Timers** shared between devices; the devices you pick ring at the end ([screenshot](desktop/055-timers-dark.jpg)).
-- **Read later:** a list of links, the same on all devices ([screenshot](desktop/057-read-later-dark.jpg)).
-- **Activity:** one timeline of what happened between your devices, grouped by day ([screenshot](desktop/048-activity-dark.jpg)).
+- **Notes:** a shared notepad on all your devices, with reminders (Done / Snooze) and a phone widget ([list](desktop/dark/052-notes-dark.jpg), [open note](desktop/dark/054-notes-open-dark.jpg)). Up to 2,000 notes.
+- **Timers** shared between devices; the devices you pick ring at the end ([screenshot](desktop/dark/055-timers-dark.jpg)).
+- **Read later:** a list of links, the same on all devices ([screenshot](desktop/dark/057-read-later-dark.jpg)).
+- **Activity:** one timeline of what happened between your devices, grouped by day ([screenshot](desktop/dark/048-activity-dark.jpg)).
 - **Message history:** chats kept across restarts (newest 2,000 per device).
-- **Search** on both apps over devices, messages, clipboard and notification history, files, synced folders, notes, automations, Help and Settings, with filters ([screenshot](desktop/059-search-dark.jpg)). Local to the device it runs on.
-- **Command palette** (Cmd+K / Ctrl+K) and a **quick panel** from the menu-bar or tray icon ([screenshot](desktop/092-quick-panel-dark.jpg)).
+- **Search** on both apps over devices, messages, clipboard and notification history, files, synced folders, notes, automations, Help and Settings, with filters ([screenshot](desktop/dark/059-search-dark.jpg)). Local to the device it runs on.
+- **Command palette** (Cmd+K / Ctrl+K) and a **quick panel** from the menu-bar or tray icon ([screenshot](desktop/dark/092-quick-panel-dark.jpg)).
 
 ### Automation & integrations
 
-- **Schedules:** run an action at a time on a device or this computer ([Settings](desktop/083-settings-schedules-dark.jpg)). Runs while the app is open; a time missed asleep is skipped.
-- **Automations:** when a device connects, disconnects, runs low or charges, or this computer wakes (desktop); also Wi-Fi joined or left (phone) ([Settings](desktop/084-settings-automations-dark.jpg)).
-- **Webhooks:** a local HTTP server on 127.0.0.1 with a bearer token, off by default ([Settings](desktop/085-settings-webhooks-dark.jpg)).
-- **Keyboard shortcuts** you bind yourself ([Settings](desktop/072-settings-shortcuts-dark.jpg)).
-- **Run command:** commands you write in Settings show as buttons on your other devices ([Settings](desktop/079-settings-commands-dark.jpg)).
-- **Browser extension** for Chrome, Edge, Brave, Chromium and Firefox: right-click to send a page, link, selection or image ([Settings](desktop/086-settings-browser-extension-dark.jpg)).
+- **Schedules:** run an action at a time on a device or this computer ([Settings](desktop/dark/083-settings-schedules-dark.jpg)). Runs while the app is open; a time missed asleep is skipped.
+- **Automations:** when a device connects, disconnects, runs low or charges, or this computer wakes (desktop); also Wi-Fi joined or left (phone) ([Settings](desktop/dark/084-settings-automations-dark.jpg)).
+- **Webhooks:** a local HTTP server on 127.0.0.1 with a bearer token, off by default ([Settings](desktop/dark/085-settings-webhooks-dark.jpg)).
+- **Keyboard shortcuts** you bind yourself ([Settings](desktop/dark/072-settings-shortcuts-dark.jpg)).
+- **Run command:** commands you write in Settings show as buttons on your other devices ([Settings](desktop/dark/079-settings-commands-dark.jpg)).
+- **Browser extension** for Chrome, Edge, Brave, Chromium and Firefox: right-click to send a page, link, selection or image ([Settings](desktop/dark/086-settings-browser-extension-dark.jpg)).
 - **Automation apps on the phone:** Tasker, MacroDroid, Automate and others can ask my-domain to run actions.
 - **mdctl:** a command-line device with no UI, used for scripted lab scenarios.
 
 ### Setup & health
 
-- **First-run setup** in five skippable steps: [name](desktop/003-setup-name-dark.jpg), [devices](desktop/004-setup-devices-dark.jpg), [features](desktop/005-setup-features-dark.jpg), [permissions](desktop/006-setup-permissions-dark.jpg), [connection test](desktop/007-setup-connection-dark.jpg).
-- **Health check:** green / grey / amber / red lines, each with one fix ([screen](desktop/046-health-dark.jpg), [Settings](desktop/070-settings-health-dark.jpg)). On macOS it reads the real Bluetooth, Notifications and Local Network permission states; on Wayland it lists each portal and helper.
-- **Device labels:** a nickname, icon and colour shared across your devices ([This device](desktop/071-settings-device-dark.jpg)).
-- **Back up and restore settings** to a JSON file ([screenshot](desktop/088-settings-backup-dark.jpg)).
-- **Automatic updates** for the desktop app, signed downloads only, off by default for auto-install ([screenshot](desktop/089-settings-updates-dark.jpg)).
-- **Help** on both apps, short topics written for non-technical users ([Help](desktop/061-help-dark.jpg), [topic](desktop/063-help-topic-dark.jpg)).
+- **First-run setup** in five skippable steps: [name](desktop/dark/003-setup-name-dark.jpg), [devices](desktop/dark/004-setup-devices-dark.jpg), [features](desktop/dark/005-setup-features-dark.jpg), [permissions](desktop/dark/006-setup-permissions-dark.jpg), [connection test](desktop/dark/007-setup-connection-dark.jpg).
+- **Health check:** green / grey / amber / red lines, each with one fix ([screen](desktop/dark/046-health-dark.jpg), [Settings](desktop/dark/070-settings-health-dark.jpg)). On macOS it reads the real Bluetooth, Notifications and Local Network permission states; on Wayland it lists each portal and helper.
+- **Device labels:** a nickname, icon and colour shared across your devices ([This device](desktop/dark/071-settings-device-dark.jpg)).
+- **Back up and restore settings** to a JSON file ([screenshot](desktop/dark/088-settings-backup-dark.jpg)).
+- **Automatic updates** for the desktop app, signed downloads only, off by default for auto-install ([screenshot](desktop/dark/089-settings-updates-dark.jpg)).
+- **Help** on both apps, short topics written for non-technical users ([Help](desktop/dark/061-help-dark.jpg), [topic](desktop/dark/063-help-topic-dark.jpg)).
 
 ### Platforms
 
@@ -240,7 +240,7 @@ Target: **WCAG 2.2 AA** on both apps (`docs/accessibility.md`).
 ### Languages
 
 - **English, Hindi (हिन्दी), Marathi (मराठी), Gujarati (ગુજરાતી), Tamil (தமிழ்) and Spanish (Español)** on both apps. Desktop: all 2,172 strings, follows the system language with a choice in Settings. Android: all 1,732 strings, plus Android 13+’s per-app language page. A missing translation shows in English, and `scripts/check-translations.py` checks keys and placeholders.
-- [Phone page in Hindi](desktop/103-device-phone-hindi-dark.jpg).
+- [Phone page in Hindi](desktop/dark/103-device-phone-hindi-dark.jpg).
 - Help topics stay in English.
 
 ---
@@ -253,7 +253,7 @@ Target: **WCAG 2.2 AA** on both apps (`docs/accessibility.md`).
 |---|---|
 | **Real-device testing.** Many features pass tests but are marked “not tried live yet” (e.g. synced folders, lost mode on a phone, webhooks, automations, schedules, battery graph). No screen reader or TalkBack run yet. | Planned |
 | **Mac call audio** through a USB Bluetooth adapter with BTstack, since macOS refuses call audio to apps | On hold |
-| **Account security UI** (change account password, sign out all devices, signed-in sessions): landed on `monorepo` (e972ee8) while these pictures were made; the desktop part shows in [Settings → Account](desktop/066-settings-account-dark.jpg). Still to try on real devices | Done, untested live |
+| **Account security UI** (change account password, sign out all devices, signed-in sessions): landed on `monorepo` (e972ee8) while these pictures were made; the desktop part shows in [Settings → Account](desktop/dark/066-settings-account-dark.jpg). Still to try on real devices | Done, untested live |
 | **Dates and numbers in the chosen language** | Planned |
 | **Help pages translated** (they stay English today) | Planned |
 | **Android Settings search for Removed devices** | Planned |
