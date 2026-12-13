@@ -970,8 +970,10 @@ object Core {
             runCatching { engine.refresh() }
         }
         reload()
-        // First-run setup opens once (the app shell watches this).
-        Health.justSignedIn = true
+        // First-run setup opens once (the app shell watches this). On the
+        // main thread: callers may be on a background one (the lab login),
+        // and Compose state written there crashes the open screen.
+        onMain { Health.justSignedIn = true }
     }
 
     /** "Add a device": a one-time QR code and 6-digit code (5 minutes). */
@@ -995,7 +997,7 @@ object Core {
             runCatching { engine.refresh() }
         }
         reload()
-        Health.justSignedIn = true
+        onMain { Health.justSignedIn = true }
     }
 
     suspend fun refreshDevices() {

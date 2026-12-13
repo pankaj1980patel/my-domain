@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.annotation.StringRes
 import androidx.annotation.DrawableRes
@@ -400,14 +401,18 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
                         onBell = { openMessages(if (Attention.newMessages > 0) MessagesTab.Chats else MessagesTab.Notifications) },
                         onSettings = { openSettings(null) },
                     )
+                } else {
+                    // Pushed screens have no TopBar: keep them below the
+                    // status bar whether or not the banner shows (it draws
+                    // nothing while online).
+                    androidx.compose.foundation.layout.Spacer(
+                        Modifier.windowInsetsTopHeight(WindowInsets.statusBars),
+                    )
                 }
                 // Offline, the server unreachable, reconnecting: on every
                 // screen but the map it opens (StatusBanner.kt).
                 if (top?.kind != Dest.Kind.LinksMap) {
-                    ConnectionBanner(
-                        Modifier.then(if (pushed) Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier),
-                        onOpen = { push(Dest(Dest.Kind.LinksMap)) },
-                    )
+                    ConnectionBanner(onOpen = { push(Dest(Dest.Kind.LinksMap)) })
                 }
             }
         },
