@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -90,7 +91,11 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
     LaunchedEffect(node) {
         for ((action, value) in queue) {
             try {
-                val args = if (action == "text") JSONObject().put("text", value) else JSONObject().put("key", value)
+                val args = when {
+                    action == "text" -> JSONObject().put("text", value)
+                    value.endsWith(LONG) -> JSONObject().put("key", value.removeSuffix(LONG)).put("long", true)
+                    else -> JSONObject().put("key", value)
+                }
                 Core.call { it.runAction(node, action, args.toString()) }
             } catch (e: Exception) {
                 toast(friendlyError(e))
@@ -98,7 +103,7 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
         }
     }
     val press = { key: String ->
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        haptic.performHapticFeedback(if (key.endsWith(LONG)) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
         queue.trySend("key" to key)
         Unit
     }
@@ -178,19 +183,37 @@ private object RemoteLayout {
     }
 }
 
-/** Presses [onPress] once on touch and, while held past a moment, again
- *  and again (an arrow held down keeps moving, a volume key keeps
- *  turning). TalkBack gets a plain button that presses once. */
-private fun Modifier.repeatPress(enabled: Boolean, label: String, repeat: Boolean, onPress: () -> Unit): Modifier =
+/** A key held down: `press("ok" + LONG)` sends it to the TV as a long press. */
+private const val LONG = "#long"
+
+/** Presses [onPress] once on touch and, with [repeat], again and again
+ *  while held past a moment (an arrow held down keeps moving, a volume key
+ *  keeps turning). With [onLong] instead, a tap is [onPress] and a hold is
+ *  [onLong] once (a long press on the TV: OK's item menu, Power's menu).
+ *  TalkBack gets a plain button, with the long press as its long click. */
+private fun Modifier.repeatPress(
+    enabled: Boolean,
+    label: String,
+    repeat: Boolean,
+    onLong: (() -> Unit)? = null,
+    onPress: () -> Unit,
+): Modifier =
     this
         .semantics(mergeDescendants = true) {
             contentDescription = label
             role = Role.Button
-            if (enabled) onClick { onPress(); true }
+            if (enabled) {
+                onClick { onPress(); true }
+                if (onLong != null) onLongClick { onLong(); true }
+            }
         }
-        .pointerInput(enabled, repeat) {
+        .pointerInput(enabled, repeat, onLong != null) {
             if (!enabled) return@pointerInput
-            coroutineScopeTap(repeat, onPress)
+            if (onLong != null) {
+                detectTapGestures(onTap = { onPress() }, onLongPress = { onLong() })
+            } else {
+                coroutineScopeTap(repeat, onPress)
+            }
         }
 
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.coroutineScopeTap(repeat: Boolean, onPress: () -> Unit) {
@@ -229,7 +252,7 @@ private fun DPad(enabled: Boolean, press: (String) -> Unit) {
         val ok = stringResource(R.string.tvr_ok)
         Box(
             Modifier.size(86.dp).clip(CircleShape).background(T.accentBg)
-                .repeatPress(enabled, ok, repeat = false) { press("dpad_center") },
+                .repeatPress(enabled, ok, repeat = false, onLong = { press("dpad_center$LONG") }) { press("dpad_center") },
             contentAlignment = Alignment.Center,
         ) {
             Text(ok, style = MaterialTheme.typography.titleLarge, color = T.accentFg, fontWeight = FontWeight.ExtraBold)
@@ -258,7 +281,7 @@ private fun Touchpad(enabled: Boolean, press: (String) -> Unit) {
             .semantics { contentDescription = label }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
-                detectTapGestures(onTap = { pressNow("dpad_center") })
+                detectTapGestures(onTap = { pressNow("dpad_center") }, onLongPress = { pressNow("dpad_center$LONG") })
             }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
@@ -361,11 +384,13 @@ private fun RoundKey(
     tint: Color = T.text,
     bg: Color = T.surface2,
     size: Dp = 58.dp,
+    repeat: Boolean = false,
 ) {
     val text = stringResource(words)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(size).clip(CircleShape).background(bg).repeatPress(enabled, text, repeat = false) { press(key) },
+            Modifier.size(size).clip(CircleShape).background(bg)
+                .repeatPress(enabled, text, repeat, onLong = if (repeat) null else ({ press(key + LONG) })) { press(key) },
             contentAlignment = Alignment.Center,
         ) {
             LIcon(icon, tint, 24.dp)
@@ -395,7 +420,7 @@ private fun ToggleKey(@DrawableRes icon: Int, @StringRes words: Int, on: Boolean
 private fun FlatKey(@DrawableRes icon: Int, @StringRes words: Int, key: String, enabled: Boolean, press: (String) -> Unit) {
     val text = stringResource(words)
     Box(
-        Modifier.size(52.dp).clip(CircleShape).repeatPress(enabled, text, repeat = false) { press(key) },
+        Modifier.size(52.dp).clip(CircleShape).repeatPress(enabled, text, repeat = false, onLong = { press(key + LONG) }) { press(key) },
         contentAlignment = Alignment.Center,
     ) {
         LIcon(icon, T.text, 24.dp)
@@ -428,7 +453,7 @@ private fun RemoteKeyboard(enabled: Boolean, onSend: (String) -> Unit, press: (S
             keyboardActions = KeyboardActions(onSend = { send() }),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RoundKey(R.drawable.ic_lucide_delete, R.string.tvr_backspace, "del", enabled, press, caption = true)
+            RoundKey(R.drawable.ic_lucide_delete, R.string.tvr_backspace, "del", enabled, press, caption = true, repeat = true)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val sendText = stringResource(R.string.tvr_send_text)
                 Box(

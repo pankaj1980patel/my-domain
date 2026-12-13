@@ -28,12 +28,16 @@ object TvRemote {
     /** Play [key] (a [TvRemotePlan.KEYS] name); false if it can't be played
      *  with what this TV has now. [fromName]: who asked (for Secure mode's
      *  "turn the helper on" notice). */
-    fun press(ctx: Context, key: String, fromName: String): Boolean {
+    fun press(ctx: Context, key: String, fromName: String, long: Boolean = false): Boolean {
         val code = TvRemotePlan.keyCode(key) ?: return false
         val helper = PhoneHelper.instance
         return when (TvRemotePlan.route(key, Privileged.ready(), helper != null, Build.VERSION.SDK_INT)) {
             TvRemotePlan.Route.SHELL -> {
-                shell.execute { Privileged.run("input", "keyevent", code.toString()) }
+                // A held key (OK's item menu, Power's menu) is `--longpress`.
+                shell.execute {
+                    if (long) Privileged.run("input", "keyevent", "--longpress", code.toString())
+                    else Privileged.run("input", "keyevent", code.toString())
+                }
                 true
             }
             TvRemotePlan.Route.HELPER -> helper?.press(key) == true

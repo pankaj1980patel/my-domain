@@ -196,7 +196,7 @@ object Controls {
                     // A TV plays its remote's keys (D-pad, volume, media, Back,
                     // Home) through Shizuku, the helper or the audio manager.
                     if (FormFactor.isTv(ctx) && TvRemotePlan.keyCode(k) != null) {
-                        TvRemote.press(ctx, k, fromName)
+                        TvRemote.press(ctx, k, fromName, long = args.optBoolean("long"))
                     } else {
                         PhoneHelper.instance?.press(k) ?: false.also { SecureMode.blocked(ctx, fromName) }
                     }
