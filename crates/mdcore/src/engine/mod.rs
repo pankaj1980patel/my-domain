@@ -127,6 +127,11 @@ pub type RtcWaiters = Arc<Mutex<HashMap<String, mpsc::Sender<String>>>>;
 /// surfaced for it (rate limiting; see `transport::note_undecryptable`).
 pub type DecryptFailures = Arc<Mutex<HashMap<String, u64>>>;
 
+/// kv key: clipboard sync left on ("1") or off ("0"). Saved by
+/// `enable_clipboard_sync` / `disable_clipboard_sync`, read at start: the
+/// desktop forgot it at every restart before (2026-12-13).
+pub(crate) const CLIP_SYNC_KEY: &str = "clip_sync";
+
 /// Shared handles the receive loops + clipboard watcher need.
 pub struct NetCtx<P: Platform> {
     pub platform: Arc<P>,
@@ -359,8 +364,16 @@ impl<P: Platform> Engine<P> {
         let punch_waiters: PunchWaiters = Arc::new(Mutex::new(HashMap::new()));
         let rtc_waiters: RtcWaiters = Arc::new(Mutex::new(HashMap::new()));
         let key: KeyHolder = Arc::new(Mutex::new(None));
-        let clip_active = Arc::new(AtomicBool::new(false));
-        let clip_last = Arc::new(Mutex::new(String::new()));
+        // Clipboard sync as it was left (`enable_clipboard_sync`). Restored
+        // on, what's on the clipboard now counts as seen: it isn't pushed to
+        // every device at start.
+        let clip_on = platform.kv_get(CLIP_SYNC_KEY).as_deref() == Some("1");
+        let clip_now = clip_on
+            .then(|| platform.clipboard().and_then(|c| c.get()))
+            .flatten()
+            .unwrap_or_default();
+        let clip_active = Arc::new(AtomicBool::new(clip_on));
+        let clip_last = Arc::new(Mutex::new(clip_now));
         let clip_pending: ClipPending = Arc::new(Mutex::new(HashMap::new()));
         let control = Arc::new(ControlRegistry::with_defaults(
             platform.clipboard().is_some(),

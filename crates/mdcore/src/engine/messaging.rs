@@ -108,10 +108,12 @@ impl<P: Platform> Engine<P> {
             }
         }
         self.ctx.clip_active.store(true, Ordering::Relaxed);
+        self.ctx.platform.kv_set(super::CLIP_SYNC_KEY, "1");
     }
 
     pub fn disable_clipboard_sync(&self) {
         self.ctx.clip_active.store(false, Ordering::Relaxed);
+        self.ctx.platform.kv_set(super::CLIP_SYNC_KEY, "0");
     }
 
     pub fn clipboard_sync_enabled(&self) -> bool {

@@ -540,3 +540,26 @@ fn a_huge_notification_is_cut_before_the_system_shows_it() {
     assert!(posted[0].0.chars().count() <= MAX_POSTED_TITLE);
     assert!(posted[0].1.chars().count() <= MAX_POSTED_BODY);
 }
+
+#[test]
+fn clipboard_sync_is_remembered_across_a_restart() {
+    let (store, secrets) = (std::sync::Arc::default(), std::sync::Arc::default());
+    let desk = || MockPlatform {
+        kv: std::sync::Arc::clone(&store),
+        secrets: std::sync::Arc::clone(&secrets),
+        ..MockPlatform::new("clip-keep")
+    };
+    let n = TestNode::start_with(desk());
+    assert!(!n.engine.clipboard_sync_enabled(), "off until turned on");
+    n.engine.enable_clipboard_sync();
+    drop(n);
+
+    // Back on after a restart (the desktop forgot it before).
+    let n = TestNode::start_with(desk());
+    assert!(n.engine.clipboard_sync_enabled());
+    n.engine.disable_clipboard_sync();
+    drop(n);
+
+    let n = TestNode::start_with(desk());
+    assert!(!n.engine.clipboard_sync_enabled(), "turned off stays off");
+}
