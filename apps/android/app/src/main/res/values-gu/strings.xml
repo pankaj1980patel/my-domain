@@ -2180,4 +2180,33 @@
     <string name="browse_full_asked">%1$s પાસે આખી સ્ટોરેજની મંજૂરી માંગી. મંજૂરી મળે પછી તેના ફોલ્ડર ફરી ખોલો.</string>
     <string name="storage_ask_title">%1$s આ ડિવાઇસની સ્ટોરેજ જોવા માંગે છે</string>
     <string name="storage_ask_body">મંજૂરી આપવા my-domain માટે બધી ફાઇલોનો ઍક્સેસ ચાલુ કરો.</string>
+    <string name="dev_sect_talk">વાત કરો અને શેર કરો</string>
+    <string name="dev_sect_see">જુઓ અને નિયંત્રિત કરો</string>
+    <string name="dev_sect_sound">અવાજ</string>
+    <string name="dev_sect_tools">સાધનો</string>
+    <string name="dev_sect_device">ડિવાઇસ</string>
+    <string name="dev_feat_audio">ઑડિયો</string>
+    <string name="dev_feat_find">શોધો અને વગાડો</string>
+    <string name="dev_sub_messages">તેની સાથે ચેટ કરો</string>
+    <string name="dev_sub_files">ફાઇલો અને ફોલ્ડર મોકલો</string>
+    <string name="dev_sub_files_browse">ફાઇલો મોકલો, તેનું સ્ટોરેજ જુઓ</string>
+    <string name="dev_sub_clipboard">ક્લિપબોર્ડ મેળવો અથવા મોકલો</string>
+    <string name="dev_sub_notifications">સૂચનાઓ અને ઍપ ચેતવણીઓ</string>
+    <string name="dev_sub_screen">સ્ક્રીન જુઓ, શેર કરો અને નિયંત્રિત કરો</string>
+    <string name="dev_sub_remote">એરો કીઓ, OK, પાછળ અને વૉલ્યુમ</string>
+    <string name="dev_sub_touchpad">તેનો પોઇન્ટર ચલાવો અને તેમાં ટાઇપ કરો</string>
+    <string name="dev_sub_audio">અવાજ અહીં અથવા ત્યાં વગાડો</string>
+    <string name="dev_sub_media">શું વાગે છે, વૉલ્યુમ અને મ્યૂટ</string>
+    <string name="dev_sub_playing">%1$s પર વાગે છે</string>
+    <string name="dev_sub_paused">%1$s પર અટકેલું છે</string>
+    <string name="dev_sub_find">તેને વગાડો અથવા તે ક્યાં છે તે જુઓ</string>
+    <string name="dev_sub_open">તેના પર લિંક અથવા ફાઇલ ખોલો</string>
+    <string name="dev_sub_control">કમાન્ડ ચલાવો, લૉક, ટૉર્ચ</string>
+    <string name="dev_sub_details">બૅટરી, સ્ટોરેજ અને કનેક્શન</string>
+    <string name="dev_sub_settings">નામ બદલો, સુરક્ષા, દૂર કરો</string>
+    <string name="dev_feature_gone">%1$s હાલ આ સુવિધા આપતું નથી.</string>
+    <plurals name="dev_sub_new_messages">
+        <item quantity="one">%1$d નવો સંદેશ</item>
+        <item quantity="other">%1$d નવા સંદેશ</item>
+    </plurals>
 </resources>

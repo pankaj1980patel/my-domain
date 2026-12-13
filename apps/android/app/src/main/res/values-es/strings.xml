@@ -2209,4 +2209,33 @@
     <string name="browse_full_asked">Se pidió a %1$s acceso a todo su almacenamiento. Vuelve a abrir sus carpetas cuando lo permita.</string>
     <string name="storage_ask_title">%1$s quiere ver el almacenamiento de este dispositivo</string>
     <string name="storage_ask_body">Activa el acceso a todos los archivos para my-domain para permitirlo.</string>
+    <string name="dev_sect_talk">Hablar y compartir</string>
+    <string name="dev_sect_see">Ver y controlar</string>
+    <string name="dev_sect_sound">Sonido</string>
+    <string name="dev_sect_tools">Herramientas</string>
+    <string name="dev_sect_device">Dispositivo</string>
+    <string name="dev_feat_audio">Audio</string>
+    <string name="dev_feat_find">Encontrar y sonar</string>
+    <string name="dev_sub_messages">Chatea con él</string>
+    <string name="dev_sub_files">Envía archivos y carpetas</string>
+    <string name="dev_sub_files_browse">Envía archivos, explora su almacenamiento</string>
+    <string name="dev_sub_clipboard">Obtén o envía el portapapeles</string>
+    <string name="dev_sub_notifications">Notificaciones y avisos de apps</string>
+    <string name="dev_sub_screen">Ver, compartir y controlar una pantalla</string>
+    <string name="dev_sub_remote">Flechas, OK, Atrás y volumen</string>
+    <string name="dev_sub_touchpad">Mueve su puntero y escribe en él</string>
+    <string name="dev_sub_audio">Reproduce el sonido aquí o allí</string>
+    <string name="dev_sub_media">Qué suena, volumen y silencio</string>
+    <string name="dev_sub_playing">Reproduciendo en %1$s</string>
+    <string name="dev_sub_paused">En pausa en %1$s</string>
+    <string name="dev_sub_find">Haz que suene o mira dónde está</string>
+    <string name="dev_sub_open">Abre un enlace o archivo en él</string>
+    <string name="dev_sub_control">Ejecuta comandos, bloquea, linterna</string>
+    <string name="dev_sub_details">Batería, almacenamiento y conexión</string>
+    <string name="dev_sub_settings">Renombrar, seguridad, quitar</string>
+    <string name="dev_feature_gone">%1$s no ofrece esto ahora.</string>
+    <plurals name="dev_sub_new_messages">
+        <item quantity="one">%1$d mensaje nuevo</item>
+        <item quantity="other">%1$d mensajes nuevos</item>
+    </plurals>
 </resources>

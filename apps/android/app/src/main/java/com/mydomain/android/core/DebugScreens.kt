@@ -10,7 +10,8 @@ package com.mydomain.android.core
  * `md_screen` is one of [DebugScreen]'s keys (case, `-` and `_` don't
  * matter); `md_device` the device for `device`, `md_topic` a Help topic,
  * `md_query` what Search starts with, `md_tab` the tab: a device page's
- * (overview, messages, files, control, media, settings), the Files hub's
+ * (overview, the hub; messages, files, control, media, settings, clipboard,
+ * notifications, screen, touchpad, audio, find, open, details: a feature's screen), the Files hub's
  * (files, transfers, sync), Messages' (chats, notifications) or a Settings
  * group (account, phone, files, automation, battery, helper, health,
  * backup, appearance). `md_sample` swaps in [SampleData] (made-up devices,
@@ -67,6 +68,9 @@ object DebugScreens {
             "overview" to "overview", "messages" to "comm", "comm" to "comm", "chat" to "comm",
             "files" to "files", "control" to "remote", "remote" to "remote",
             "media" to "media", "settings" to "settings",
+            // The features' own screens (DeviceFeature keys).
+            "clipboard" to "clipboard", "notifications" to "notifications", "screen" to "screen", "touchpad" to "touchpad",
+            "audio" to "audio", "find" to "find", "open" to "open", "details" to "details",
         ),
         DebugScreen.FILES to mapOf("files" to "files", "transfers" to "transfers", "sync" to "sync"),
         DebugScreen.MESSAGES to mapOf("chats" to "chats", "notifications" to "notifications"),

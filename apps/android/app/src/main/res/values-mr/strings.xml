@@ -2180,4 +2180,33 @@
     <string name="browse_full_asked">%1$s कडे पूर्ण स्टोरेजची परवानगी मागितली. परवानगी मिळाल्यावर त्याचे फोल्डर पुन्हा उघडा.</string>
     <string name="storage_ask_title">%1$s ला या डिव्हाइसचे स्टोरेज पाहायचे आहे</string>
     <string name="storage_ask_body">परवानगी देण्यासाठी my-domain साठी सर्व फाइल्सचा ॲक्सेस सुरू करा.</string>
+    <string name="dev_sect_talk">बोला आणि शेअर करा</string>
+    <string name="dev_sect_see">पहा आणि नियंत्रित करा</string>
+    <string name="dev_sect_sound">आवाज</string>
+    <string name="dev_sect_tools">साधने</string>
+    <string name="dev_sect_device">डिव्हाइस</string>
+    <string name="dev_feat_audio">ऑडिओ</string>
+    <string name="dev_feat_find">शोधा आणि वाजवा</string>
+    <string name="dev_sub_messages">त्याच्याशी चॅट करा</string>
+    <string name="dev_sub_files">फाइल्स आणि फोल्डर पाठवा</string>
+    <string name="dev_sub_files_browse">फाइल्स पाठवा, त्याचे स्टोरेज पहा</string>
+    <string name="dev_sub_clipboard">क्लिपबोर्ड मिळवा किंवा पाठवा</string>
+    <string name="dev_sub_notifications">सूचना आणि ॲप अलर्ट</string>
+    <string name="dev_sub_screen">स्क्रीन पहा, शेअर करा आणि नियंत्रित करा</string>
+    <string name="dev_sub_remote">अ‍ॅरो की, OK, मागे आणि आवाज</string>
+    <string name="dev_sub_touchpad">त्याचा पॉइंटर हलवा आणि त्यात टाइप करा</string>
+    <string name="dev_sub_audio">आवाज इथे किंवा तिथे वाजवा</string>
+    <string name="dev_sub_media">काय वाजते, आवाज आणि म्यूट</string>
+    <string name="dev_sub_playing">%1$s वर वाजत आहे</string>
+    <string name="dev_sub_paused">%1$s वर थांबले आहे</string>
+    <string name="dev_sub_find">ते वाजवा किंवा ते कुठे आहे ते पहा</string>
+    <string name="dev_sub_open">त्यावर लिंक किंवा फाइल उघडा</string>
+    <string name="dev_sub_control">कमांड चालवा, लॉक, टॉर्च</string>
+    <string name="dev_sub_details">बॅटरी, स्टोरेज आणि कनेक्शन</string>
+    <string name="dev_sub_settings">नाव बदला, सुरक्षा, काढा</string>
+    <string name="dev_feature_gone">%1$s सध्या हे देत नाही.</string>
+    <plurals name="dev_sub_new_messages">
+        <item quantity="one">%1$d नवीन संदेश</item>
+        <item quantity="other">%1$d नवीन संदेश</item>
+    </plurals>
 </resources>

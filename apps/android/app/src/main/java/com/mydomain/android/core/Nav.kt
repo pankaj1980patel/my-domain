@@ -11,6 +11,10 @@ data class Dest(val kind: Kind, val a: String? = null, val b: String? = null) {
     enum class Kind {
         /** a: the node; b: what to bring up ("msg:<id>", "tab:<key>", …). */
         Device,
+
+        /** One feature of a device on its own screen. a: the node; b: the
+         *  feature and what to bring up ([DeviceFeatures.encode]). */
+        DeviceFeature,
         Developer,
 
         /** a: an automation a search found. */
@@ -66,9 +70,20 @@ object NavStack {
     /** Leave out every screen of [kinds] (e.g. setup closing), keeping the rest in order. */
     fun without(stack: List<Dest>, vararg kinds: Dest.Kind): List<Dest> = stack.filter { it.kind !in kinds }
 
+    /** Every screen of device [node] (its hub and features) gone, e.g.
+     *  once it is removed. */
+    fun leaveDevice(stack: List<Dest>, node: String): List<Dest> =
+        stack.filterNot { (it.kind == Dest.Kind.Device || it.kind == Dest.Kind.DeviceFeature) && it.a == node }
+
     /** One key per screen, for the fade between them: the same screen
      *  with other arguments (another tab, another help topic) is no change. */
-    fun key(d: Dest): String = if (d.kind == Dest.Kind.Device) "Device:${d.a}" else d.kind.name
+    fun key(d: Dest): String = when (d.kind) {
+        Dest.Kind.Device -> "Device:${d.a}"
+        // Another feature (or the hub) fades; the same feature found at
+        // another message does not.
+        Dest.Kind.DeviceFeature -> "DeviceFeature:${d.a}:${DeviceFeatures.decode(d.b).first?.key}"
+        else -> d.kind.name
+    }
 
     // --- saved as text --------------------------------------------------------------
 

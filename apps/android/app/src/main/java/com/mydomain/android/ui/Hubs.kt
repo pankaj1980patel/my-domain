@@ -309,7 +309,7 @@ fun FilesHubScreen(
                         val st = Core.deviceStatus[n]
                         GroupCard(
                             R.drawable.ic_lucide_folder, Hues.files, Core.peerName(n), null,
-                            onHeader = { onOpenDevice(n, "tab:" + DeviceTab.Files.key) },
+                            onHeader = { onOpenDevice(n, "tab:files") },
                             leading = { Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) { DeviceArt(n, 40.dp, maxWidth = 56.dp) } },
                             actions = listOfNotNull(
                                 TileAction(R.drawable.ic_lucide_send, stringResource(R.string.dev_act_send), Hues.files, !send.busy, sending) {

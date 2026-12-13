@@ -63,6 +63,7 @@ import com.mydomain.android.core.Account
 import com.mydomain.android.core.Core
 import com.mydomain.android.core.DebugScreen
 import com.mydomain.android.core.Dest
+import com.mydomain.android.core.DeviceFeatures
 import com.mydomain.android.core.NavStack
 import com.mydomain.android.core.Findable
 import com.mydomain.android.core.FoundKind
@@ -224,7 +225,8 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
     var searchOpen by rememberSaveable { mutableStateOf("") }
 
     val openHelp = { topic: String? -> push(Dest(Dest.Kind.Help, topic)) }
-    val openDevice = { node: String, focus: String? -> push(Dest(Dest.Kind.Device, node, focus)) }
+    // A device's hub, and over it the feature a link names (DeviceFeatures.open).
+    val openDevice = { node: String, focus: String? -> stack = DeviceFeatures.open(stack, node, focus); Unit }
     val openTransfers = { found: String? -> push(Dest(Dest.Kind.Files, FilesTab.Transfers.key, found)) }
     val openSettings = { focus: String? -> push(Dest(Dest.Kind.Settings, focus)) }
     val openNotes = { found: String? -> push(Dest(Dest.Kind.Notes, found)) }
@@ -359,7 +361,7 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
             DebugScreen.NOTES -> openNotes(null)
             DebugScreen.ACTIVITY -> tab = Tab.Activity
             DebugScreen.SETTINGS -> openSettings(want.tab?.let { "group:$it" })
-            DebugScreen.DEVICE -> openDevice(want.device ?: "", "tab:" + (want.tab ?: DeviceTab.Overview.key))
+            DebugScreen.DEVICE -> openDevice(want.device ?: "", "tab:" + (want.tab ?: "overview"))
             DebugScreen.DEVELOPER -> push(Dest(Dest.Kind.Developer))
             DebugScreen.AUTOMATIONS -> push(Dest(Dest.Kind.Automations))
             DebugScreen.TRANSFERS -> openTransfers(null)
@@ -417,6 +419,8 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
             if (d != null) {
                 Pushed(
                     d, prefs, healthNav, push, pop, update,
+                    openDevice = openDevice,
+                    leaveDevice = { n -> stack = NavStack.leaveDevice(stack, n) },
                     search = SearchState(
                         searchQuery, { searchQuery = it },
                         searchKinds, { searchKinds = it }, searchOpen, { searchOpen = it },
@@ -596,12 +600,13 @@ private fun Pushed(
     push: (Dest) -> Unit,
     pop: () -> Unit,
     update: (Dest) -> Unit,
+    openDevice: (String, String?) -> Unit,
+    leaveDevice: (String) -> Unit,
     search: SearchState,
     openFound: (Findable) -> Unit,
     openActivity: (ActivityRow) -> Unit,
 ) {
     val help = { topic: String -> push(Dest(Dest.Kind.Help, topic)) }
-    val openDevice = { n: String, f: String? -> push(Dest(Dest.Kind.Device, n, f)) }
     when (d.kind) {
         Dest.Kind.Help -> HelpScreen(
             d.a,
@@ -610,8 +615,12 @@ private fun Pushed(
             onBack = pop,
         )
         Dest.Kind.Device -> DeviceScreen(
-            d.a ?: "", onBack = pop, focus = d.b,
+            d.a ?: "", onBack = pop,
+            onOpenFeature = { f, focus -> push(Dest(Dest.Kind.DeviceFeature, d.a, DeviceFeatures.encode(f, focus))) },
             onHealth = { push(Dest(Dest.Kind.Health)) },
+        )
+        Dest.Kind.DeviceFeature -> DeviceFeatureScreen(
+            d.a ?: "", d.b, onBack = pop, onLeave = { leaveDevice(d.a ?: "") },
         )
         Dest.Kind.Developer -> DeveloperScreen(onBack = pop)
         Dest.Kind.Automations -> AutomationsScreen(onBack = pop, found = d.a)

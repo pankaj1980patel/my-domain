@@ -2180,4 +2180,33 @@
     <string name="browse_full_asked">Asked %1$s for full storage access. Open its folders again once it allows it.</string>
     <string name="storage_ask_title">%1$s wants to browse this device’s storage</string>
     <string name="storage_ask_body">Turn on All files access for my-domain to let it.</string>
+    <string name="dev_sect_talk">Talk and share</string>
+    <string name="dev_sect_see">See and control</string>
+    <string name="dev_sect_sound">Sound</string>
+    <string name="dev_sect_tools">Tools</string>
+    <string name="dev_sect_device">Device</string>
+    <string name="dev_feat_audio">Audio</string>
+    <string name="dev_feat_find">Find &amp; ring</string>
+    <string name="dev_sub_messages">Chat with it</string>
+    <string name="dev_sub_files">Send files and folders</string>
+    <string name="dev_sub_files_browse">Send files, browse its storage</string>
+    <string name="dev_sub_clipboard">Get or send the clipboard</string>
+    <string name="dev_sub_notifications">Notifications and app alerts</string>
+    <string name="dev_sub_screen">See, share and control a screen</string>
+    <string name="dev_sub_remote">Arrow keys, OK, Back and volume</string>
+    <string name="dev_sub_touchpad">Move its pointer and type on it</string>
+    <string name="dev_sub_audio">Play sound here or there</string>
+    <string name="dev_sub_media">What plays, volume and mute</string>
+    <string name="dev_sub_playing">Playing on %1$s</string>
+    <string name="dev_sub_paused">Paused on %1$s</string>
+    <string name="dev_sub_find">Ring it or see where it is</string>
+    <string name="dev_sub_open">Open a link or file on it</string>
+    <string name="dev_sub_control">Run commands, lock, flashlight</string>
+    <string name="dev_sub_details">Battery, storage and connection</string>
+    <string name="dev_sub_settings">Rename, security, remove</string>
+    <string name="dev_feature_gone">%1$s doesn’t offer this right now.</string>
+    <plurals name="dev_sub_new_messages">
+        <item quantity="one">%1$d new message</item>
+        <item quantity="other">%1$d new messages</item>
+    </plurals>
 </resources>

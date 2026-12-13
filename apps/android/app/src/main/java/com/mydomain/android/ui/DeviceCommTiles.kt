@@ -82,12 +82,13 @@ import com.mydomain.android.core.linkStateOf
 import com.mydomain.android.core.progressLabel
 import kotlinx.coroutines.launch
 
-// The device page's Messages and Files tiles (DeviceTiles.kt lists them).
+// The device features' Messages and Clipboard tiles (DeviceTiles.kt lists them).
 
 /** Saved messages a chat shows at first, and adds per step back. */
 private const val CHAT_PAGE = 100
 
-/** The chat with [node]; [found]: a message a search opened (marked). */
+/** The chat with [node] as a whole screen (the Messages feature);
+ *  [found]: a message a search opened (marked, scrolled to). */
 @Composable
 internal fun ChatTile(node: String, found: Long? = null) {
     val toast = LocalToast.current
@@ -119,52 +120,74 @@ internal fun ChatTile(node: String, found: Long? = null) {
     val undoLabel = stringResource(R.string.notes_undo)
     val more = keep && !PendingClears.pending(clearKey) && (saved.more || merged.size > shown)
 
-    Tile {
-        // The title, with "Clear" kept small at its end, away from the input.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CardTitle(stringResource(R.string.chat_title), Modifier.weight(1f))
-            if (thread.isNotEmpty()) {
+    val state = rememberLazyListState()
+    val lastTs = thread.lastOrNull()?.ts
+    var jumped by remember(node, found) { mutableStateOf(false) }
+    // Opens at the newest message (or the one a search found, once); a
+    // new one scrolls into view.
+    LaunchedEffect(node, lastTs, thread.size > 0) {
+        if (thread.isEmpty()) return@LaunchedEffect
+        val lead = if (more) 1 else 0
+        val at = if (found != null && !jumped) thread.indexOfFirst { it.id == found } else -1
+        jumped = true
+        state.scrollToItem(if (at >= 0) at + lead else thread.size - 1 + lead)
+    }
+    // The whole screen: the thread scrolls, the input stays at the bottom.
+    Column(Modifier.fillMaxSize()) {
+        if (thread.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+                // "Clear", small and away from the input.
                 TextButton({ PendingClears.ask(undo, clearKey, cleared, undoLabel) { Core.clearChat(node) } }, Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.chat_clear), color = T.text2, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
-        if (thread.isEmpty()) {
-            Muted(stringResource(R.string.chat_empty), Modifier.fillMaxWidth().padding(vertical = 8.dp), center = true)
-        }
-        if (more) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                GhostButton(stringResource(R.string.chat_older), { shown += CHAT_PAGE }, small = true)
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            state = state,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (thread.isEmpty()) {
+                item { Muted(stringResource(R.string.chat_empty), Modifier.fillMaxWidth().padding(vertical = 8.dp), center = true) }
             }
-        }
-        thread.forEach { m ->
-            val waiting = m.queued && m.pending
-            val way = stringResource(if (m.incoming) R.string.transfers_dir_received else R.string.transfers_dir_sent)
-            Box(Modifier.fillMaxWidth(), contentAlignment = if (m.incoming) Alignment.CenterStart else Alignment.CenterEnd) {
-                Column(
-                    // One stop per message, saying which way it went.
-                    Modifier.semantics(mergeDescendants = true) { stateDescription = way }
-                        .foundMark(m.id == found)
-                        .widthIn(max = 280.dp)
-                        .alpha(if (waiting) 0.7f else 1f)
-                        .background(if (m.incoming) T.surface2 else T.primary, MaterialTheme.shapes.medium)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text(m.text, color = if (m.incoming) T.text else T.onPrimary, style = MaterialTheme.typography.bodyMedium)
-                    if (waiting) {
-                        Text(stringResource(R.string.chat_sends_when_connected), color = T.onPrimary, style = MaterialTheme.typography.labelMedium)
-                    }
-                    if (m.failed) {
-                        Text(stringResource(R.string.chat_failed), color = T.onPrimary, style = MaterialTheme.typography.labelMedium)
+            if (more) {
+                item {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        GhostButton(stringResource(R.string.chat_older), { shown += CHAT_PAGE }, small = true)
                     }
                 }
             }
+            items(thread.size) { i ->
+                val m = thread[i]
+                val waiting = m.queued && m.pending
+                val way = stringResource(if (m.incoming) R.string.transfers_dir_received else R.string.transfers_dir_sent)
+                Box(Modifier.fillMaxWidth(), contentAlignment = if (m.incoming) Alignment.CenterStart else Alignment.CenterEnd) {
+                    Column(
+                        // One stop per message, saying which way it went.
+                        Modifier.semantics(mergeDescendants = true) { stateDescription = way }
+                            .foundMark(m.id == found)
+                            .widthIn(max = 280.dp)
+                            .alpha(if (waiting) 0.7f else 1f)
+                            .background(if (m.incoming) T.surface2 else T.primary, MaterialTheme.shapes.medium)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(m.text, color = if (m.incoming) T.text else T.onPrimary, style = MaterialTheme.typography.bodyMedium)
+                        if (waiting) {
+                            Text(stringResource(R.string.chat_sends_when_connected), color = T.onPrimary, style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (m.failed) {
+                            Text(stringResource(R.string.chat_failed), color = T.onPrimary, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+            if (keep) item { Muted(stringResource(R.string.chat_kept)) }
         }
-        if (keep) Muted(stringResource(R.string.chat_kept))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Field(text, { text = it }, stringResource(R.string.chat_hint), Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            // Send: a round icon button (one primary action per tab).
+            // Send: a round icon button (one primary action per screen).
             val canSend = !busy && text.isNotBlank()
             FilledIconButton(
                 onClick = {

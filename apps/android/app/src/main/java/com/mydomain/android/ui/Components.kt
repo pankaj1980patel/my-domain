@@ -89,7 +89,19 @@ fun Tile(
     title: String? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
-) = SoftCard(modifier, onClick = onClick, title = title, content = content)
+) {
+    if (LocalFlatTiles.current && onClick == null) {
+        // A feature's own screen with one tile: no card around it and no
+        // title (the top bar has it).
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    } else {
+        SoftCard(modifier, onClick = onClick, title = title, content = content)
+    }
+}
+
+/** True on a device feature's screen that has just one tile: [Tile] then
+ *  draws its content without the card and title. */
+val LocalFlatTiles = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /** Android's "Remove animations" (Settings.Global ANIMATOR_DURATION_SCALE
  *  at 0): skip decorative motion such as the connecting pulse. */
