@@ -63,6 +63,13 @@ pub const MAX_TEXT: usize = 500;
 pub const POINT_SCALE: u16 = 10_000;
 /// Longest `InputEvent::Swipe`, in milliseconds (a long press included).
 pub const MAX_SWIPE_MS: u16 = 3_000;
+/// How far a press on a phone's picture may wander (in ten-thousandths of
+/// the picture) and still be a tap or a long press.
+pub const PRESS_SLOP: u16 = 150;
+/// A press held this long without moving is a long press.
+pub const LONG_PRESS_MS: u32 = 500;
+/// The shortest swipe sent (a flick faster than this is still a swipe).
+pub const MIN_SWIPE_MS: u32 = 40;
 /// Largest move or scroll in one event, in pixels either way.
 pub const MAX_STEP: i32 = 4000;
 /// The batching thread stops after this long with nothing to send.
@@ -117,6 +124,36 @@ pub struct Input {
 /// module doc), not remote input.
 fn for_a_phone(e: &InputEvent) -> bool {
     matches!(e, InputEvent::Tap { .. } | InputEvent::Swipe { .. })
+}
+
+/// What a press on a phone's picture means, from where it went down
+/// (`x`, `y`) to where it came up (`x2`, `y2`), in ten-thousandths of the
+/// picture, held `ms` milliseconds: a tap where it barely moved and was
+/// short, a long press (a swipe that stays put) where it barely moved and
+/// was held, else a swipe.
+pub fn press(x: u16, y: u16, x2: u16, y2: u16, ms: u32) -> InputEvent {
+    let (x, y) = (x.min(POINT_SCALE), y.min(POINT_SCALE));
+    let (x2, y2) = (x2.min(POINT_SCALE), y2.min(POINT_SCALE));
+    let still = x.abs_diff(x2) <= PRESS_SLOP && y.abs_diff(y2) <= PRESS_SLOP;
+    let max = u32::from(MAX_SWIPE_MS);
+    let ms_of = |v: u32| u16::try_from(v.min(max)).unwrap_or(MAX_SWIPE_MS);
+    match (still, ms >= LONG_PRESS_MS) {
+        (true, false) => InputEvent::Tap { x, y },
+        (true, true) => InputEvent::Swipe {
+            x,
+            y,
+            x2: x,
+            y2: y,
+            ms: ms_of(ms),
+        },
+        (false, _) => InputEvent::Swipe {
+            x,
+            y,
+            x2,
+            y2,
+            ms: ms_of(ms.max(MIN_SWIPE_MS)),
+        },
+    }
 }
 
 /// Events made safe to play back: at most `MAX_EVENTS`, moves and scrolls
@@ -479,6 +516,51 @@ mod tests {
             serde_json::from_value::<InputEvent>(json!({"kind": "tap", "x": 7, "y": 8})).ok(),
             Some(InputEvent::Tap { x: 7, y: 8 })
         );
+    }
+
+    #[test]
+    fn a_press_is_a_tap_a_long_press_or_a_swipe() {
+        assert_eq!(
+            press(5000, 2000, 5100, 1900, 120),
+            InputEvent::Tap { x: 5000, y: 2000 }
+        );
+        assert_eq!(
+            press(12_000, 0, 12_000, 0, 10),
+            InputEvent::Tap {
+                x: POINT_SCALE,
+                y: 0
+            }
+        );
+        let held = InputEvent::Swipe {
+            x: 100,
+            y: 100,
+            x2: 100,
+            y2: 100,
+            ms: 800,
+        };
+        assert_eq!(press(100, 100, 120, 90, 800), held);
+        assert!(matches!(
+            press(100, 100, 100, 100, 60_000),
+            InputEvent::Swipe {
+                ms: MAX_SWIPE_MS,
+                ..
+            }
+        ));
+        assert_eq!(
+            press(5000, 8000, 5000, 2000, 300),
+            InputEvent::Swipe {
+                x: 5000,
+                y: 8000,
+                x2: 5000,
+                y2: 2000,
+                ms: 300
+            }
+        );
+        // A flick faster than the shortest swipe still swipes.
+        assert!(matches!(
+            press(1000, 5000, 9000, 5000, 5),
+            InputEvent::Swipe { ms: 40, .. }
+        ));
     }
 
     #[test]

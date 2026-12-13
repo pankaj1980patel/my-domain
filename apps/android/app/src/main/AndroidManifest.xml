@@ -354,6 +354,12 @@
         <receiver
             android:name=".InsertCancelReceiver"
             android:exported="false" />
+        <!-- Another phone's screen, full screen (PhoneScreenActivity.kt). -->
+        <activity
+            android:name=".PhoneScreenActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:theme="@style/Theme.App" />
         <activity
             android:name=".TouchpadActivity"
             android:exported="false"

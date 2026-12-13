@@ -119,6 +119,7 @@ private val TILE_TAB = mapOf(
     "control-open" to DeviceTab.Remote,
     "touchpad" to DeviceTab.Remote,
     "screen-share" to DeviceTab.Remote,
+    "phone-screen" to DeviceTab.Remote,
     "commands" to DeviceTab.Remote,
     "now-playing" to DeviceTab.Media,
     "phone-audio" to DeviceTab.Media,
@@ -400,6 +401,9 @@ private fun OverviewActions(
             }
         },
         when {
+            "phone-screen" in shown -> TileAction(R.drawable.ic_lucide_monitor, stringResource(R.string.home_q_screen), Hues.tools) {
+                goTo(DeviceTab.Remote, "phone-screen")
+            }
             "screen-share" in shown || "touchpad" in shown -> TileAction(R.drawable.ic_lucide_monitor, stringResource(R.string.home_q_screen), Hues.tools) {
                 goTo(DeviceTab.Remote, if ("screen-share" in shown) "screen-share" else "touchpad")
             }

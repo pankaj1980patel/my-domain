@@ -138,6 +138,12 @@ internal fun deviceTiles(node: String, name: String, foundMessage: Long?, foundC
     PageTile("screen-share", R.string.screen_share_title, COMPUTER, available = { it?.screenView == true }) {
         ShareScreenTile(node, name)
     },
+    // Another phone (or a TV): see its screen here, and control it when its
+    // owner allows (it lists "screen" and says it's Android).
+    PageTile(
+        "phone-screen", R.string.phone_screen_title, setOf("phone"),
+        available = { st -> st != null && st.platform == "android" && "screen" in st.actions },
+    ) { st -> PhoneScreenTile(node, name, st) },
     // What plays there, with play/pause, skip, seek and volume when its
     // app takes media commands (media_ctl); an older one just shows it.
     PageTile(

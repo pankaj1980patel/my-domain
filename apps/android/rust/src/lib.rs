@@ -1945,6 +1945,23 @@ impl MdEngine {
         Ok(self.inner.input_key(&node_id, &key)?)
     }
 
+    /// A press on another phone's picture of its screen: from (`x`, `y`)
+    /// down to (`x2`, `y2`) up, in ten-thousandths of the picture, held `ms`
+    /// milliseconds. Core decides: a tap, a long press or a swipe. That
+    /// phone plays it only while it shares its screen with this one and its
+    /// owner allows control. Fails when there's no link.
+    pub fn phone_touch(
+        &self,
+        node_id: String,
+        x: u16,
+        y: u16,
+        x2: u16,
+        y2: u16,
+        ms: u32,
+    ) -> MdResult<()> {
+        Ok(self.inner.phone_touch(&node_id, (x, y), (x2, y2), ms)?)
+    }
+
     /// The devices watching this phone's screen now: while there are any,
     /// send snapshots with `screen_frame`.
     pub fn screen_watchers(&self) -> Vec<String> {

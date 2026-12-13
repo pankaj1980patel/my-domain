@@ -76,6 +76,22 @@ impl<P: Platform> Engine<P> {
         crate::features::input::send(&self.ctx, node_id, events)
     }
 
+    /// A press on another phone's picture of its screen (see
+    /// `features::input::press`): a tap, long press or swipe, from where it
+    /// went down to where it came up, in ten-thousandths of the picture,
+    /// held `ms` milliseconds. The phone plays it only while it shares its
+    /// screen with this device and its owner allows control.
+    pub fn phone_touch(
+        &self,
+        node_id: &str,
+        (x, y): (u16, u16),
+        (x2, y2): (u16, u16),
+        ms: u32,
+    ) -> crate::Result<()> {
+        let e = crate::features::input::press(x, y, x2, y2, ms);
+        crate::features::input::send(&self.ctx, node_id, vec![e])
+    }
+
     // --- touchpad and keyboard: the computer's side ---
 
     // --- per-device permissions (`features::perms`) ---

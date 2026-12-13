@@ -110,6 +110,12 @@ data class DeviceStatus(
     /** A computer this phone may share its screen with from here
      *  (`screen_view`; older ones would show the offer as chat). */
     val screenView: Boolean = false,
+    /** A phone: it can share its screen (`screen_send`), its Accessibility
+     *  helper is on (`helper`: it plays taps and keys) and its owner
+     *  allows control now (`screen_control`). */
+    val screenSend: Boolean = false,
+    val helper: Boolean = false,
+    val screenControl: Boolean = false,
     /** A computer that plays this phone's audio (`audio_sink`; older ones
      *  would show the messages as chat). */
     val audioSink: Boolean = false,
@@ -755,6 +761,9 @@ object Core {
                     batteryTemp = if (st.has("battery_temp")) st.optInt("battery_temp") else null,
                     batteryHealth = st.optString("battery_health").ifEmpty { null },
                     screenView = st.optBoolean("screen_view", false),
+                    screenSend = st.optBoolean("screen_send", false),
+                    helper = st.optBoolean("helper", false),
+                    screenControl = st.optBoolean("screen_control", false),
                     audioSink = st.optBoolean("audio_sink", false),
                     audioSource = st.optBoolean("audio_source", false),
                     platform = st.optString("platform").ifEmpty { null },
@@ -1471,6 +1480,13 @@ object Core {
     /** Put [node]'s pointer at [x], [y] (0 to 10000 across its screen). */
     suspend fun inputPoint(node: String, x: Int, y: Int) =
         call { it.inputPoint(node, x.toUShort(), y.toUShort()) }
+
+    /** A press on phone [node]'s picture of its screen: from ([x], [y]) down to
+     *  ([x2], [y2]) up, 0 to 10000 across the picture, held [ms]. Core makes
+     *  it a tap, a long press or a swipe; the phone plays it only while it
+     *  shares with this phone and allows control. */
+    suspend fun phoneTouch(node: String, x: Int, y: Int, x2: Int, y2: Int, ms: Long) =
+        call { it.phoneTouch(node, x.toUShort(), y.toUShort(), x2.toUShort(), y2.toUShort(), ms.coerceIn(0L, 60_000L).toUInt()) }
 
     /** A [fingers]-finger swipe (3 or 4) on [node]; [dir] is "left", "right", "up" or "down". */
     suspend fun inputGesture(node: String, fingers: Int, dir: String) =

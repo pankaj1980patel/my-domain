@@ -18,19 +18,12 @@
 // plays with its Accessibility helper (`touch`).
 
 use mdcore::error::CoreError;
+#[cfg(test)]
 use mdcore::features::input::{MAX_SWIPE_MS, POINT_SCALE};
 use mdcore::model::InputEvent;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::Eng;
-
-/// How far a press may wander (in ten-thousandths of the screen) and still
-/// be a tap or a long press.
-const SLOP: u16 = 150;
-/// A press held this long without moving is a long press.
-const LONG_PRESS_MS: u32 = 500;
-/// The shortest swipe sent (a flick faster than this is still a swipe).
-const MIN_SWIPE_MS: u32 = 40;
 
 /// A phone started (`on`) sharing its screen with this computer: say so,
 /// bring the window forward on its page (which starts watching). When it
@@ -54,28 +47,7 @@ pub fn on_offer(app: &AppHandle, from: &str, on: bool) {
 /// picture, held `ms` milliseconds: a tap where it barely moved and was
 /// short, a long press where it barely moved and was held, else a swipe.
 pub fn touch(x: u16, y: u16, x2: u16, y2: u16, ms: u32) -> InputEvent {
-    let (x, y) = (x.min(POINT_SCALE), y.min(POINT_SCALE));
-    let (x2, y2) = (x2.min(POINT_SCALE), y2.min(POINT_SCALE));
-    let still = x.abs_diff(x2) <= SLOP && y.abs_diff(y2) <= SLOP;
-    let max = u32::from(MAX_SWIPE_MS);
-    let ms_of = |v: u32| u16::try_from(v.min(max)).unwrap_or(MAX_SWIPE_MS);
-    match (still, ms >= LONG_PRESS_MS) {
-        (true, false) => InputEvent::Tap { x, y },
-        (true, true) => InputEvent::Swipe {
-            x,
-            y,
-            x2: x,
-            y2: y,
-            ms: ms_of(ms),
-        },
-        (false, _) => InputEvent::Swipe {
-            x,
-            y,
-            x2,
-            y2,
-            ms: ms_of(ms.max(MIN_SWIPE_MS)),
-        },
-    }
+    mdcore::features::input::press(x, y, x2, y2, ms)
 }
 
 /// A press on a phone's picture (see `touch`), sent for the phone to play.
