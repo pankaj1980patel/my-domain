@@ -584,11 +584,11 @@ private fun HomeView(
     shortcuts: List<RemoteFilesPlan.Shortcut>, onOpen: (String, String) -> Unit, onFullAccess: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Tile {
+            SoftCard(padding = PaddingValues(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    IconBubble(R.drawable.ic_lucide_hard_drive, Hue.Blue, 44.dp)
+                    IconBubble(R.drawable.ic_lucide_hard_drive, Hue.Blue, 36.dp)
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.rf_storage), style = MaterialTheme.typography.titleMedium, color = T.text)
                         val total = st?.storageTotal
@@ -618,10 +618,7 @@ private fun HomeView(
         }
         if (st?.storageFull == false && "storage_access" in st.actions) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Muted(stringResource(R.string.browse_full_hint, name))
-                    SoftButton(stringResource(R.string.browse_full_ask), onFullAccess, Modifier.fillMaxWidth(), icon = R.drawable.ic_lucide_folder)
-                }
+                SoftButton(stringResource(R.string.browse_full_ask), onFullAccess, Modifier.fillMaxWidth(), icon = R.drawable.ic_lucide_folder)
             }
         }
         if (lister.waiting && lister.entries.isEmpty()) item { Muted(stringResource(R.string.browse_loading), Modifier.announce()) }
@@ -640,22 +637,23 @@ private fun HomeView(
                 }
                 Triple(Triple(icon, h, ctx.getString(label)), s.root, s.path)
             }
-            tiles.chunked(2).forEach { pair ->
+            // Three to a line, so home fits without scrolling.
+            tiles.chunked(3).forEach { row ->
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        pair.forEach { (look, r, p) -> HomeTile(look.first, look.second, look.third, Modifier.weight(1f)) { onOpen(r, p) } }
-                        if (pair.size == 1) Box(Modifier.weight(1f)) {}
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { (look, r, p) -> HomeTile(look.first, look.second, look.third, Modifier.weight(1f)) { onOpen(r, p) } }
+                        repeat(3 - row.size) { Box(Modifier.weight(1f)) {} }
                     }
                 }
             }
         }
         if (lister.entries.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.rf_shared_folders)) }
-            lister.entries.chunked(2).forEach { pair ->
+            lister.entries.chunked(3).forEach { row ->
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        pair.forEach { e -> HomeTile(R.drawable.ic_lucide_folder, Hue.Cyan, e.name, Modifier.weight(1f)) { onOpen(e.name, "") } }
-                        if (pair.size == 1) Box(Modifier.weight(1f)) {}
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { e -> HomeTile(R.drawable.ic_lucide_folder, Hue.Cyan, e.name, Modifier.weight(1f)) { onOpen(e.name, "") } }
+                        repeat(3 - row.size) { Box(Modifier.weight(1f)) {} }
                     }
                 }
             }
@@ -665,9 +663,11 @@ private fun HomeView(
 
 @Composable
 private fun HomeTile(icon: Int, h: Hue, label: String, modifier: Modifier, onClick: () -> Unit) {
-    SoftCard(modifier, onClick = onClick) {
-        IconBubble(icon, h, 44.dp)
-        Text(label, style = MaterialTheme.typography.titleSmall, color = T.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    SoftCard(modifier, onClick = onClick, padding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconBubble(icon, h, 36.dp)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = T.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
