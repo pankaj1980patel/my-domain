@@ -11,7 +11,7 @@ import { t } from "../i18n";
 import { logoSrc, Tagline, Wordmark } from "../components/Brand";
 import { Icon } from "../components/Icon";
 
-const DEFAULT_SERVER = "https://mydomain.servehttp.com";
+const DEFAULT_SERVER = "https://152-67-7-50.sslip.io";
 
 export default function SignIn(props: { onDone: () => void }) {
   const [create, setCreate] = createSignal(false);

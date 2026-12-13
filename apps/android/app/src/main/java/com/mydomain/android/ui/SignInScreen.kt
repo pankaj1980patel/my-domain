@@ -49,7 +49,7 @@ import com.mydomain.android.core.friendlyError
 import com.mydomain.android.ffi.generateKey
 import kotlinx.coroutines.launch
 
-const val DEFAULT_SERVER = "https://mydomain.servehttp.com"
+const val DEFAULT_SERVER = "https://152-67-7-50.sslip.io"
 
 /** How the sign-in screen is being used: the two big choices first. */
 private enum class SignInMode { Choose, Join, Create, Password }
