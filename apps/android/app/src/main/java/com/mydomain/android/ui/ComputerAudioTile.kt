@@ -7,19 +7,19 @@ import androidx.compose.ui.res.stringResource
 import com.mydomain.android.ComputerAudio
 import com.mydomain.android.R
 
-/** Play computer [node]'s ([name]) sound on this phone and the earbuds on
+/** Play computer (or, [fromPhone], phone) [node]'s ([name]) sound on this phone and the earbuds on
  *  it. Shows its offer when it made one; while it plays, Stop. */
 @Composable
-fun ComputerAudioTile(node: String, name: String) {
+fun ComputerAudioTile(node: String, name: String, fromPhone: Boolean = false) {
     val ctx = LocalContext.current
     val mine = ComputerAudio.playingFrom == node
     val offered = node in ComputerAudio.offers
-    Tile(title = stringResource(R.string.caudio_tile_title)) {
+    Tile(title = stringResource(if (fromPhone) R.string.paudio_hear_title else R.string.caudio_tile_title)) {
         when {
             mine -> {
                 Muted(
                     if (ComputerAudio.flowing) stringResource(R.string.caudio_tile_playing, name)
-                    else stringResource(R.string.caudio_tile_waiting, name),
+                    else stringResource(if (fromPhone) R.string.paudio_hear_waiting else R.string.caudio_tile_waiting, name),
                     Modifier.announce(),
                 )
                 NearbyMediaBadge(node)
@@ -30,7 +30,7 @@ fun ComputerAudioTile(node: String, name: String) {
             else -> {
                 Muted(
                     if (offered) stringResource(R.string.caudio_tile_offered, name)
-                    else stringResource(R.string.caudio_tile_body, name),
+                    else stringResource(if (fromPhone) R.string.paudio_hear_body else R.string.caudio_tile_body, name),
                 )
                 ComputerAudio.lastStop?.let { Muted(it, Modifier.announce()) }
                 SoftButton(stringResource(R.string.caudio_tile_start, name), { ComputerAudio.playHere(ctx, node) })

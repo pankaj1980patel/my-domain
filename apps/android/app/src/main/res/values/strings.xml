@@ -938,8 +938,8 @@
     <string name="audio_mic_body">To send what your apps play to %1$s, Android needs the microphone permission. my-domain uses it only to copy the audio your apps play; nothing is recorded from the microphone, and Android still asks before each start.</string>
     <string name="audio_mic_continue">Continue</string>
     <string name="audio_mic_not_now">Not now</string>
-    <string name="audio_mic_denied">Without the microphone permission, this phone’s audio can’t play on a computer. You can allow it in Settings &gt; Apps &gt; my-domain &gt; Permissions.</string>
-    <string name="audio_unsupported">Playing this phone’s audio on a computer needs Android 10 or later.</string>
+    <string name="audio_mic_denied">Without the microphone permission, this phone’s audio can’t play on another device. You can allow it in Settings &gt; Apps &gt; my-domain &gt; Permissions.</string>
+    <string name="audio_unsupported">Playing this phone’s audio on another device needs Android 10 or later.</string>
     <string name="audio_busy_screen">Stop sharing the screen first: Android lets one capture run at a time.</string>
     <string name="audio_cant_capture">Android didn’t let my-domain capture the audio.</string>
     <!-- A computer’s sound on this phone (ComputerAudio.kt). -->
@@ -960,6 +960,12 @@
     <string name="caudio_no_frames">%1$s didn’t start sending its sound.</string>
     <string name="caudio_stalled">%1$s stopped sending its sound.</string>
     <string name="caudio_link_lost">The connection to %1$s was lost.</string>
+    <!-- Between phones (a TV is one): PhoneAudio.kt, ComputerAudio.kt. -->
+    <string name="paudio_send_title">Send my sound</string>
+    <string name="paudio_hear_title">Hear its sound</string>
+    <string name="paudio_hear_body">Listen to %1$s’s music, videos and podcasts on this phone and the earbuds on it. Its owner says yes on that phone, each time.</string>
+    <string name="paudio_hear_waiting">Waiting for %1$s… Its owner needs to say yes on that phone.</string>
+    <string name="paudio_refused">%1$s couldn’t share its sound. Check that phone.</string>
     <string name="caudio_cant_play">This phone couldn’t play the sound.</string>
     <string name="screen_busy_audio">Stop playing this phone’s audio on the computer first: Android lets one capture run at a time.</string>
     <!-- Set up this phone (SetupScreen): what each optional permission is for. -->

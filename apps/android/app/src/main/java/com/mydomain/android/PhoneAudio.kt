@@ -239,8 +239,10 @@ class PhoneAudioConsentActivity : Activity() {
 
     private fun askAndroid() {
         val mpm = getSystemService(MediaProjectionManager::class.java) ?: return refuse(R.string.audio_unsupported)
+        // Some TVs have no capture prompt at all: that's a no, not a crash.
         @Suppress("DEPRECATION")
-        startActivityForResult(mpm.createScreenCaptureIntent(), ASK_CAPTURE)
+        runCatching { startActivityForResult(mpm.createScreenCaptureIntent(), ASK_CAPTURE) }
+            .onFailure { refuse(R.string.audio_unsupported) }
     }
 
     @Deprecated("Activity result API; this activity has no other result")

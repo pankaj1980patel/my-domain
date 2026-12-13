@@ -7,14 +7,14 @@ import androidx.compose.ui.res.stringResource
 import com.mydomain.android.PhoneAudio
 import com.mydomain.android.R
 
-/** Play this phone's media audio on computer [node] ([name]): the
+/** Play this phone's media audio on computer (or, [toPhone], phone) [node] ([name]): the
  *  microphone permission (once) and Android's own prompt (every time)
  *  first. While it plays: what's heard and what isn't, and Stop. */
 @Composable
-fun PhoneAudioTile(node: String, name: String) {
+fun PhoneAudioTile(node: String, name: String, toPhone: Boolean = false) {
     val ctx = LocalContext.current
     val playing = node in PhoneAudio.playingTo
-    Tile(title = stringResource(R.string.audio_tile_title)) {
+    Tile(title = stringResource(if (toPhone) R.string.paudio_send_title else R.string.audio_tile_title)) {
         if (!playing) {
             Muted(stringResource(R.string.audio_tile_body, name))
             SoftButton(stringResource(R.string.audio_tile_start, name), { PhoneAudio.playOn(ctx, node) })

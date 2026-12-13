@@ -85,6 +85,7 @@ import kotlinx.coroutines.launch
 
 internal val BOTH = setOf("phone", "computer")
 internal val COMPUTER = setOf("computer")
+internal val PHONE = setOf("phone")
 
 /** One tile a device's screen can show: [id] is kept in saved layouts
  *  (never rename one); [available]: the device offers it now, from its
@@ -170,6 +171,17 @@ internal fun deviceTiles(node: String, name: String, foundMessage: Long?, foundC
         "computer-audio", R.string.caudio_tile_title, COMPUTER,
         available = { st -> st != null && st.audioSource && st.platform != "android" },
     ) { ComputerAudioTile(node, name) },
+    // The same two, between phones (a TV is one): this phone's sound on
+    // that phone, and that phone's sound here. Both ends say yes on
+    // their own screen, as with a computer.
+    PageTile(
+        "phone-send-audio", R.string.paudio_send_title, PHONE,
+        available = { st -> st != null && st.audioSink && st.platform == "android" && PhoneAudio.supported },
+    ) { PhoneAudioTile(node, name, toPhone = true) },
+    PageTile(
+        "phone-hear-audio", R.string.paudio_hear_title, PHONE,
+        available = { st -> st != null && st.audioSource && st.platform == "android" },
+    ) { ComputerAudioTile(node, name, fromPhone = true) },
     // A computer that can show its own notifications here (it says notif_share).
     PageTile("computer-notifs", R.string.computer_notifs_title, COMPUTER, available = { it?.notifShare != null }) { st ->
         st?.notifShare?.let { ComputerNotifsTile(node, name, it) }

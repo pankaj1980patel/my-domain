@@ -562,7 +562,8 @@ class ComputerAudioService : Service() {
     fun sourceStopped(from: String) {
         if (from != node) return
         val name = Core.peerName(from)
-        val why = if (lastFrame == 0L) getString(R.string.caudio_refused, name) else getString(R.string.caudio_stopped_by, name)
+        val phone = Core.deviceStatus[from]?.platform == "android"
+        val why = if (lastFrame == 0L) getString(if (phone) R.string.paudio_refused else R.string.caudio_refused, name) else getString(R.string.caudio_stopped_by, name)
         main.post { stopSaying(why, tell = false) }
     }
 

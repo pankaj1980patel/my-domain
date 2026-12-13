@@ -129,6 +129,8 @@ private val TILE_TAB = mapOf(
     "now-playing" to DeviceTab.Media,
     "phone-audio" to DeviceTab.Media,
     "computer-audio" to DeviceTab.Media,
+    "phone-send-audio" to DeviceTab.Media,
+    "phone-hear-audio" to DeviceTab.Media,
     "info" to DeviceTab.Settings,
     "connection" to DeviceTab.Settings,
 )

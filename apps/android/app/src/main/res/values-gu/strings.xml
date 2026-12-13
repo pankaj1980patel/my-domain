@@ -939,8 +939,8 @@
     <string name="audio_mic_body">તમારી ઍપ જે વગાડે તે %1$s ને મોકલવા, Android ને માઇક્રોફોનની પરવાનગી જોઈએ. my-domain તેનો ઉપયોગ ફક્ત તમારી ઍપનો ઑડિયો કૉપિ કરવા કરે છે; માઇક્રોફોનમાંથી કંઈ રેકોર્ડ થતું નથી, અને દરેક શરૂઆત પહેલાં Android પૂછે છે.</string>
     <string name="audio_mic_continue">ચાલુ રાખો</string>
     <string name="audio_mic_not_now">હમણાં નહીં</string>
-    <string name="audio_mic_denied">માઇક્રોફોનની પરવાનગી વિના, આ ફોનનો ઑડિયો કમ્પ્યુટર પર વાગી શકતો નથી. તમે સેટિંગ્સ &gt; ઍપ &gt; my-domain &gt; પરવાનગીઓમાં તેની મંજૂરી આપી શકો છો.</string>
-    <string name="audio_unsupported">આ ફોનનો ઑડિયો કમ્પ્યુટર પર વગાડવા Android 10 કે પછીનું જોઈએ.</string>
+    <string name="audio_mic_denied">માઇક્રોફોનની પરવાનગી વિના, આ ફોનનો ઑડિયો બીજા ઉપકરણ પર વાગી શકતો નથી. તમે સેટિંગ્સ &gt; ઍપ &gt; my-domain &gt; પરવાનગીઓમાં તેની મંજૂરી આપી શકો છો.</string>
+    <string name="audio_unsupported">આ ફોનનો ઑડિયો બીજા ઉપકરણ પર વગાડવા Android 10 કે પછીનું જોઈએ.</string>
     <string name="audio_busy_screen">પહેલાં સ્ક્રીન શેર કરવાનું બંધ કરો: Android એક સમયે એક જ કૅપ્ચર ચાલવા દે છે.</string>
     <string name="audio_cant_capture">Android એ my-domain ને ઑડિયો કૅપ્ચર કરવા ન દીધો.</string>
     <!-- A computer’s sound on this phone (ComputerAudio.kt). -->
@@ -961,6 +961,12 @@
     <string name="caudio_no_frames">%1$s એ તેનો અવાજ મોકલવાનું શરૂ કર્યું નહીં.</string>
     <string name="caudio_stalled">%1$s એ તેનો અવાજ મોકલવાનું બંધ કર્યું.</string>
     <string name="caudio_link_lost">%1$s સાથેનું કનેક્શન તૂટી ગયું.</string>
+    <!-- Between phones (a TV is one): PhoneAudio.kt, ComputerAudio.kt. -->
+    <string name="paudio_send_title">મારો અવાજ મોકલો</string>
+    <string name="paudio_hear_title">તેનો અવાજ સાંભળો</string>
+    <string name="paudio_hear_body">%1$s નું સંગીત, વીડિયો અને પૉડકાસ્ટ આ ફોન અને તેના ઇયરબડ્સ પર સાંભળો. દર વખતે તેનો માલિક તે ફોન પર હા કહે છે.</string>
+    <string name="paudio_hear_waiting">%1$s ની રાહ જોઈ રહ્યા છીએ… તેના માલિકે તે ફોન પર હા કહેવી પડશે.</string>
+    <string name="paudio_refused">%1$s તેનો અવાજ શેર કરી શક્યું નહીં. તે ફોન તપાસો.</string>
     <string name="caudio_cant_play">આ ફોન અવાજ વગાડી શક્યો નહીં.</string>
     <string name="screen_busy_audio">પહેલાં કમ્પ્યુટર પર આ ફોનનો ઑડિયો વગાડવાનું બંધ કરો: Android એક સમયે એક જ કૅપ્ચર ચાલવા દે છે.</string>
     <!-- Set up this phone (SetupScreen): what each optional permission is for. -->

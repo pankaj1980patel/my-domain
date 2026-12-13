@@ -939,8 +939,8 @@
     <string name="audio_mic_body">உங்கள் ஆப்ஸ் இயக்குவதை %1$s க்கு அனுப்ப, Android க்கு மைக்ரோஃபோன் அனுமதி தேவை. உங்கள் ஆப்ஸ் இயக்கும் ஒலியை நகலெடுக்க மட்டுமே my-domain இதைப் பயன்படுத்துகிறது; மைக்ரோஃபோனிலிருந்து எதுவும் பதிவாகாது, ஒவ்வொரு தொடக்கத்திற்கும் முன் Android இன்னும் கேட்கும்.</string>
     <string name="audio_mic_continue">தொடர்</string>
     <string name="audio_mic_not_now">இப்போது வேண்டாம்</string>
-    <string name="audio_mic_denied">மைக்ரோஃபோன் அனுமதி இல்லாமல், இந்த ஃபோனின் ஒலியைக் கணினியில் இயக்க முடியாது. அமைப்புகள் &gt; ஆப்ஸ் &gt; my-domain &gt; அனுமதிகள் என்பதில் அனுமதிக்கலாம்.</string>
-    <string name="audio_unsupported">இந்த ஃபோனின் ஒலியைக் கணினியில் இயக்க Android 10 அல்லது அதற்குப் பிந்தையது தேவை.</string>
+    <string name="audio_mic_denied">மைக்ரோஃபோன் அனுமதி இல்லாமல், இந்த ஃபோனின் ஒலியைக் வேறொரு சாதனத்தில் இயக்க முடியாது. அமைப்புகள் &gt; ஆப்ஸ் &gt; my-domain &gt; அனுமதிகள் என்பதில் அனுமதிக்கலாம்.</string>
+    <string name="audio_unsupported">இந்த ஃபோனின் ஒலியைக் வேறொரு சாதனத்தில் இயக்க Android 10 அல்லது அதற்குப் பிந்தையது தேவை.</string>
     <string name="audio_busy_screen">முதலில் திரைப் பகிர்வை நிறுத்துங்கள்: Android ஒரே நேரத்தில் ஒரு பதிவை மட்டுமே அனுமதிக்கும்.</string>
     <string name="audio_cant_capture">ஒலியைப் பதிவுசெய்ய my-domain ஐ Android அனுமதிக்கவில்லை.</string>
     <!-- A computer’s sound on this phone (ComputerAudio.kt). -->
@@ -961,6 +961,12 @@
     <string name="caudio_no_frames">%1$s தன் ஒலியை அனுப்பத் தொடங்கவில்லை.</string>
     <string name="caudio_stalled">%1$s தன் ஒலியை அனுப்புவதை நிறுத்தியது.</string>
     <string name="caudio_link_lost">%1$s உடனான இணைப்பு துண்டிக்கப்பட்டது.</string>
+    <!-- Between phones (a TV is one): PhoneAudio.kt, ComputerAudio.kt. -->
+    <string name="paudio_send_title">என் ஒலியை அனுப்பு</string>
+    <string name="paudio_hear_title">அதன் ஒலியைக் கேள்</string>
+    <string name="paudio_hear_body">%1$s இன் இசை, வீடியோ, பாட்காஸ்ட்களை இந்த ஃபோனிலும் அதன் இயர்பட்களிலும் கேளுங்கள். ஒவ்வொரு முறையும் அதன் உரிமையாளர் அந்த ஃபோனில் சம்மதிக்க வேண்டும்.</string>
+    <string name="paudio_hear_waiting">%1$s க்காகக் காத்திருக்கிறது… அதன் உரிமையாளர் அந்த ஃபோனில் சம்மதிக்க வேண்டும்.</string>
+    <string name="paudio_refused">%1$s ஆல் தன் ஒலியைப் பகிர முடியவில்லை. அந்த ஃபோனைச் சரிபார்க்கவும்.</string>
     <string name="caudio_cant_play">இந்த ஃபோனால் ஒலியை இயக்க முடியவில்லை.</string>
     <string name="screen_busy_audio">முதலில் கணினியில் இந்த ஃபோனின் ஒலியை இயக்குவதை நிறுத்துங்கள்: Android ஒரே நேரத்தில் ஒரு பதிவை மட்டுமே அனுமதிக்கும்.</string>
     <!-- Set up this phone (SetupScreen): what each optional permission is for. -->
