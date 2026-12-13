@@ -71,7 +71,7 @@ object Privileged {
             )
             m.isAccessible = true
             val p = m.invoke(null, arrayOf(*cmd), null, null) as Process
-            val done = p.waitFor(10, TimeUnit.SECONDS)
+            val done = waitFor(p, TimeUnit.SECONDS.toMillis(10))
             if (!done) p.destroy()
             val code = if (done) p.exitValue() else -1
             if (code != 0) {
@@ -80,6 +80,38 @@ object Privileged {
             }
             code == 0
         }.onFailure { Log.w(TAG, "${cmd.joinToString(" ")} failed: $it") }.getOrDefault(false)
+    }
+
+    /** Wait up to [ms] for [p] to exit. Not Process.waitFor(timeout): it
+     *  polls exitValue() and expects IllegalThreadStateException while the
+     *  process runs, but Shizuku's remote process throws
+     *  IllegalArgumentException("process hasn't exited"), so it failed every
+     *  command that didn't finish at once (seen with `am start`, 2026-12-13). */
+    private fun waitFor(p: Process, ms: Long): Boolean {
+        val end = android.os.SystemClock.elapsedRealtime() + ms
+        while (true) {
+            try {
+                p.exitValue()
+                return true
+            } catch (_: IllegalThreadStateException) {
+            } catch (_: IllegalArgumentException) {
+            }
+            if (android.os.SystemClock.elapsedRealtime() >= end) return false
+            Thread.sleep(50)
+        }
+    }
+
+    /** Start [cmd] as the shell user and leave it running (its output is
+     *  read by the caller, who destroys it); null if it can't start. */
+    fun spawn(vararg cmd: String): Process? {
+        if (!ready()) return null
+        return runCatching {
+            val m = Shizuku::class.java.getDeclaredMethod(
+                "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java,
+            )
+            m.isAccessible = true
+            m.invoke(null, arrayOf(*cmd), null, null) as Process
+        }.onFailure { Log.w(TAG, "${cmd.joinToString(" ")} failed: $it") }.getOrNull()
     }
 
     /** The command that switches [what] (as in [Radios.KINDS]), if any. */

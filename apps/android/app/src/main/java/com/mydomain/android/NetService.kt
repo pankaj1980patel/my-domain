@@ -625,30 +625,39 @@ class NetService : Service() {
         // to peers while ACTIVE auto-sync is enabled.
         Handler(Looper.getMainLooper()).post {
             if (destroyed) return@post
+            // Heard only while my-domain is on screen (Android 10+); copies
+            // made elsewhere come through ClipSync (on focus, or Shizuku).
             val listener = ClipboardManager.OnPrimaryClipChangedListener {
-                val clip = clipboard.primaryClip
-                if (clip != null && clip.itemCount > 0) {
-                    val text = clip.getItemAt(0).text?.toString()
-                    // A copy marked sensitive (a password manager's, or the
-                    // automation-apps key from Settings) stays on this phone,
-                    // unless "Never sync passwords…" is off (ClipPrivacy).
-                    val stayHere = ClipPrivacy.keepHere(ClipPrivacy.isSensitive(clip.description), ClipPrivacy.hideConcealed(this))
-                    if (text != null && !stayHere && !text.startsWith("SYNC_IGNORE:")) { // Avoid loops if we use a prefix
-                        currentLocalClip = text
-                        // A copy made on this phone (not one we applied from
-                        // a device, nor a recent value copied again).
-                        val recopy = Core.consumeRecopy(text)
-                        if (Core.clipSync && !recopy && text != lastReceivedClipboard) {
-                            Core.recordClip(text, null)
-                        }
-                        if (Core.clipSync) syncClipboard(text)
-                    }
-                }
+                clipboard.primaryClip?.let { localClip(it, fromChange = true) }
             }
+            ClipSync.onLocal = { clip, fromChange -> localClip(clip, fromChange) }
+            ClipLogWatch.update()
             clipListener = listener
             clipboard.addPrimaryClipChangedListener(listener)
             ResourceLedger.hold(ResourceBook.Kind.LISTENER, "NetService: clipboard")
         }
+    }
+
+    /** A clip read on this phone: remembered, and sent to your devices
+     *  while auto-sync is on. [fromChange] false (read when the app got
+     *  focus): only if it differs from the last one seen. Main thread. */
+    private fun localClip(clip: ClipData, fromChange: Boolean) {
+        if (clip.itemCount == 0) return
+        val text = clip.getItemAt(0).text?.toString() ?: return
+        if (!fromChange && text == currentLocalClip) return
+        // A copy marked sensitive (a password manager's, or the
+        // automation-apps key from Settings) stays on this phone,
+        // unless "Never sync passwords…" is off (ClipPrivacy).
+        val stayHere = ClipPrivacy.keepHere(ClipPrivacy.isSensitive(clip.description), ClipPrivacy.hideConcealed(this))
+        if (stayHere || text.startsWith("SYNC_IGNORE:")) return
+        currentLocalClip = text
+        // A copy made on this phone (not one we applied from a device,
+        // nor a recent value copied again).
+        val recopy = Core.consumeRecopy(text)
+        if (Core.clipSync && !recopy && text != lastReceivedClipboard) {
+            Core.recordClip(text, null)
+        }
+        if (Core.clipSync) syncClipboard(text)
     }
 
     /** Removed in onDestroy: a new service adds its own. */
@@ -730,6 +739,10 @@ class NetService : Service() {
                 // To avoid triggering our own listener and causing a loop, 
                 // we could use a flag or check the content.
                 val clip = ClipPrivacy.clipOf("Synced Clipboard", content, sensitive)
+                // Not a copy made here (ClipLogWatch would read it back).
+                ClipSync.lastWriteAt = android.os.SystemClock.elapsedRealtime()
+                // Seen, so a read on focus doesn't send it straight back.
+                currentLocalClip = content
                 clipboard.setPrimaryClip(clip)
                 Log.i("NetService", "Clipboard updated from remote")
             } catch (_: Exception) {
@@ -765,6 +778,7 @@ class NetService : Service() {
         ResourceLedger.release(ResourceBook.Kind.SERVICE, "NetService")
         clipListener?.let { runCatching { clipboard.removePrimaryClipChangedListener(it) } }
         clipListener = null
+        ClipSync.onLocal = null
         for (l in listOf("default network", "battery", "clipboard")) ResourceLedger.release(ResourceBook.Kind.LISTENER, "NetService: $l")
         Radios.stop(this)
         WifiNetworks.stop(this)

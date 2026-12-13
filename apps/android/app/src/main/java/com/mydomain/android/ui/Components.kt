@@ -168,6 +168,8 @@ fun SoftButton(
     selected: Boolean? = null,
     /** A device icon before the text (a device to pick). */
     deviceIcon: String? = null,
+    /** An icon before the text (a drawable). */
+    @androidx.annotation.DrawableRes icon: Int? = null,
 ) {
     // Material keeps a 48 dp touch target around the 44 dp button.
     Button(
@@ -177,6 +179,12 @@ fun SoftButton(
     ) {
         if (deviceIcon != null) {
             DeviceIcon(deviceIcon, 20.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        if (icon != null) {
+            androidx.compose.material3.Icon(
+                androidx.compose.ui.res.painterResource(icon), contentDescription = null, Modifier.size(20.dp),
+            )
             Spacer(Modifier.width(8.dp))
         }
         Text(text, style = MaterialTheme.typography.labelLarge)

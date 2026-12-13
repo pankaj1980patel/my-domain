@@ -50,6 +50,12 @@
     <string name="signin_join_title">Únete a tu cuenta</string>
     <string name="signin_join_hint">En un dispositivo que ya tenga la sesión iniciada, abre Ajustes y elige Añadir un dispositivo. Escanea su código QR con la cámara o escribe el código de 6 dígitos que muestra.</string>
     <string name="signin_join_code">Código de tu otro dispositivo</string>
+    <string name="qr_scan_button">Escanear código QR</string>
+    <string name="qr_scan_hint">Apunta la cámara al código QR de Añadir un dispositivo en tu otro dispositivo.</string>
+    <string name="qr_not_join">Ese no es un código para unirse a my-domain.</string>
+    <string name="qr_no_camera">No se puede abrir la cámara.</string>
+    <string name="qr_camera_denied">my-domain necesita la cámara para escanear el código. También puedes escribir el código de 6 dígitos.</string>
+    <string name="qr_close">Cerrar</string>
     <string name="signin_join">Unirse</string>
     <string name="signin_joining">Uniéndose…</string>
     <string name="signin_join_missing">Escribe el código de 6 dígitos.</string>
@@ -248,6 +254,8 @@
     <string name="settings_this_device">Este dispositivo</string>
     <string name="settings_seen_as">Otros dispositivos lo ven como %1$s.</string>
     <string name="settings_clip_sync">Sincronizar el portapapeles con mis dispositivos</string>
+    <string name="settings_clip_sync_auto">Lo que copies en otras apps se envía al momento (con Shizuku).</string>
+    <string name="settings_clip_sync_on_open">Android solo deja a my-domain ver lo que copias en otras apps mientras está abierta: se envía la próxima vez que la abras. Inicia Shizuku (ajustes del asistente) para enviarlo al momento.</string>
     <string name="settings_share_codes">Enviar códigos de verificación a mis ordenadores</string>
     <string name="settings_clip_history">Guardar un historial del portapapeles</string>
     <string name="settings_chat_history">Guardar el historial de mensajes</string>
@@ -639,6 +647,7 @@
     <string name="helper_description">Con esto activado, cuando uno de tus propios ordenadores pide cambiar una conexión, my-domain abre ese interruptor en Ajustes, lo toca por ti y luego lo cierra. Tus ordenadores también pueden pulsar Atrás, Inicio, apps recientes, notificaciones y Ajustes rápidos, y bloquear la pantalla. Mientras compartes esta pantalla con un ordenador y permites el control, reproduce los toques y deslizamientos de ese ordenador. Solo lee la pantalla mientras hace una de estas cosas. Nada funciona mientras el teléfono está bloqueado.</string>
     <string name="helper_title">Control desde tus ordenadores</string>
     <string name="helper_hint">Activa my-domain en Accesibilidad y tus ordenadores podrán cambiar las conexiones de este teléfono sin que toques nada (mientras esté desbloqueado) y pulsar sus botones. No hacen falta las Opciones para desarrolladores.</string>
+    <string name="sideload_helper_missing">Esta descarga de my-domain no incluye el asistente del teléfono ni el acceso a notificaciones: Google Play Protect bloquea las apps descargadas que los piden. Con Shizuku, abajo, tus ordenadores aún pueden cambiar las radios de este teléfono.</string>
     <string name="helper_on">Activado: tus ordenadores pueden cambiar las conexiones y pulsar botones.</string>
     <string name="helper_off">Desactivado: los interruptores se abren en este teléfono para que los toques tú.</string>
     <string name="helper_open">Abrir ajustes de Accesibilidad</string>
@@ -647,7 +656,6 @@
     <string name="secure_switch">Modo seguro (asistente del teléfono desactivado)</string>
     <string name="secure_state_on">Modo seguro activado: el asistente del teléfono está desactivado, así que las apps de banca funcionan.</string>
     <string name="secure_state_turning_off">Desactivando el asistente del teléfono…</string>
-    <string name="sideload_helper_missing">Esta descarga de my-domain no incluye el asistente del teléfono ni el acceso a notificaciones: Google Play Protect bloquea las apps descargadas que los piden. Con Shizuku, abajo, tus ordenadores aún pueden cambiar las radios de este teléfono.</string>
     <string name="secure_state_helper_on">Modo seguro desactivado: el asistente del teléfono está activado.</string>
     <string name="secure_state_helper_off">El asistente del teléfono está desactivado.</string>
     <string name="secure_tile_hint">También en Ajustes rápidos: edita tus iconos y añade Modo seguro.</string>

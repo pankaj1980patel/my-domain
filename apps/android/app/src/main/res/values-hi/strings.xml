@@ -50,6 +50,12 @@
     <string name="signin_join_title">अपने खाते से जुड़ें</string>
     <string name="signin_join_hint">जिस डिवाइस पर पहले से साइन इन है, उस पर सेटिंग्स खोलें और डिवाइस जोड़ें चुनें। उसका QR कोड कैमरे से स्कैन करें, या वहाँ दिखा 6 अंकों का कोड लिखें।</string>
     <string name="signin_join_code">दूसरे डिवाइस पर दिखा कोड</string>
+    <string name="qr_scan_button">QR कोड स्कैन करें</string>
+    <string name="qr_scan_hint">अपने दूसरे डिवाइस पर डिवाइस जोड़ें के नीचे वाले QR कोड पर कैमरा रखें।</string>
+    <string name="qr_not_join">यह my-domain से जुड़ने का कोड नहीं है।</string>
+    <string name="qr_no_camera">कैमरा नहीं खुल रहा।</string>
+    <string name="qr_camera_denied">कोड स्कैन करने के लिए my-domain को कैमरा चाहिए। आप 6 अंकों का कोड भी लिख सकते हैं।</string>
+    <string name="qr_close">बंद करें</string>
     <string name="signin_join">जुड़ें</string>
     <string name="signin_joining">जुड़ रहे हैं…</string>
     <string name="signin_join_missing">6 अंकों का कोड लिखें।</string>
@@ -248,6 +254,8 @@
     <string name="settings_this_device">यह डिवाइस</string>
     <string name="settings_seen_as">दूसरे डिवाइस इसे %1$s के रूप में देखते हैं।</string>
     <string name="settings_clip_sync">मेरे डिवाइस के साथ क्लिपबोर्ड सिंक में रखें</string>
+    <string name="settings_clip_sync_auto">दूसरे ऐप में कॉपी की गई चीज़ें तुरंत भेजी जाती हैं (Shizuku के साथ)।</string>
+    <string name="settings_clip_sync_on_open">Android, my-domain को दूसरे ऐप में कॉपी की गई चीज़ें सिर्फ़ तब देखने देता है जब वह खुला हो: वे अगली बार खोलने पर भेजी जाती हैं। तुरंत भेजने के लिए Shizuku शुरू करें (फ़ोन हेल्पर सेटिंग)।</string>
     <string name="settings_share_codes">वेरिफ़िकेशन कोड मेरे कंप्यूटर पर भेजें</string>
     <string name="settings_clip_history">क्लिपबोर्ड इतिहास रखें</string>
     <string name="settings_chat_history">मैसेज इतिहास रखें</string>
@@ -629,6 +637,7 @@
     <string name="helper_description">इसके चालू होने पर, जब आपका कोई अपना कंप्यूटर कोई रेडियो चालू/बंद करने को कहता है, तो my-domain सेटिंग्स में वह स्विच खोलता है, आपके लिए उसे टैप करता है और फिर बंद कर देता है। आपके कंप्यूटर Back, Home, हाल के ऐप, सूचनाएँ और Quick Settings भी दबा सकते हैं, और स्क्रीन लॉक कर सकते हैं। जब आप यह स्क्रीन किसी कंप्यूटर के साथ शेयर करते हैं और कंट्रोल की अनुमति देते हैं, तो यह उस कंप्यूटर के टैप और स्वाइप चलाता है। यह स्क्रीन सिर्फ़ इनमें से कोई काम करते समय ही पढ़ता है। फ़ोन लॉक होने पर कुछ भी काम नहीं करता।</string>
     <string name="helper_title">अपने कंप्यूटर से कंट्रोल</string>
     <string name="helper_hint">Accessibility में my-domain चालू करें, फिर आपके कंप्यूटर आपके टैप किए बिना इस फ़ोन के रेडियो चालू/बंद कर सकेंगे (जब फ़ोन अनलॉक हो) और इसकी बटन दबा सकेंगे। Developer options की ज़रूरत नहीं।</string>
+    <string name="sideload_helper_missing">my-domain के इस डाउनलोड में फ़ोन हेल्पर और नोटिफ़िकेशन ऐक्सेस नहीं है: Google Play Protect इन्हें मांगने वाले डाउनलोड किए गए ऐप ब्लॉक करता है। नीचे Shizuku से आपके कंप्यूटर अब भी इस फ़ोन के रेडियो बदल सकते हैं।</string>
     <string name="helper_on">चालू: आपके कंप्यूटर रेडियो चालू/बंद कर सकते हैं और बटन दबा सकते हैं।</string>
     <string name="helper_off">बंद: रेडियो के स्विच इस फ़ोन पर खुलते हैं ताकि आप टैप कर सकें।</string>
     <string name="helper_open">Accessibility सेटिंग्स खोलें</string>
@@ -637,7 +646,6 @@
     <string name="secure_switch">सुरक्षित मोड (फ़ोन हेल्पर बंद)</string>
     <string name="secure_state_on">सुरक्षित मोड चालू है: फ़ोन हेल्पर बंद है, इसलिए बैंकिंग ऐप काम करेंगे।</string>
     <string name="secure_state_turning_off">फ़ोन हेल्पर बंद हो रहा है…</string>
-    <string name="sideload_helper_missing">my-domain के इस डाउनलोड में फ़ोन हेल्पर और नोटिफ़िकेशन ऐक्सेस नहीं है: Google Play Protect इन्हें मांगने वाले डाउनलोड किए गए ऐप ब्लॉक करता है। नीचे Shizuku से आपके कंप्यूटर अब भी इस फ़ोन के रेडियो बदल सकते हैं।</string>
     <string name="secure_state_helper_on">सुरक्षित मोड बंद है: फ़ोन हेल्पर चालू है।</string>
     <string name="secure_state_helper_off">फ़ोन हेल्पर बंद है।</string>
     <string name="secure_tile_hint">क्विक सेटिंग्स में भी: अपनी टाइलें बदलें और सुरक्षित मोड जोड़ें।</string>

@@ -269,6 +269,13 @@ class MainActivity : ComponentActivity() {
         Core.setVisible(false)
     }
 
+    // A copy made in another app while my-domain was in the background
+    // (Android 10+ didn't tell us): sent now that we may read it (ClipSync).
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) ClipSync.offer(this)
+    }
+
     /**
      * Debug builds only: `--ez md_sample true` shows [SampleData]'s made-up
      * devices (in memory, nothing saved; the real ones come back on a

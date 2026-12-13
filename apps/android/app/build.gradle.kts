@@ -246,6 +246,10 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-messaging")
 
+    // QR codes read from the camera on the sign-in screen (QrScanActivity):
+    // ZXing's decoder only, pure Java, no Google Play services.
+    implementation("com.google.zxing:core:3.5.3")
+
     // Shizuku (ADR-0006): radios switched with ADB-shell rights, no root.
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")

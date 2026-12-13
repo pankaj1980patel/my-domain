@@ -50,6 +50,12 @@
     <string name="signin_join_title">તમારા એકાઉન્ટમાં જોડાઓ</string>
     <string name="signin_join_hint">પહેલેથી સાઇન ઇન થયેલા ડિવાઇસ પર સેટિંગ્સ ખોલો અને ‘ડિવાઇસ ઉમેરો’ પસંદ કરો. તેનો QR કોડ તમારા કૅમેરાથી સ્કૅન કરો, અથવા તે બતાવે તે 6 અંકનો કોડ લખો.</string>
     <string name="signin_join_code">તમારા બીજા ડિવાઇસનો કોડ</string>
+    <string name="qr_scan_button">QR કોડ સ્કૅન કરો</string>
+    <string name="qr_scan_hint">તમારા બીજા ડિવાઇસ પર ડિવાઇસ ઉમેરો નીચેના QR કોડ તરફ કૅમેરા રાખો.</string>
+    <string name="qr_not_join">આ my-domain માં જોડાવાનો કોડ નથી.</string>
+    <string name="qr_no_camera">કૅમેરા ખૂલતો નથી.</string>
+    <string name="qr_camera_denied">કોડ સ્કૅન કરવા my-domain ને કૅમેરાની જરૂર છે. તમે 6 અંકનો કોડ પણ લખી શકો છો.</string>
+    <string name="qr_close">બંધ કરો</string>
     <string name="signin_join">જોડાઓ</string>
     <string name="signin_joining">જોડાઈ રહ્યાં છીએ…</string>
     <string name="signin_join_missing">6 અંકનો કોડ લખો.</string>
@@ -248,6 +254,8 @@
     <string name="settings_this_device">આ ડિવાઇસ</string>
     <string name="settings_seen_as">બીજા ડિવાઇસ તેને %1$s તરીકે જુએ છે.</string>
     <string name="settings_clip_sync">મારા ડિવાઇસ સાથે ક્લિપબોર્ડ સિંકમાં રાખો</string>
+    <string name="settings_clip_sync_auto">બીજી ઍપ્સમાં કૉપિ કરેલું તરત મોકલાય છે (Shizuku સાથે).</string>
+    <string name="settings_clip_sync_on_open">Android, my-domain ને બીજી ઍપ્સમાં કૉપિ કરેલું ફક્ત તે ખુલ્લી હોય ત્યારે જ જોવા દે છે: તે આગલી વખતે ખોલો ત્યારે મોકલાય છે. તરત મોકલવા Shizuku શરૂ કરો (ફોન હેલ્પર સેટિંગ્સ).</string>
     <string name="settings_share_codes">મારા કમ્પ્યુટરને વેરિફિકેશન કોડ મોકલો</string>
     <string name="settings_clip_history">ક્લિપબોર્ડ ઇતિહાસ રાખો</string>
     <string name="settings_chat_history">મેસેજ ઇતિહાસ રાખો</string>
@@ -629,6 +637,7 @@
     <string name="helper_description">આ ચાલુ હોય ત્યારે, તમારું પોતાનું કોઈ કમ્પ્યુટર રેડિયો બદલવાનું કહે, તો my-domain સેટિંગ્સમાં તે સ્વિચ ખોલે છે અને તમારા માટે ટૅપ કરે છે, પછી બંધ કરે છે. તમારા કમ્પ્યુટર Back, Home, તાજેતરની ઍપ, સૂચનાઓ અને Quick Settings પણ દબાવી શકે છે, અને સ્ક્રીન લૉક કરી શકે છે. તમે આ સ્ક્રીન કોઈ કમ્પ્યુટર સાથે શેર કરો અને નિયંત્રણની મંજૂરી આપો ત્યારે, તે એ કમ્પ્યુટરના ટૅપ અને સ્વાઇપ ચલાવે છે. તે ફક્ત આમાંનું કંઈ કરતી વખતે જ સ્ક્રીન વાંચે છે. ફોન લૉક હોય ત્યારે કંઈ કામ કરતું નથી.</string>
     <string name="helper_title">તમારા કમ્પ્યુટરથી નિયંત્રણ</string>
     <string name="helper_hint">Accessibility માં my-domain ચાલુ કરો, એટલે તમે ટૅપ કર્યા વિના તમારા કમ્પ્યુટર આ ફોનના રેડિયો બદલી શકે (તે અનલૉક હોય ત્યારે) અને તેની કી દબાવી શકે. Developer options ની જરૂર નથી.</string>
+    <string name="sideload_helper_missing">my-domain ના આ ડાઉનલોડમાં ફોન હેલ્પર અને નોટિફિકેશન ઍક્સેસ નથી: Google Play Protect આ માગતી ડાઉનલોડ કરેલી ઍપ્સ બ્લૉક કરે છે. નીચેના Shizuku થી તમારા કમ્પ્યુટર હજુ પણ આ ફોનના રેડિયો બદલી શકે છે.</string>
     <string name="helper_on">ચાલુ: તમારા કમ્પ્યુટર રેડિયો બદલી શકે છે અને કી દબાવી શકે છે.</string>
     <string name="helper_off">બંધ: રેડિયો સ્વિચ આ ફોન પર ખૂલે છે, તમારે ટૅપ કરવાનું રહે છે.</string>
     <string name="helper_open">Accessibility સેટિંગ્સ ખોલો</string>
@@ -637,7 +646,6 @@
     <string name="secure_switch">સુરક્ષિત મોડ (ફોન હેલ્પર બંધ)</string>
     <string name="secure_state_on">સુરક્ષિત મોડ ચાલુ છે: ફોન હેલ્પર બંધ છે, તેથી બેંકિંગ ઍપ્સ કામ કરશે.</string>
     <string name="secure_state_turning_off">ફોન હેલ્પર બંધ થઈ રહ્યું છે…</string>
-    <string name="sideload_helper_missing">my-domain ના આ ડાઉનલોડમાં ફોન હેલ્પર અને નોટિફિકેશન ઍક્સેસ નથી: Google Play Protect આ માગતી ડાઉનલોડ કરેલી ઍપ્સ બ્લૉક કરે છે. નીચેના Shizuku થી તમારા કમ્પ્યુટર હજુ પણ આ ફોનના રેડિયો બદલી શકે છે.</string>
     <string name="secure_state_helper_on">સુરક્ષિત મોડ બંધ છે: ફોન હેલ્પર ચાલુ છે.</string>
     <string name="secure_state_helper_off">ફોન હેલ્પર બંધ છે.</string>
     <string name="secure_tile_hint">ક્વિક સેટિંગ્સમાં પણ: તમારી ટાઇલ્સ સંપાદિત કરો અને સુરક્ષિત મોડ ઉમેરો.</string>

@@ -417,6 +417,22 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/notes_widget_info" />
         </receiver>
+        <!-- "Scan QR code" when joining your account (QrScanActivity.kt). -->
+        <activity
+            android:name=".QrScanActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+        <!-- Reads the clipboard for a moment once it has focus (ClipSync.kt).
+             Exported so Shizuku's `am start` can open it from the background;
+             it only sends the clipboard to your own devices, when sync is on. -->
+        <activity
+            android:name=".ClipReadActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".ClipSendActivity"
             android:excludeFromRecents="true"

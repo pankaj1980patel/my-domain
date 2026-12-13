@@ -82,6 +82,14 @@ fun SignInScreen(prefs: SharedPreferences) {
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
+    val ctx = LocalContext.current
+    // "Scan QR code": a join link read by the camera, then asked about
+    // (Core.pendingJoin, the same as one the camera app opened).
+    val scanQr = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { r ->
+        r.data?.getStringExtra(com.mydomain.android.QrScanActivity.EXTRA_TEXT)?.let { Core.pendingJoin = it }
+    }
     val scope = rememberCoroutineScope()
     val missing = stringResource(R.string.signin_missing_fields)
     val missingNew = stringResource(R.string.signin_missing_user_pass)
@@ -219,7 +227,16 @@ fun SignInScreen(prefs: SharedPreferences) {
                 Spacer(Modifier.height(4.dp))
 
                 when (mode) {
-                    SignInMode.Join -> Field(code, { code = it }, stringResource(R.string.signin_join_code))
+                    SignInMode.Join -> {
+                        // The other device's QR code, read here (QrScanActivity):
+                        // asked about above, like a link the camera app opened.
+                        SoftButton(
+                            stringResource(R.string.qr_scan_button),
+                            { scanQr.launch(android.content.Intent(ctx, com.mydomain.android.QrScanActivity::class.java)) },
+                            Modifier.fillMaxWidth(), enabled = !busy, icon = R.drawable.ic_lucide_scan_qr_code,
+                        )
+                        Field(code, { code = it }, stringResource(R.string.signin_join_code))
+                    }
                     else -> {
                         Field(user, { user = it }, stringResource(R.string.signin_username))
                         Field(pass, { pass = it }, stringResource(R.string.signin_password), password = true)

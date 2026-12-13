@@ -48,6 +48,12 @@
     <string name="signin_join_title">Join your account</string>
     <string name="signin_join_hint">On a device that’s already signed in, open Settings and choose Add a device. Scan its QR code with your camera, or type the 6-digit code it shows.</string>
     <string name="signin_join_code">Code from your other device</string>
+    <string name="qr_scan_button">Scan QR code</string>
+    <string name="qr_scan_hint">Point the camera at the QR code under Add a device on your other device.</string>
+    <string name="qr_not_join">That isn\'t a my-domain join code.</string>
+    <string name="qr_no_camera">Can\'t open the camera.</string>
+    <string name="qr_camera_denied">my-domain needs the camera to scan the code. You can type the 6-digit code instead.</string>
+    <string name="qr_close">Close</string>
     <string name="signin_join">Join</string>
     <string name="signin_joining">Joining…</string>
     <string name="signin_join_missing">Type the 6-digit code.</string>
@@ -246,6 +252,8 @@
     <string name="settings_this_device">This device</string>
     <string name="settings_seen_as">Other devices see it as %1$s.</string>
     <string name="settings_clip_sync">Keep clipboards in sync with my devices</string>
+    <string name="settings_clip_sync_auto">Copies made in other apps are sent right away (with Shizuku).</string>
+    <string name="settings_clip_sync_on_open">Android lets my-domain see copies made in other apps only while it\'s open: they\'re sent when you next open it. Start Shizuku (Phone helper settings) to send them right away.</string>
     <string name="settings_share_codes">Send verification codes to my computers</string>
     <string name="settings_clip_history">Keep a clipboard history</string>
     <string name="settings_chat_history">Keep message history</string>
@@ -627,6 +635,7 @@
     <string name="helper_description">With this on, when one of your own computers asks to switch a radio, my-domain opens that switch in Settings and taps it for you, then closes it. Your computers can also press Back, Home, recent apps, notifications and Quick Settings, and lock the screen. While you share this screen with a computer and allow control, it plays that computer’s taps and swipes. It reads the screen only while doing one of these. Nothing works while the phone is locked.</string>
     <string name="helper_title">Control from your computers</string>
     <string name="helper_hint">Turn on my-domain in Accessibility, and your computers can switch this phone\'s radios without you tapping (while it\'s unlocked) and press its keys. No Developer options needed.</string>
+    <string name="sideload_helper_missing">This download of my-domain leaves out the phone helper and notification access: Google Play Protect blocks downloaded apps that ask for them. Shizuku, below, still lets your computers switch this phone\'s radios.</string>
     <string name="helper_on">On: your computers can switch the radios and press keys.</string>
     <string name="helper_off">Off: radio switches open on this phone for you to tap.</string>
     <string name="helper_open">Open Accessibility settings</string>
@@ -635,7 +644,6 @@
     <string name="secure_hint">Banking and train-ticket apps (like IRCTC) may refuse to work, or warn you, while any Accessibility service is on. Secure mode turns my-domain’s phone helper off so they work. Your computers can’t control this phone, press its keys or tap radio switches until you turn it off again.</string>
     <string name="secure_switch">Secure mode (phone helper off)</string>
     <string name="secure_state_on">Secure mode is on: the phone helper is off, so banking apps work.</string>
-    <string name="sideload_helper_missing">This download of my-domain leaves out the phone helper and notification access: Google Play Protect blocks downloaded apps that ask for them. Shizuku, below, still lets your computers switch this phone\'s radios.</string>
     <string name="secure_state_turning_off">Turning the phone helper off…</string>
     <string name="secure_state_helper_on">Secure mode is off: the phone helper is on.</string>
     <string name="secure_state_helper_off">The phone helper is off.</string>

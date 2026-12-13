@@ -69,6 +69,18 @@ fun ClipSyncSwitch(label: String) {
         Core.enableClipSync(on)
         prefs.edit().putBoolean("clip_sync", on).apply()
     }
+    // Android 10+ hides copies made in other apps from background apps:
+    // say how they get sent here (ClipSync.kt).
+    if (Core.clipSync && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        var auto by remember { mutableStateOf(com.mydomain.android.ClipLogWatch.running) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(1_000)
+                auto = com.mydomain.android.ClipLogWatch.running
+            }
+        }
+        Muted(stringResource(if (auto) R.string.settings_clip_sync_auto else R.string.settings_clip_sync_on_open))
+    }
 }
 
 /** Sending verification codes found in notifications to the computers
@@ -379,6 +391,16 @@ fun HelperSettingsTile() {
     }
 }
 
+/** The sideload build in place of the phone helper: why it's missing
+ *  (Play Protect blocks it in downloaded apps) and that Shizuku still
+ *  switches radios. */
+@Composable
+private fun SideloadHelperTile() {
+    Tile(title = stringResource(R.string.helper_title)) {
+        Muted(stringResource(R.string.sideload_helper_missing))
+    }
+}
+
 /** Shizuku (ADR-0006): lets your computers switch this phone's Wi-Fi,
  *  Bluetooth, airplane mode and mobile data with no tap here. Says what's
  *  missing, with the one button that fixes it. */
@@ -391,16 +413,6 @@ fun ShizukuSettingsTile() {
         while (true) {
             Core.awaitOnScreen()
             state = Privileged.state()
-/** The sideload build in place of the phone helper: why it's missing
- *  (Play Protect blocks it in downloaded apps) and that Shizuku still
- *  switches radios. */
-@Composable
-private fun SideloadHelperTile() {
-    Tile(title = stringResource(R.string.helper_title)) {
-        Muted(stringResource(R.string.sideload_helper_missing))
-    }
-}
-
             delay(2_000)
         }
     }

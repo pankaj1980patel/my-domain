@@ -547,7 +547,11 @@ object Core {
         }
     }
 
-    fun enableClipSync(on: Boolean) = onMain { clipSync = on }
+    fun enableClipSync(on: Boolean) = onMain {
+        clipSync = on
+        // Copies made in other apps, with Shizuku (ClipSync.kt).
+        AppScope.bg("clip log watch") { com.mydomain.android.ClipLogWatch.update() }
+    }
 
     /** Remember a clipboard value ([source] null = copied on this phone).
      *  A repeat moves to the top; the newest 20 are kept. Safe from any thread. */

@@ -42,7 +42,7 @@ object Radios {
 
     /** Tell [Controls.onChange] whenever a radio is switched, by anyone. */
     fun init(ctx: Context) {
-        Privileged.onChange = { Controls.onChange() }
+        Privileged.onChange = { Controls.onChange(); ClipLogWatch.update() }
         Privileged.init()
         if (receiver != null) return
         val r = object : BroadcastReceiver() {
