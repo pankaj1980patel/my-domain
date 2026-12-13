@@ -121,6 +121,8 @@ impl<P: Platform> ControlHandler<P> for DeviceHandler {
                 crate::transport::envelope::extend_status(ctx, &mut status);
                 // Whether it says why it refused (per-device permissions).
                 super::perms::extend_status(ctx, &mut status);
+                // Whether it takes file operations and uploads into folders.
+                super::fsops::extend_status(ctx, &mut status);
                 // Whether it sends wake-ups for the others (and may be woken).
                 super::wake::extend_status(ctx, &mut status);
                 // What kind of device it is (its icon).
@@ -185,6 +187,7 @@ impl<P: Platform> ControlHandler<P> for DeviceHandler {
                 super::media::remember(ctx, &from, &status[super::media::FLAG]);
                 super::otp_relay::remember(ctx, &from, &status[super::otp_relay::FLAG]);
                 super::perms::remember(ctx, &from, &status[super::perms::FLAG]);
+                super::fsops::remember(ctx, &from, &status[super::fsops::FLAG]);
                 crate::transport::envelope::remember(
                     ctx,
                     &from,

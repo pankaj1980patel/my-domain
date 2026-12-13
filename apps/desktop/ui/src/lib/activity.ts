@@ -122,7 +122,7 @@ export function activityText(a: ActivityItem, device: string): string {
     case "permission_ask":
       return t("activity.row.permissionAsk", {
         device,
-        what: ["control", "screen", "kvm"].includes(a.subject) ? t(`perm.name.${a.subject}` as Key) : a.subject,
+        what: ["control", "screen", "kvm", "files"].includes(a.subject) ? t(`perm.name.${a.subject}` as Key) : a.subject,
       });
     case "screen_offer":
       return t(on ? "activity.row.screenOfferOn" : "activity.row.screenOfferOff", { device });

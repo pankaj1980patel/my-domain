@@ -31,6 +31,7 @@ pub mod extras;
 pub mod files;
 pub mod folder_sync;
 pub mod folders;
+pub mod fsops;
 pub mod gallery;
 pub mod health;
 pub mod input;
@@ -220,6 +221,7 @@ impl<P: Platform> ControlRegistry<P> {
         r.register(Arc::new(device::DeviceHandler));
         r.register(Arc::new(files::FilesHandler));
         r.register(Arc::new(browse::BrowseHandler));
+        r.register(Arc::new(fsops::FsOpsHandler));
         r.register(Arc::new(share::ShareHandler));
         r.register(Arc::new(media::MediaHandler));
         r.register(Arc::new(otp_relay::OtpRelayHandler));

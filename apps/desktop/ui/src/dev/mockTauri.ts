@@ -777,10 +777,10 @@ const SEARCH = (query: string) => {
 };
 
 const PERMS = [
-  { node_id: PIXEL, control: true, screen: true, kvm: false },
-  { node_id: MACBOOK, control: true, screen: false, kvm: true },
-  { node_id: LAB, control: false, screen: false, kvm: false },
-  { node_id: OFFICE, control: false, screen: false, kvm: false },
+  { node_id: PIXEL, control: true, screen: true, kvm: false, files: false },
+  { node_id: MACBOOK, control: true, screen: false, kvm: true, files: false },
+  { node_id: LAB, control: false, screen: false, kvm: false, files: false },
+  { node_id: OFFICE, control: false, screen: false, kvm: false, files: false },
 ];
 
 const SCHEDULES = [
@@ -959,7 +959,7 @@ const FIXTURES: Record<string, Handler> = {
     };
   },
   own_fingerprint: () => "8C41 2E9B F013 77AD",
-  peer_permissions: (a) => PERMS.find((p) => p.node_id === a.nodeId) ?? { node_id: a.nodeId, control: false, screen: false, kvm: false },
+  peer_permissions: (a) => PERMS.find((p) => p.node_id === a.nodeId) ?? { node_id: a.nodeId, control: false, screen: false, kvm: false, files: false },
   all_permissions: () => PERMS,
   list_schedules: () => SCHEDULES,
   list_automations: () => AUTOMATIONS,

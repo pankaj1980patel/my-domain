@@ -33,5 +33,6 @@ pub struct Extras {
     pub onboarding: super::onboarding::OnboardingState,
     pub otp: super::otp_relay::OtpRelay,
     pub perms: super::perms::Perms,
+    pub fsops: super::fsops::FsOps,
     pub wallpaper: super::wallpaper::Wallpapers,
 }

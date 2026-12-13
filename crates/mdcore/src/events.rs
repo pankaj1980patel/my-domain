@@ -224,6 +224,27 @@ pub enum CoreEvent {
         next: Option<u64>,
         error: Option<String>,
     },
+    /// A device answered a file operation this one asked for (`op`:
+    /// "delete", "rename", "mkdir", "move", "copy" or "open"; request
+    /// `req`, see `features::fsops`): done (`ok`), or `error` says why
+    /// (`not_allowed`: its owner hasn't allowed changing files; it was
+    /// asked).
+    FolderOpDone {
+        from: String,
+        req: String,
+        op: String,
+        ok: bool,
+        error: Option<String>,
+    },
+    /// Device `from` asked this one to open the file at `path` (its own,
+    /// in a shared folder; it is allowed to): open it with the default app
+    /// for it, as if it had been tapped here (a video plays, a picture
+    /// shows). `features::fsops`, `open`.
+    OpenFile {
+        from: String,
+        name: String,
+        path: String,
+    },
     /// What's playing on device `from` changed (it pushes this to devices
     /// that asked for its status lately): `media` is `{title, artist?,
     /// album?, app?, state}` or `null` when nothing is playing.
@@ -650,6 +671,8 @@ impl CoreEvent {
             CoreEvent::FilePaused { .. } => "file-paused",
             CoreEvent::TransferBatch { .. } => "transfer-batch",
             CoreEvent::FolderListing { .. } => "folder-listing",
+            CoreEvent::FolderOpDone { .. } => "folder-op-done",
+            CoreEvent::OpenFile { .. } => "open-file",
             CoreEvent::TextShared { .. } => "text-shared",
             CoreEvent::NowPlaying { .. } => "now-playing",
             CoreEvent::MediaCommand { .. } => "media-command",

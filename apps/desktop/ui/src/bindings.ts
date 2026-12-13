@@ -3465,6 +3465,8 @@ export type PeerPermissions = {
 	screen: boolean,
 	/**  Take over this computer's mouse and keyboard. */
 	kvm: boolean,
+	/**  Change files in the shared folders. */
+	files: boolean,
 };
 
 /**

@@ -1747,6 +1747,95 @@ impl MdEngine {
         Ok(self.inner.download_file(&node_id, &root, &path)?)
     }
 
+    // --- changing files on another device (needs its "files" permission) ---
+
+    /// Ask a device to delete `path` in its shared folder `root`; a folder
+    /// only with `recursive`. Returns the request id; the answer is a
+    /// `folder-op-done` event. Fails (at once) for a device that doesn't
+    /// say it takes file operations.
+    pub fn remote_delete(
+        &self,
+        node_id: String,
+        root: String,
+        path: String,
+        recursive: bool,
+    ) -> MdResult<String> {
+        Ok(self
+            .inner
+            .remote_delete(&node_id, &root, &path, recursive)?)
+    }
+
+    /// Rename `path` in `root` of a device to `name` (same folder).
+    pub fn remote_rename(
+        &self,
+        node_id: String,
+        root: String,
+        path: String,
+        name: String,
+    ) -> MdResult<String> {
+        Ok(self.inner.remote_rename(&node_id, &root, &path, &name)?)
+    }
+
+    /// Make folder `name` inside `path` of `root` on a device.
+    pub fn remote_mkdir(
+        &self,
+        node_id: String,
+        root: String,
+        path: String,
+        name: String,
+    ) -> MdResult<String> {
+        Ok(self.inner.remote_mkdir(&node_id, &root, &path, &name)?)
+    }
+
+    /// Move `path` in `root` of a device into folder `to_path` of its shared
+    /// folder `to_root`.
+    pub fn remote_move(
+        &self,
+        node_id: String,
+        root: String,
+        path: String,
+        to_root: String,
+        to_path: String,
+    ) -> MdResult<String> {
+        Ok(self
+            .inner
+            .remote_move(&node_id, &root, &path, &to_root, &to_path)?)
+    }
+
+    /// Copy it there instead.
+    pub fn remote_copy(
+        &self,
+        node_id: String,
+        root: String,
+        path: String,
+        to_root: String,
+        to_path: String,
+    ) -> MdResult<String> {
+        Ok(self
+            .inner
+            .remote_copy(&node_id, &root, &path, &to_root, &to_path)?)
+    }
+
+    /// Open a file on a device with its default app for it.
+    pub fn remote_open(&self, node_id: String, root: String, path: String) -> MdResult<String> {
+        Ok(self.inner.remote_open(&node_id, &root, &path)?)
+    }
+
+    /// Send the file at `path` (on this phone) into folder `to_path` of a
+    /// device's shared folder `to_root`: the usual transfer (`file-*`
+    /// events). Returns the transfer id.
+    pub fn upload_file(
+        &self,
+        node_id: String,
+        path: String,
+        to_root: String,
+        to_path: String,
+    ) -> MdResult<String> {
+        Ok(self
+            .inner
+            .upload_file(&node_id, &path, &to_root, &to_path)?)
+    }
+
     // --- sending text ---
 
     /// Send text to a device: onto its clipboard (`mode` "clipboard") or
@@ -2000,6 +2089,7 @@ impl MdEngine {
             "control" => p.control,
             "screen" => p.screen,
             "kvm" => p.kvm,
+            "files" => p.files,
             _ => false,
         }
     }

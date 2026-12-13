@@ -793,6 +793,7 @@ fn restore_permissions(engine: &Eng, list: &[mdcore::features::perms::PeerPermis
             ("control", want.is_some_and(|p| p.control)),
             ("screen", want.is_some_and(|p| p.screen)),
             ("kvm", want.is_some_and(|p| p.kvm)),
+            ("files", want.is_some_and(|p| p.files)),
         ] {
             let _ = engine.set_peer_permission(&node, perm, on);
         }
@@ -1135,6 +1136,7 @@ mod tests {
                 control: true,
                 screen: false,
                 kvm: false,
+                files: false,
             }]),
             labels_share: true,
             battery_alerts: BatteryAlertSettings {

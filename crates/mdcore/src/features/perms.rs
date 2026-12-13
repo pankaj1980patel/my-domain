@@ -6,6 +6,10 @@
 //! - `screen`: another device may watch this screen (`features::screen`).
 //! - `kvm`: another computer may take over this one's mouse and keyboard
 //!   (`features::kvm`).
+//! - `files`: another device may change files in this device's shared
+//!   folders: delete, rename, make folders, move, copy, upload into one and
+//!   open a file here (`features::fsops`). Browsing and downloading stay as
+//!   they were (no permission).
 //!
 //! Each is an allow-list of node ids, kept in `kv` (`perm_allow:<perm>`),
 //! empty on a fresh install and for every new pairing. Turning one off
@@ -78,16 +82,22 @@ pub enum Perm {
     Screen,
     /// Take over this computer's mouse and keyboard.
     Kvm,
+    /// Change files in the shared folders (`features::fsops`).
+    Files,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 3] = [Perm::Control, Perm::Screen, Perm::Kvm];
+    pub const ALL: [Perm; 4] = [Perm::Control, Perm::Screen, Perm::Kvm, Perm::Files];
+    /// The ones that were global switches before per-device permissions
+    /// (what the one-time upgrade notice is about).
+    pub const LEGACY: [Perm; 3] = [Perm::Control, Perm::Screen, Perm::Kvm];
 
     pub fn parse(s: &str) -> Option<Perm> {
         match s {
             "control" => Some(Perm::Control),
             "screen" => Some(Perm::Screen),
             "kvm" => Some(Perm::Kvm),
+            "files" => Some(Perm::Files),
             _ => None,
         }
     }
@@ -97,6 +107,7 @@ impl Perm {
             Perm::Control => "control",
             Perm::Screen => "screen",
             Perm::Kvm => "kvm",
+            Perm::Files => "files",
         }
     }
 
@@ -116,11 +127,14 @@ pub struct PeerPermissions {
     pub screen: bool,
     /// Take over this computer's mouse and keyboard.
     pub kvm: bool,
+    /// Change files in the shared folders.
+    #[serde(default)]
+    pub files: bool,
 }
 
 impl PeerPermissions {
     pub fn any(&self) -> bool {
-        self.control || self.screen || self.kvm
+        self.control || self.screen || self.kvm || self.files
     }
 }
 
@@ -242,6 +256,7 @@ pub fn of<P: Platform>(ctx: &NetCtx<P>, node: &str) -> PeerPermissions {
         control: always(ctx, Perm::Control, node),
         screen: always(ctx, Perm::Screen, node),
         kvm: always(ctx, Perm::Kvm, node),
+        files: always(ctx, Perm::Files, node),
     }
 }
 
@@ -295,6 +310,7 @@ fn end_sessions<P: Platform>(ctx: &NetCtx<P>, perm: Perm, node: &str) {
         Perm::Control => {}
         Perm::Screen => super::screen::drop_watcher(ctx, node),
         Perm::Kvm => super::kvm::revoked(ctx, node),
+        Perm::Files => {}
     }
 }
 
@@ -394,7 +410,7 @@ pub fn were_on(
     had_devices: bool,
     applies: impl Fn(Perm) -> bool,
 ) -> Vec<Perm> {
-    Perm::ALL
+    Perm::LEGACY
         .into_iter()
         .filter(|p| applies(*p))
         .filter(|p| match old(*p).as_deref() {
@@ -410,6 +426,8 @@ fn old_key(perm: Perm) -> &'static str {
         Perm::Control => OLD_CONTROL_KEY,
         Perm::Screen => OLD_SCREEN_KEY,
         Perm::Kvm => OLD_KVM_KEY,
+        // Never a global switch.
+        Perm::Files => "",
     }
 }
 
@@ -421,6 +439,7 @@ fn applies<P: Platform>(ctx: &NetCtx<P>, perm: Perm) -> bool {
     match perm {
         Perm::Control | Perm::Screen => ctx.platform.shares_input(),
         Perm::Kvm => super::kvm::available(ctx),
+        Perm::Files => false,
     }
 }
 
@@ -445,7 +464,7 @@ pub fn migrate<P: Platform>(ctx: &NetCtx<P>) {
             ctx.platform.kv_set(NOTICE_KEY, &s);
         }
     }
-    for p in Perm::ALL {
+    for p in Perm::LEGACY {
         ctx.platform.kv_set(old_key(p), "off");
     }
     ctx.platform.kv_set(MIGRATED_KEY, "1");
@@ -510,12 +529,12 @@ mod tests {
         // A fresh install: nothing set, no devices: nothing to tell.
         assert!(were_on(|_| None, false, all).is_empty());
         // Devices paired, never touched: they were all on.
-        assert_eq!(were_on(|_| None, true, all), Perm::ALL.to_vec());
+        assert_eq!(were_on(|_| None, true, all), Perm::LEGACY.to_vec());
         // Turned off before: not listed; turned on explicitly: listed.
         let old = |p: Perm| match p {
             Perm::Control => Some("off".to_string()),
             Perm::Screen => Some("on".to_string()),
-            Perm::Kvm => None,
+            Perm::Kvm | Perm::Files => None,
         };
         assert_eq!(were_on(old, true, all), [Perm::Screen, Perm::Kvm]);
         assert_eq!(were_on(old, false, all), [Perm::Screen]);

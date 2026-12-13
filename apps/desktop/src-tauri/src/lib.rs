@@ -485,6 +485,17 @@ impl EventSink for TauriSink {
             // A device asked for what it isn't allowed: the window comes
             // up for the owner's answer.
             CoreEvent::PermissionAsk { .. } => peer_perms::on_ask(&self.app),
+            // A device allowed to change files here asks to open one (a
+            // video plays): the OS's default app, off the core's thread.
+            CoreEvent::OpenFile { path, .. } => {
+                let (app, path) = (self.app.clone(), path.clone());
+                std::thread::spawn(move || {
+                    use tauri_plugin_opener::OpenerExt;
+                    if let Err(e) = app.opener().open_path(path, None::<&str>) {
+                        eprintln!("can't open the file a device asked for: {e}");
+                    }
+                });
+            }
             // A phone shares its screen with this computer: bring its page up.
             CoreEvent::ScreenOffer { from, on } => {
                 let (app, from, on) = (self.app.clone(), from.clone(), *on);

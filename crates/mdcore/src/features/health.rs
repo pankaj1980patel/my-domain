@@ -437,11 +437,16 @@ pub fn core_facts<P: Platform>(
                     .map(|x| x.name.clone())
                     .filter(|n| !n.trim().is_empty())
                     .unwrap_or_else(|| p.node_id.clone());
-                let perms = [("control", p.control), ("screen", p.screen), ("kvm", p.kvm)]
-                    .into_iter()
-                    .filter(|(_, on)| *on)
-                    .map(|(n, _)| n.to_string())
-                    .collect();
+                let perms = [
+                    ("control", p.control),
+                    ("screen", p.screen),
+                    ("kvm", p.kvm),
+                    ("files", p.files),
+                ]
+                .into_iter()
+                .filter(|(_, on)| *on)
+                .map(|(n, _)| n.to_string())
+                .collect();
                 (p.node_id, name, perms)
             })
             .collect(),

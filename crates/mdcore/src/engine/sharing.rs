@@ -411,6 +411,159 @@ impl<P: Platform> Engine<P> {
         Ok(id)
     }
 
+    // --- changing files on another device (see features::fsops) ---
+
+    /// Device `node_id` says it takes file operations and uploads into its
+    /// shared folders (an older app doesn't), so the actions below can be
+    /// shown for it. Whether it *allows* them is its owner's answer.
+    pub fn files_supported(&self, node_id: &str) -> bool {
+        crate::features::fsops::supports(&self.ctx, node_id)
+    }
+
+    /// Ask `node_id` to delete `path` in its shared folder `root`. A folder
+    /// goes only with `recursive` (else it must be empty). Returns the
+    /// request id; the answer is `FolderOpDone` with it. It happens only if
+    /// that device allows this one to change files (it asks its owner).
+    pub fn remote_delete(
+        &self,
+        node_id: &str,
+        root: &str,
+        path: &str,
+        recursive: bool,
+    ) -> crate::Result<String> {
+        let path = remote_item(root, path)?;
+        crate::features::fsops::ask(
+            &self.ctx,
+            node_id,
+            "delete",
+            serde_json::json!({ "root": root, "path": path, "recursive": recursive }),
+        )
+    }
+
+    /// Rename `path` in `root` of `node_id` to `name` (same folder).
+    pub fn remote_rename(
+        &self,
+        node_id: &str,
+        root: &str,
+        path: &str,
+        name: &str,
+    ) -> crate::Result<String> {
+        let path = remote_item(root, path)?;
+        remote_name(name)?;
+        crate::features::fsops::ask(
+            &self.ctx,
+            node_id,
+            "rename",
+            serde_json::json!({ "root": root, "path": path, "name": name }),
+        )
+    }
+
+    /// Make folder `name` inside `path` of `root` on `node_id`.
+    pub fn remote_mkdir(
+        &self,
+        node_id: &str,
+        root: &str,
+        path: &str,
+        name: &str,
+    ) -> crate::Result<String> {
+        remote_dir(root, path)?;
+        remote_name(name)?;
+        crate::features::fsops::ask(
+            &self.ctx,
+            node_id,
+            "mkdir",
+            serde_json::json!({ "root": root, "path": path, "name": name }),
+        )
+    }
+
+    /// Move `path` in `root` of `node_id` into the folder `to_path` of its
+    /// shared folder `to_root` (the same device).
+    pub fn remote_move(
+        &self,
+        node_id: &str,
+        root: &str,
+        path: &str,
+        to_root: &str,
+        to_path: &str,
+    ) -> crate::Result<String> {
+        self.remote_transfer("move", node_id, root, path, to_root, to_path)
+    }
+
+    /// Copy it there instead, leaving the original.
+    pub fn remote_copy(
+        &self,
+        node_id: &str,
+        root: &str,
+        path: &str,
+        to_root: &str,
+        to_path: &str,
+    ) -> crate::Result<String> {
+        self.remote_transfer("copy", node_id, root, path, to_root, to_path)
+    }
+
+    fn remote_transfer(
+        &self,
+        op: &str,
+        node_id: &str,
+        root: &str,
+        path: &str,
+        to_root: &str,
+        to_path: &str,
+    ) -> crate::Result<String> {
+        let path = remote_item(root, path)?;
+        remote_dir(to_root, to_path)?;
+        crate::features::fsops::ask(
+            &self.ctx,
+            node_id,
+            op,
+            serde_json::json!({
+                "root": root, "path": path, "to_root": to_root, "to_path": to_path,
+            }),
+        )
+    }
+
+    /// Open file `path` of `root` on `node_id` with that device's default
+    /// app for it (a video plays on a TV).
+    pub fn remote_open(&self, node_id: &str, root: &str, path: &str) -> crate::Result<String> {
+        let path = remote_item(root, path)?;
+        crate::features::fsops::ask(
+            &self.ctx,
+            node_id,
+            "open",
+            serde_json::json!({ "root": root, "path": path }),
+        )
+    }
+
+    /// Send the file at `path` straight into the folder `to_path` of shared
+    /// folder `to_root` on `node_id`: the usual transfer (`FileProgress`,
+    /// `FileSent` / `FileFailed`, resumable), with a destination the device
+    /// honours only if it allows this one to change files. Otherwise it
+    /// lands in its downloads like any file, and its owner is asked.
+    pub fn upload_file(
+        &self,
+        node_id: &str,
+        path: &str,
+        to_root: &str,
+        to_path: &str,
+    ) -> crate::Result<String> {
+        remote_dir(to_root, to_path)?;
+        if !self.ctx.peers.lock().contains_key(node_id) {
+            return Err(CoreError::PeerNotFound);
+        }
+        if !crate::features::fsops::supports(&self.ctx, node_id) {
+            return Err("that device can't take uploads into a folder"
+                .to_string()
+                .into());
+        }
+        crate::features::files::start_with_extra(
+            &self.ctx,
+            node_id,
+            std::path::Path::new(path),
+            &crate::transport::outbox::new_id(),
+            Some(serde_json::json!({ "to": { "root": to_root, "path": to_path } })),
+        )
+    }
+
     // --- sending text (see features::share) ---
 
     /// Send `text` to a device: onto its clipboard (`mode` "clipboard") or
@@ -640,5 +793,29 @@ impl<P: Platform> Engine<P> {
         for n in targets {
             let _ = self.send_control(&n, &m);
         }
+    }
+}
+
+/// A file or folder in a shared folder (not the shared folder itself).
+fn remote_item(root: &str, path: &str) -> crate::Result<String> {
+    crate::features::browse::path_parts(path)
+        .filter(|p| !p.is_empty() && !root.is_empty())
+        .map(|p| p.join("/"))
+        .ok_or_else(|| CoreError::from("not an item in a shared folder".to_string()))
+}
+
+/// A folder in a shared folder (or the shared folder itself).
+fn remote_dir(root: &str, path: &str) -> crate::Result<()> {
+    crate::features::browse::path_parts(path)
+        .filter(|_| !root.is_empty())
+        .map(|_| ())
+        .ok_or_else(|| CoreError::from("not a folder in a shared folder".to_string()))
+}
+
+fn remote_name(name: &str) -> crate::Result<()> {
+    if crate::features::fsops::valid_new_name(name) {
+        Ok(())
+    } else {
+        Err("that name isn't allowed".to_string().into())
     }
 }

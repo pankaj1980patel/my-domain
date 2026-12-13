@@ -162,7 +162,7 @@ export default function Overview(props: {
             </button>
           </div>
           <ul class="dash-checks">
-            <For each={["control", "screen", "kvm"] as const}>
+            <For each={["control", "screen", "kvm", "files"] as const}>
               {(k) => (
                 <li>
                   <Icon name={perms()?.[k] ? "ok" : "no"} tone={perms()?.[k] ? "green" : undefined} />

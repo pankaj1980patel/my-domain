@@ -22,8 +22,8 @@ import { toast } from "./ui";
 import { t, type Key } from "../i18n";
 import { HelpLink } from "../help/HelpLink";
 
-export type Perm = "control" | "screen" | "kvm";
-const PERMS: Perm[] = ["control", "screen", "kvm"];
+export type Perm = "control" | "screen" | "kvm" | "files";
+const PERMS: Perm[] = ["control", "screen", "kvm", "files"];
 
 /** What `p` allows, in words ("control, see the screen"); "" for nothing. */
 export function permWords(p: PeerPermissions): string {
@@ -94,6 +94,7 @@ export function PermissionsTile(props: { node: string }) {
       <p class="muted small">{t("perm.intro", { name: name() })}</p>
       {row("control")}
       {row("screen")}
+      {row("files")}
       <Show when={kvm()}>{row("kvm")}</Show>
     </article>
   );

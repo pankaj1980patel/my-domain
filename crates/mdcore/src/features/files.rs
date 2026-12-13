@@ -180,6 +180,9 @@ struct Incoming {
     resumed: bool,
     /// A synced folder's file: the pair it belongs to.
     sync: Option<String>,
+    /// An upload into a shared folder (`features::fsops`): `dest` is that
+    /// folder, and the file is in its place once it's moved there.
+    placed: bool,
     /// Paused (the sender was asked to stop): not dropped as idle.
     paused: bool,
     /// Times it was asked for again after arriving damaged.
@@ -405,8 +408,14 @@ pub(crate) fn move_into(part: &Path, dir: &Path, name: &str) -> Option<PathBuf> 
         let dest = numbered(dir, name, n);
         match OpenOptions::new().write(true).create_new(true).open(&dest) {
             Ok(_) => {
-                // Ours now (empty): replace it with the file.
+                // Ours now (empty): replace it with the file (copied, if
+                // it's on another disk, as an upload into a shared folder
+                // can be).
                 if std::fs::rename(part, &dest).is_ok() {
+                    return Some(dest);
+                }
+                if std::fs::copy(part, &dest).is_ok() {
+                    let _ = std::fs::remove_file(part);
                     return Some(dest);
                 }
                 let _ = std::fs::remove_file(&dest);
@@ -1383,6 +1392,7 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
         }
         return reply(done);
     }
+    let mut placed = false;
     // A synced folder's file: received inside that folder.
     let sync = msg
         .json("sync")
@@ -1412,6 +1422,18 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
             return reject("this device can't receive files");
         };
         let mut dest = super::backup::offer_dest(&dir, msg);
+        // An upload into a shared folder, if its sender may change files
+        // here (else it's an ordinary file, and the owner is asked).
+        if dest == dir {
+            match super::fsops::upload_dest(ctx, from, &msg.json("to")) {
+                Some(Ok(folder)) => {
+                    dest = folder;
+                    placed = true;
+                }
+                Some(Err(why)) => return reject(&why),
+                None => {}
+            }
+        }
         // A file of a folder: into its subfolder (a backup has its own).
         if let Some(folder) = msg.json("folder").as_str().filter(|_| dest == dir) {
             let Some(sub) = safe_folder(folder) else {
@@ -1421,7 +1443,7 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
         }
         // A backup of a photo that's already here (the phone forgot it
         // sent it): done, without sending it again.
-        if dest != dir && super::backup::already_there(&dest, &name, size, &sha) {
+        if dest != dir && !placed && super::backup::already_there(&dest, &name, size, &sha) {
             ctx.files.finished(ctx, &id, None);
             return reply(json!({ "type": "file_done", "from": me(ctx), "id": id, "ok": true }));
         }
@@ -1536,6 +1558,7 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
                     last_seen: Instant::now(),
                     resumed: len > 0,
                     sync,
+                    placed,
                     paused: false,
                     retries: 0,
                     batch: batch.clone(),
@@ -1724,7 +1747,8 @@ fn finish<P: Platform>(ctx: &NetCtx<P>, id: &str) {
                 path: path.to_string_lossy().into_owned(),
                 size: t.size,
                 clipboard: t.clipboard,
-                sync: false,
+                // An upload is in its place already: nothing to move or show.
+                sync: t.placed,
             });
             super::batches::incoming_ended(ctx, id, true);
         }
