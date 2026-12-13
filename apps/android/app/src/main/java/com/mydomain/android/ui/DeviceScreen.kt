@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -39,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mydomain.android.PhoneScreenActivity
 import com.mydomain.android.R
 import com.mydomain.android.core.Core
 import com.mydomain.android.core.DeviceFeature
@@ -72,6 +74,7 @@ fun DeviceScreen(
 ) {
     val peer = Core.peers.firstOrNull { it.nodeId == node }
     val toast = LocalToast.current
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     // Its status, whichever feature opens first: rows shown only for what
     // it can do (Browse files needs its shared folders) wait for it. Over a
@@ -118,6 +121,15 @@ fun DeviceScreen(
         val st = Core.deviceStatus[node]
         val available = tiles.filter { it.available(st) }.map { it.id }.toSet()
         val features = DeviceFeatures.visible(available)
+        // Another phone's or TV's Screen opens its screen at once: a page
+        // with only a "View screen" button on it would be a second tap.
+        val openFeature: (DeviceFeature, String?) -> Unit = { f, focus ->
+            if (f == DeviceFeature.Screen && DeviceFeatures.tilesOf(f, available) == listOf("phone-screen")) {
+                PhoneScreenActivity.open(ctx, node)
+            } else {
+                onOpenFeature(f, focus)
+            }
+        }
         // The device's header (art, name, status, facts, banners): the first
         // item of the phone's list, the left pane's top on a TV.
         val heroBlock: @Composable () -> Unit = {
@@ -165,13 +177,13 @@ fun DeviceScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     heroBlock()
-                    QuickActions(node, name, st, available, send, onOpenFeature)
+                    QuickActions(node, name, st, available, send, openFeature)
                 }
                 LazyColumn(
                     Modifier.weight(1f).fillMaxSize(),
                     contentPadding = PaddingValues(end = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) { featureRows(node, name, st, features, available, onOpenFeature) }
+                ) { featureRows(node, name, st, features, available, openFeature) }
             }
         } else {
             LazyColumn(
@@ -181,8 +193,8 @@ fun DeviceScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "hero") { heroBlock() }
-                item(key = "cards") { QuickActions(node, name, st, available, send, onOpenFeature) }
-                featureRows(node, name, st, features, available, onOpenFeature)
+                item(key = "cards") { QuickActions(node, name, st, available, send, openFeature) }
+                featureRows(node, name, st, features, available, openFeature)
             }
         }
     }
