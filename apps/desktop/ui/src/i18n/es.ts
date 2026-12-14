@@ -138,6 +138,7 @@ export const es: Partial<Messages> = {
   "chat.empty": "Saluda. Los mensajes van directos a este dispositivo, cifrados.",
   "chat.queued": "Se enviará al conectar",
   "chat.sending": "Enviando…",
+  "chat.sent": "Enviado",
   "chat.delivered": "Entregado",
   "chat.failed": "No enviado",
   "chat.older": "Mostrar mensajes anteriores",

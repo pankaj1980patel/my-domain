@@ -48,6 +48,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import org.json.JSONObject
 import com.mydomain.android.core.DeviceStatus
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import java.util.Calendar
+import java.util.Date
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -127,6 +133,8 @@ internal fun ChatTile(node: String, found: Long? = null) {
         jumped = true
         state.scrollToItem(if (at >= 0) at + lead else thread.size - 1 + lead)
     }
+    val ctx = LocalContext.current
+    val timeFmt = remember { android.text.format.DateFormat.getTimeFormat(ctx) }
     // The whole screen: the thread scrolls, the input stays at the bottom.
     Column(Modifier.fillMaxSize()) {
         if (thread.isNotEmpty()) {
@@ -140,8 +148,8 @@ internal fun ChatTile(node: String, found: Long? = null) {
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = state,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (thread.isEmpty()) {
                 item { Muted(stringResource(R.string.chat_empty), Modifier.fillMaxWidth().padding(vertical = 8.dp), center = true) }
@@ -155,34 +163,78 @@ internal fun ChatTile(node: String, found: Long? = null) {
             }
             items(thread.size) { i ->
                 val m = thread[i]
-                val waiting = m.queued && m.pending
-                val way = stringResource(if (m.incoming) R.string.transfers_dir_received else R.string.transfers_dir_sent)
-                Box(Modifier.fillMaxWidth(), contentAlignment = if (m.incoming) Alignment.CenterStart else Alignment.CenterEnd) {
-                    Column(
-                        // One stop per message, saying which way it went.
-                        Modifier.semantics(mergeDescendants = true) { stateDescription = way }
-                            .foundMark(m.id == found)
-                            .widthIn(max = 280.dp)
-                            .alpha(if (waiting) 0.7f else 1f)
-                            .background(if (m.incoming) T.surface2 else T.primary, MaterialTheme.shapes.medium)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(m.text, color = if (m.incoming) T.text else T.onPrimary, style = MaterialTheme.typography.bodyMedium)
-                        if (waiting) {
-                            Text(stringResource(R.string.chat_sends_when_connected), color = T.onPrimary, style = MaterialTheme.typography.labelMedium)
-                        }
-                        if (m.failed) {
-                            Text(stringResource(R.string.chat_failed), color = T.onPrimary, style = MaterialTheme.typography.labelMedium)
+                val prev = thread.getOrNull(i - 1)
+                // A chip when the day changes; a run is the same sender within 5 minutes,
+                // its first bubble has the tail and the rest sit closer.
+                val newDay = prev == null || chatDayKey(prev.ts) != chatDayKey(m.ts)
+                val first = newDay || prev == null || prev.incoming != m.incoming || m.ts - prev.ts > 5 * 60_000L
+                Column(Modifier.fillMaxWidth()) {
+                    if (newDay) ChatDayChip(chatDayLabel(ctx, m.ts))
+                    val waiting = m.queued && m.pending
+                    val way = stringResource(if (m.incoming) R.string.transfers_dir_received else R.string.transfers_dir_sent)
+                    val big = 16.dp
+                    val tail = 4.dp
+                    val shape = if (m.incoming) RoundedCornerShape(if (first) tail else big, big, big, big)
+                    else RoundedCornerShape(big, if (first) tail else big, big, big)
+                    val ink = if (m.incoming) T.text else T.onPrimary
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = if (first && i > 0 && !newDay) 6.dp else 0.dp)) {
+                        // Long messages wrap at about 75% of the width.
+                        Column(
+                            // One stop per message, saying which way it went.
+                            Modifier.semantics(mergeDescendants = true) { stateDescription = way }
+                                .foundMark(m.id == found)
+                                .align(if (m.incoming) Alignment.CenterStart else Alignment.CenterEnd)
+                                .widthIn(max = maxWidth * 0.75f)
+                                .alpha(if (waiting) 0.7f else 1f)
+                                .background(if (m.incoming) T.surface2 else T.primary, shape)
+                                .padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 4.dp),
+                        ) {
+                            Text(m.text, color = ink, style = MaterialTheme.typography.bodyMedium)
+                            if (waiting) {
+                                Text(stringResource(R.string.chat_sends_when_connected), color = ink, style = MaterialTheme.typography.labelMedium)
+                            }
+                            if (m.failed) {
+                                Text(stringResource(R.string.chat_failed), color = ink, style = MaterialTheme.typography.labelMedium)
+                            }
+                            // Time at the bottom right, with the delivery tick on ours: a clock
+                            // while it waits, one tick sent, two once the device confirmed it.
+                            // There is no read receipt in the data, so no "read" state.
+                            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                                Text(timeFmt.format(Date(m.ts)), color = ink.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
+                                if (!m.incoming && !m.failed) {
+                                    val (icon, label) = when {
+                                        m.delivered -> R.drawable.ic_lucide_check_check to R.string.chat_delivered
+                                        m.pending && m.queued -> R.drawable.ic_lucide_clock to R.string.chat_sends_when_connected
+                                        m.pending -> R.drawable.ic_lucide_clock to R.string.chat_sending
+                                        else -> R.drawable.ic_lucide_check to R.string.chat_sent
+                                    }
+                                    Spacer(Modifier.width(3.dp))
+                                    LIcon(icon, ink.copy(alpha = 0.7f), 14.dp, stringResource(label))
+                                }
+                            }
                         }
                     }
                 }
             }
             if (keep) item { Muted(stringResource(R.string.chat_kept)) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Field(text, { text = it }, stringResource(R.string.chat_hint), Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+            // A rounded pill that grows to a few lines.
+            OutlinedTextField(
+                text, { text = it }, Modifier.weight(1f),
+                placeholder = { Text(stringResource(R.string.chat_hint)) },
+                maxLines = 5,
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = T.accent, unfocusedBorderColor = T.controlBorder,
+                    cursorColor = T.accent,
+                    focusedContainerColor = T.surface2, unfocusedContainerColor = T.surface2,
+                    focusedTextColor = T.text, unfocusedTextColor = T.text,
+                    focusedPlaceholderColor = T.text3, unfocusedPlaceholderColor = T.text3,
+                ),
+            )
             Spacer(Modifier.width(8.dp))
-            // Send: a round icon button (one primary action per screen).
+            // Send: a round icon button, active only with text.
             val canSend = !busy && text.isNotBlank()
             FilledIconButton(
                 onClick = {
@@ -202,6 +254,32 @@ internal fun ChatTile(node: String, found: Long? = null) {
                 ),
             ) { LIcon(R.drawable.ic_lucide_send, if (canSend) T.onPrimary else T.text3, 20.dp, stringResource(R.string.send)) }
         }
+    }
+}
+
+private fun chatDayKey(ts: Long): Long {
+    val c = Calendar.getInstance().apply { timeInMillis = ts }
+    return c.get(Calendar.YEAR) * 1000L + c.get(Calendar.DAY_OF_YEAR)
+}
+
+/** Today, Yesterday, or the date, for the chip between days. */
+private fun chatDayLabel(ctx: Context, ts: Long): String {
+    val now = System.currentTimeMillis()
+    return when (chatDayKey(ts)) {
+        chatDayKey(now) -> ctx.getString(R.string.activity_today)
+        chatDayKey(now - 24 * 3600 * 1000L) -> ctx.getString(R.string.activity_yesterday)
+        else -> android.text.format.DateFormat.getMediumDateFormat(ctx).format(Date(ts))
+    }
+}
+
+/** The small centred pill that names a day in the thread. */
+@Composable
+private fun ChatDayChip(label: String) {
+    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+        Text(
+            label, color = T.text2, style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.background(T.surface2, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 3.dp),
+        )
     }
 }
 

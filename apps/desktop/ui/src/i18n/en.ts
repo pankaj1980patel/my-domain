@@ -138,6 +138,7 @@ export const en = {
   "chat.empty": "Say hi. Messages go straight to this device, encrypted.",
   "chat.queued": "Sends when connected",
   "chat.sending": "Sending…",
+  "chat.sent": "Sent",
   "chat.delivered": "Delivered",
   "chat.failed": "Not sent",
   "chat.older": "Show older messages",

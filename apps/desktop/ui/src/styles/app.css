@@ -8409,3 +8409,115 @@ html.kvm-window body {
   background: var(--success-soft);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 50%, transparent);
 }
+
+/* --- Chat, WhatsApp-style layout (own colours): grouped bubbles with a tail
+   on the first of a run, time and ticks inside, date chips, pill composer --- */
+.thread {
+  gap: 2px;
+}
+.bubble {
+  position: relative;
+  padding: 6px 10px 4px;
+  border-radius: var(--r-lg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bubble-first {
+  margin-top: var(--s-2);
+}
+.bubble-in:not(.bubble-first) {
+  border-bottom-left-radius: var(--r-lg);
+}
+.bubble-out:not(.bubble-first) {
+  border-bottom-right-radius: var(--r-lg);
+}
+.bubble-first.bubble-in {
+  border-top-left-radius: var(--r-xs);
+  border-bottom-left-radius: var(--r-lg);
+}
+.bubble-first.bubble-out {
+  border-top-right-radius: var(--r-xs);
+  border-bottom-right-radius: var(--r-lg);
+}
+.bubble-meta {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 6px 0 0 10px;
+  font-size: var(--text-xs);
+  line-height: 1;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+.bubble-ticks {
+  display: inline-flex;
+}
+.bubble-note {
+  clear: both;
+}
+.chat-day {
+  align-self: center;
+  margin: var(--s-3) 0 var(--s-1);
+}
+.chat-day span {
+  display: inline-block;
+  padding: 3px 12px;
+  font-size: var(--text-xs);
+  color: var(--text-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+}
+.composer {
+  align-items: flex-end;
+}
+.composer textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  resize: none;
+  font: inherit;
+  line-height: 1.4;
+  max-height: 120px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--control-border);
+  border-radius: 20px;
+  padding: 9px 16px;
+  transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
+}
+.composer textarea:focus {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus), 0 0 0 4px var(--accent-bg);
+}
+.composer textarea::placeholder {
+  color: var(--text-3);
+}
+.composer-send {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  color: var(--on-primary);
+  background: var(--primary);
+}
+.composer-send:disabled {
+  cursor: default;
+  color: var(--text-3);
+  background: var(--surface-2);
+}
+.msg-pane-head .msg-art {
+  flex: none;
+}
+.msg-pane-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}

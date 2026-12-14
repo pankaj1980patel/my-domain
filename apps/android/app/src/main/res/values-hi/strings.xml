@@ -172,6 +172,9 @@
     <string name="chat_empty">नमस्ते कहें। मैसेज सीधे इस डिवाइस पर, एन्क्रिप्टेड होकर जाते हैं।</string>
     <string name="chat_sends_when_connected">कनेक्ट होने पर भेजा जाएगा</string>
     <string name="chat_hint">मैसेज लिखें</string>
+    <string name="chat_sent">भेजा गया</string>
+    <string name="chat_delivered">पहुँच गया</string>
+    <string name="chat_sending">भेजा जा रहा है</string>
     <string name="chat_failed">नहीं भेजा गया</string>
     <string name="chat_older">पुराने मैसेज दिखाएँ</string>
     <string name="chat_kept">मैसेज सिर्फ़ इसी फ़ोन पर रखे जाते हैं। इसे सेटिंग्स में बंद करें।</string>

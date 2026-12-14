@@ -140,6 +140,7 @@ export const hi: Partial<Messages> = {
   "chat.empty": "हाय कहें। मैसेज एन्क्रिप्टेड होकर सीधे इस डिवाइस पर जाते हैं।",
   "chat.queued": "कनेक्ट होने पर भेजा जाएगा",
   "chat.sending": "भेजा जा रहा है…",
+  "chat.sent": "भेजा गया",
   "chat.delivered": "पहुँच गया",
   "chat.failed": "नहीं भेजा गया",
   "chat.older": "पुराने मैसेज दिखाएँ",

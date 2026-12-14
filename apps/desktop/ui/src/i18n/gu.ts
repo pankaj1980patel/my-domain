@@ -139,6 +139,7 @@ export const gu: Partial<Messages> = {
   "chat.empty": "હાય કહો. સંદેશા એન્ક્રિપ્ટ થઈને સીધા આ ડિવાઇસ પર જાય છે.",
   "chat.queued": "કનેક્ટ થશે ત્યારે મોકલાશે",
   "chat.sending": "મોકલી રહ્યા છીએ…",
+  "chat.sent": "મોકલાયો",
   "chat.delivered": "પહોંચી ગયો",
   "chat.failed": "મોકલાયો નથી",
   "chat.older": "જૂના સંદેશા બતાવો",

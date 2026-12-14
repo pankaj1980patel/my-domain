@@ -172,6 +172,9 @@
     <string name="chat_empty">नमस्कार म्हणा. संदेश थेट या डिव्हाइसला, एन्क्रिप्ट होऊन जातात.</string>
     <string name="chat_sends_when_connected">कनेक्ट झाल्यावर पाठवले जाईल</string>
     <string name="chat_hint">संदेश लिहा</string>
+    <string name="chat_sent">पाठवला</string>
+    <string name="chat_delivered">पोहोचला</string>
+    <string name="chat_sending">पाठवत आहे</string>
     <string name="chat_failed">पाठवला नाही</string>
     <string name="chat_older">जुने संदेश दाखवा</string>
     <string name="chat_kept">संदेश फक्त या फोनवर ठेवले जातात. सेटिंग्जमध्ये हे बंद करा.</string>

@@ -172,6 +172,9 @@
     <string name="chat_empty">હાય કહો. મેસેજ એન્ક્રિપ્ટ થઈને સીધા આ ડિવાઇસ પર જાય છે.</string>
     <string name="chat_sends_when_connected">કનેક્ટ થશે ત્યારે મોકલાશે</string>
     <string name="chat_hint">મેસેજ લખો</string>
+    <string name="chat_sent">મોકલાયો</string>
+    <string name="chat_delivered">પહોંચી ગયો</string>
+    <string name="chat_sending">મોકલાઈ રહ્યો છે</string>
     <string name="chat_failed">મોકલાયો નથી</string>
     <string name="chat_older">જૂના મેસેજ બતાવો</string>
     <string name="chat_kept">મેસેજ ફક્ત આ ફોન પર રાખવામાં આવે છે. સેટિંગ્સમાં તેને બંધ કરો.</string>

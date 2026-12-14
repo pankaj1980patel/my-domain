@@ -172,6 +172,9 @@
     <string name="chat_empty">Saluda. Los mensajes van directamente a este dispositivo, cifrados.</string>
     <string name="chat_sends_when_connected">Se enviará al conectarse</string>
     <string name="chat_hint">Escribe un mensaje</string>
+    <string name="chat_sent">Enviado</string>
+    <string name="chat_delivered">Entregado</string>
+    <string name="chat_sending">Enviando</string>
     <string name="chat_failed">No enviado</string>
     <string name="chat_older">Mostrar mensajes anteriores</string>
     <string name="chat_kept">Los mensajes se guardan solo en este teléfono. Puedes desactivarlo en Ajustes.</string>

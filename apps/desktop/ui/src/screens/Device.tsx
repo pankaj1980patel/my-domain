@@ -52,7 +52,7 @@ import {
   type Transfer,
   unwrap,
 } from "../lib/core";
-import { fileFailReason, friendlyError, humanSize, presenceLabel, presenceTone, progressLabel, routeOf, timeAgo } from "../lib/words";
+import { fileFailReason, friendlyError, humanSize, presenceLabel, presenceTone, progressLabel, routeOf, timeAgo, clockTime, shortDate } from "../lib/words";
 import { Gate, linkStateOf, RouteChip, toast } from "../components/ui";
 import { DeviceLabelForm } from "../components/DeviceLabel";
 import KeyChangeBanner from "../components/KeyChangeBanner";
@@ -902,6 +902,36 @@ function ArrangePage(props: {
 /** Saved messages loaded at first, and per step back. */
 const CHAT_PAGE = 100;
 
+/** The delivery state of a message of ours, as WhatsApp-style ticks: a clock
+ *  while it waits, one tick sent, two ticks once the device's receipt came.
+ *  (There is no "read" receipt in the data, so no blue ticks.) */
+function Ticks(props: { m: ChatMessage }) {
+  const state = () => (props.m.failed ? "failed" : props.m.delivered ? "delivered" : props.m.pending ? "sending" : "sent");
+  const label = () =>
+    ({ failed: t("chat.failed"), delivered: t("chat.delivered"), sending: props.m.via === "queued" ? t("chat.queued") : t("chat.sending"), sent: t("chat.sent") })[state()];
+  return (
+    <Show when={state() !== "failed"}>
+      <span class={`bubble-ticks tick-${state()}`} role="img" aria-label={label()} title={label()}>
+        <Icon name={state() === "sending" ? "clock" : state() === "delivered" ? "check-check" : "check"} size={13} />
+      </span>
+    </Show>
+  );
+}
+
+const dayKey = (ts: number) => {
+  const d = new Date(ts);
+  return d.getFullYear() * 1000 + Math.floor((d.getTime() - new Date(d.getFullYear(), 0, 1).getTime()) / 86_400_000);
+};
+
+/** Today, Yesterday, or the date, for the chip between days. */
+function dayLabel(ts: number): string {
+  const now = new Date();
+  const d = new Date(ts);
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(now) - start(d)) / 86_400_000);
+  return days === 0 ? t("activity.today") : days === 1 ? t("activity.yesterday") : shortDate(ts);
+}
+
 export function ChatTile(props: { node: string }) {
   const [text, setText] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -920,10 +950,50 @@ export function ChatTile(props: { node: string }) {
     const older = saved().filter((m) => !ids.has(m.mid));
     return [...older, ...mine].sort((a, b) => a.ts - b.ts);
   });
-  // Only the newest delivered message of ours gets the marker.
-  const lastDelivered = () => thread().filter((m) => m.dir === "out" && m.delivered).pop()?.id;
+  // Messages with what a chat needs to group them: a date chip when the day
+  // changes, and a run (same sender within 5 minutes) whose first bubble has
+  // the tail and whose later ones sit tighter.
+  const rows = createMemo(() => {
+    const out: { m: ChatMessage; day: string | null; first: boolean }[] = [];
+    let prev: ChatMessage | undefined;
+    for (const m of thread()) {
+      const key = dayKey(m.ts);
+      const newDay = !prev || dayKey(prev.ts) !== key;
+      const first = newDay || !prev || prev.dir !== m.dir || m.ts - prev.ts > 5 * 60_000;
+      out.push({ m, day: newDay ? dayLabel(m.ts) : null, first });
+      prev = m;
+    }
+    return out;
+  });
   let list: HTMLDivElement | undefined;
+  let field: HTMLTextAreaElement | undefined;
   const toBottom = () => queueMicrotask(() => list?.scrollTo({ top: list.scrollHeight }));
+  // A new message (or the first page) scrolls to the newest, unless the
+  // reader scrolled up to look at older ones.
+  createEffect(
+    on(
+      () => thread().length,
+      (n, prevN) => {
+        if (!list) return;
+        const nearEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
+        const mineLast = thread()[n - 1]?.dir === "out";
+        if (!prevN || nearEnd || mineLast) toBottom();
+      },
+    ),
+  );
+  /** The field grows with its text, up to about five lines. */
+  const grow = () => {
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${Math.min(field.scrollHeight, 120)}px`;
+  };
+  // Enter sends, Shift+Enter is a new line (not while an input method is composing).
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      (e.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+    }
+  };
 
   // The newest saved page, for this device (again after a clear or the
   // setting changing).
@@ -988,6 +1058,7 @@ export function ChatTile(props: { node: string }) {
     try {
       await sendMessage(props.node, t);
       setText("");
+      grow();
       toBottom();
     } catch (err) {
       toast(friendlyError(err), "error");
@@ -1029,29 +1100,40 @@ export function ChatTile(props: { node: string }) {
           </button>
         </Show>
         <Show when={thread().length > 0} fallback={<p class="muted small center">{t("chat.empty")}</p>}>
-          <For each={thread()}>
-            {(m) => (
-              <div
-                id={foundId("messages", m.mid ?? m.id)}
-                tabIndex={-1}
-                class={`bubble bubble-${m.dir}`}
-                classList={{
-                  "bubble-pending": !!m.pending,
-                  "bubble-failed": !!m.failed,
-                  "found-target": isFound("messages", m.mid ?? m.id),
-                }}
-              >
-                <span>{m.text}</span>
-                <Show when={m.pending}>
-                  <small class="bubble-note">{m.via === "queued" ? t("chat.queued") : t("chat.sending")}</small>
+          <For each={rows()}>
+            {(r) => (
+              <>
+                <Show when={r.day}>
+                  <div class="chat-day" role="separator">
+                    <span>{r.day}</span>
+                  </div>
                 </Show>
-                <Show when={m.failed}>
-                  <small class="bubble-note">{t("chat.failed")}</small>
-                </Show>
-                <Show when={m.delivered && m.id === lastDelivered()}>
-                  <small class="bubble-note">{t("chat.delivered")}</small>
-                </Show>
-              </div>
+                <div
+                  id={foundId("messages", r.m.mid ?? r.m.id)}
+                  tabIndex={-1}
+                  class={`bubble bubble-${r.m.dir}`}
+                  classList={{
+                    "bubble-first": r.first,
+                    "bubble-pending": !!r.m.pending,
+                    "bubble-failed": !!r.m.failed,
+                    "found-target": isFound("messages", r.m.mid ?? r.m.id),
+                  }}
+                >
+                  <span class="bubble-text">{r.m.text}</span>
+                  <span class="bubble-meta">
+                    <time>{clockTime(r.m.ts)}</time>
+                    <Show when={r.m.dir === "out"}>
+                      <Ticks m={r.m} />
+                    </Show>
+                  </span>
+                  <Show when={r.m.pending && r.m.via === "queued"}>
+                    <small class="bubble-note">{t("chat.queued")}</small>
+                  </Show>
+                  <Show when={r.m.failed}>
+                    <small class="bubble-note">{t("chat.failed")}</small>
+                  </Show>
+                </div>
+              </>
             )}
           </For>
         </Show>
@@ -1060,14 +1142,20 @@ export function ChatTile(props: { node: string }) {
         <p class="muted small chat-kept">{t("chat.kept")}</p>
       </Show>
       <form class="composer" onSubmit={send}>
-        <input
+        <textarea
+          ref={field}
+          rows={1}
           placeholder={t("chat.placeholder")}
           value={text()}
-          onInput={(e) => setText(e.currentTarget.value)}
+          onInput={(e) => {
+            setText(e.currentTarget.value);
+            grow();
+          }}
+          onKeyDown={onKey}
           aria-label={t("chat.label")}
         />
-        <button class="btn btn-primary" type="submit" disabled={busy() || !text().trim()}>
-          {t("chat.send")}
+        <button class="composer-send" type="submit" disabled={busy() || !text().trim()} aria-label={t("chat.send")} title={t("chat.send")}>
+          <Icon name="send" size={18} />
         </button>
       </form>
     </article>

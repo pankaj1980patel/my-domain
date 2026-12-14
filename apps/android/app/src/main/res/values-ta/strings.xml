@@ -172,6 +172,9 @@
     <string name="chat_empty">வணக்கம் சொல்லுங்கள். செய்திகள் குறியாக்கம் செய்யப்பட்டு நேரடியாக இந்தச் சாதனத்துக்குச் செல்லும்.</string>
     <string name="chat_sends_when_connected">இணைந்ததும் அனுப்பப்படும்</string>
     <string name="chat_hint">ஒரு செய்தியை எழுதுங்கள்</string>
+    <string name="chat_sent">அனுப்பப்பட்டது</string>
+    <string name="chat_delivered">வழங்கப்பட்டது</string>
+    <string name="chat_sending">அனுப்புகிறது</string>
     <string name="chat_failed">அனுப்பப்படவில்லை</string>
     <string name="chat_older">பழைய செய்திகளைக் காட்டு</string>
     <string name="chat_kept">செய்திகள் இந்த ஃபோனில் மட்டுமே வைக்கப்படும். அமைப்புகளில் இதை முடக்கலாம்.</string>

@@ -34,6 +34,7 @@ import BookmarkIcon from "lucide-solid/icons/bookmark";
 import CalendarClockIcon from "lucide-solid/icons/calendar-clock";
 import CameraIcon from "lucide-solid/icons/camera";
 import CheckIcon from "lucide-solid/icons/check";
+import CheckCheckIcon from "lucide-solid/icons/check-check";
 import CircleOffIcon from "lucide-solid/icons/circle-off";
 import CirclePlayIcon from "lucide-solid/icons/circle-play";
 import CircleQuestionMarkIcon from "lucide-solid/icons/circle-question-mark";
@@ -145,6 +146,7 @@ const ICONS = {
   refresh: RefreshCwIcon,
   close: XIcon,
   check: CheckIcon,
+  "check-check": CheckCheckIcon,
   chat: MessageSquareIcon,
   overview: LayoutDashboardIcon,
   files: FolderIcon,

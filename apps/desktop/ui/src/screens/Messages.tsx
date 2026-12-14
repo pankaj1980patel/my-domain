@@ -131,7 +131,14 @@ export default function Messages(props: { onOpen: (node: string) => void }) {
             {(n) => (
               <>
                 <div class="msg-pane-head">
-                  <strong>{peerName(n)}</strong>
+                  <span class="msg-art">
+                    <DeviceArt node={n} icon={peerIcon(n)} size={36} />
+                    <span class={`presence-dot tone-${presenceTone(linkStateOf(n))}`} aria-hidden="true" />
+                  </span>
+                  <span class="msg-pane-who">
+                    <strong>{peerName(n)}</strong>
+                    <span class="muted small">{presenceLabel(linkStateOf(n))}</span>
+                  </span>
                   <button class="link small dash-more" onClick={() => props.onOpen(n)}>
                     {t("palette.open", { name: peerName(n) })}
                     <Icon name="arrow-right" size={14} />
