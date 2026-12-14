@@ -47,15 +47,18 @@ object SettingsBackup {
         "automation_apps" to Pref("preferences", Type.BOOL),
         "computer_notifs_off" to Pref("preferences", Type.STRING_SET),
         "qs_computer" to Pref("preferences", Type.STRING),
-        "page_layout" to Pref("page_layout", Type.STRING),
         "device_labels" to Pref("device_labels", Type.STRING),
     )
 
     /** Every section, in the order a restore lists them. */
     val SECTIONS = listOf(
         "appearance", "preferences", "sharing", "automations", "device_labels",
-        "page_layout", "photo_backup", "sync_folders",
+        "photo_backup", "sync_folders",
     )
+
+    /** Sections older backups have that nothing uses now: skipped on restore
+     *  (the device page's saved tile layouts, gone with the hub). */
+    private val RETIRED = setOf("page_layout")
 
     /** A belt to the allow-list's braces: a key named like a secret never
      *  goes out or comes in, whatever list it's on. */
@@ -164,6 +167,7 @@ object SettingsBackup {
         val sections = linkedMapOf<String, Map<String, Any?>>()
         for ((k, v) in rawSections) {
             val id = k as String
+            if (id in RETIRED) continue
             if (id !in SECTIONS) damaged("unexpected section \"$id\"")
             val m = (v as? Map<*, *> ?: damaged(id)).entries.associate { (kk, vv) -> kk as String to vv }
             check(id, m)
@@ -179,7 +183,7 @@ object SettingsBackup {
         fun bool(k: String) = m[k] as? Boolean ?: damaged("$id: $k")
         fun str(k: String) = (m[k] as? String)?.takeIf { it.length <= MAX_VALUE } ?: damaged("$id: $k")
         when (id) {
-            "appearance", "preferences", "page_layout", "device_labels" -> for ((k, v) in m) {
+            "appearance", "preferences", "device_labels" -> for ((k, v) in m) {
                 val pref = PREFS[k]
                 if (!allowed(k) || pref == null || pref.section != id) damaged("$id: unexpected \"$k\"")
                 val ok = when (pref.type) {
@@ -189,7 +193,7 @@ object SettingsBackup {
                 }
                 if (!ok) damaged("$id: $k")
                 if (k == "theme" && !(v as String).all { it.isLetterOrDigit() || it == '-' || it == '_' }) damaged("theme")
-                if (k == "page_layout" || k == "device_labels") {
+                if (k == "device_labels") {
                     if (runCatching { Json.parse(v as String) }.getOrNull() !is Map<*, *>) damaged("$id: $k")
                 }
             }

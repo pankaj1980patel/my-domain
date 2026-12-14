@@ -27,11 +27,6 @@ import com.mydomain.android.core.DeviceIconShapes
 import com.mydomain.android.core.DeviceKinds
 import com.mydomain.android.ui.tv.TvRemoteTile
 import com.mydomain.android.core.DeviceLabels
-import com.mydomain.android.core.LayoutScope
-import com.mydomain.android.core.PageArrangement
-import com.mydomain.android.core.PageLayout
-import com.mydomain.android.core.PageLayoutStore
-import com.mydomain.android.core.PageLayoutView
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import android.content.Intent

@@ -1181,31 +1181,6 @@
     <string name="notes_conflict_body">આ નોંધ %1$s પર અને બીજા ડિવાઇસ પર એક જ સમયે બદલાઈ હતી. આ %1$s નો ટેક્સ્ટ છે, જે રાખવામાં આવ્યો છે જેથી કંઈ ગુમ ન થાય. તમને જોઈતું રાખો અને બીજી ડિલીટ કરો.</string>
     <string name="notes_open_original">“%1$s” ખોલો</string>
 
-    <!-- Arranging a device screen (DeviceScreen, PageLayoutStore) -->
-    <string name="layout_arrange">ગોઠવો</string>
-    <string name="layout_done">થઈ ગયું</string>
-    <string name="layout_title">આ સ્ક્રીન ગોઠવો</string>
-    <string name="layout_hint">ટાઇલ ઉપર કે નીચે ખસેડો, અથવા તમે ન વાપરતા હો તે છુપાવો. છુપાયેલી ટાઇલ નીચે સૂચિમાં છે. ફેરફારો સાથે-સાથે સેવ થાય છે. ટિપ: ગોઠવવા માટે ટાઇલને લાંબું દબાવો.</string>
-    <string name="layout_only_this">ફક્ત આ ડિવાઇસ માટે</string>
-    <string name="layout_only_this_on">આ લેઆઉટ ફક્ત %1$s માટે છે.</string>
-    <string name="layout_all_phones">આ લેઆઉટ તમારા બધા ફોન માટે વપરાય છે.</string>
-    <string name="layout_all_computers">આ લેઆઉટ તમારા બધા કમ્પ્યુટર માટે વપરાય છે.</string>
-    <string name="layout_reset">ડિફૉલ્ટ પર રીસેટ કરો</string>
-    <string name="layout_reset_done">લેઆઉટ રીસેટ થયું</string>
-    <string name="layout_up">ઉપર ખસેડો</string>
-    <string name="layout_down">નીચે ખસેડો</string>
-    <string name="layout_up_label">%1$s ઉપર ખસેડો</string>
-    <string name="layout_down_label">%1$s નીચે ખસેડો</string>
-    <string name="layout_hide">છુપાવો</string>
-    <string name="layout_hide_label">%1$s છુપાવો</string>
-    <string name="layout_hidden">છુપાયેલી</string>
-    <string name="layout_show">બતાવો</string>
-    <string name="layout_show_label">%1$s બતાવો</string>
-    <string name="layout_not_now">%1$s તે આપે ત્યારે દેખાશે</string>
-    <string name="layout_moved_to">%1$s: %3$d માંથી સ્થાન %2$d</string>
-    <string name="layout_hidden_now">%1$s છુપાવી</string>
-    <string name="layout_shown_now">%1$s બતાવી</string>
-    <string name="layout_all_hidden">આ સ્ક્રીન પરની દરેક ટાઇલ છુપાયેલી છે. કેટલીક બતાવવા ગોઠવો પર ટેપ કરો.</string>
     <string name="notes_filter_all">બધી</string>
     <string name="notes_filter_upcoming">આગામી</string>
     <string name="notes_no_upcoming">કોઈ આગામી રિમાઇન્ડર નથી. કોઈ નોંધ ખોલો અને “મને યાદ અપાવો” વાપરો.</string>
@@ -1414,7 +1389,6 @@
     <string name="settings_backup_section_sharing">શેરિંગ અને બૅટરી ચેતવણીઓ</string>
     <string name="settings_backup_section_automations">ઑટોમેશન</string>
     <string name="settings_backup_section_labels">ડિવાઇસનાં નામ અને આઇકન</string>
-    <string name="settings_backup_section_layout">પેજ લેઆઉટ</string>
     <string name="settings_backup_section_photos">ફોટો બૅકઅપ</string>
     <string name="settings_backup_section_sync">સિંક થયેલા ફોલ્ડર</string>
     <string name="settings_backup_err_too_big">આ ફાઇલ સેટિંગ્સ બૅકઅપ હોવા માટે ખૂબ મોટી છે (5 MB થી વધુ).</string>
@@ -2229,10 +2203,6 @@
     <string name="rf_delete_title">%1$s કાઢી નાખવું છે?</string>
     <string name="rf_delete_file_body">આ તેને %1$s પર કાઢી નાખશે. આ પાછું લઈ શકાતું નથી.</string>
     <string name="rf_delete_folder_body">આ %1$s પરનું ફોલ્ડર અને તેની અંદરનું બધું કાઢી નાખશે. આ પાછું લઈ શકાતું નથી.</string>
-    <string name="rf_move_to">%1$s ને ક્યાં ખસેડવું</string>
-    <string name="rf_copy_to">%1$s ને ક્યાં કૉપિ કરવું</string>
-    <string name="rf_move_here">અહીં ખસેડો</string>
-    <string name="rf_copy_here">અહીં કૉપિ કરો</string>
     <string name="rf_deleted">કાઢી નાખ્યું: %1$s</string>
     <string name="rf_renamed">નામ બદલાયું</string>
     <string name="rf_created">ફોલ્ડર બન્યું</string>

@@ -2,7 +2,6 @@
 <resources>
     <!-- The phone-as-TV-remote page (ui/tv/TvRemoteTile.kt). -->
     <string name="tvr_title">Mando del televisor</string>
-    <string name="tvr_hint">Usa este teléfono como mando de %1$s. Cada tecla llega al televisor en cuanto la pulsas.</string>
     <string name="tvr_offline">%1$s no está conectado, así que el mando está apagado. Una tecla retenida y pulsada después podría hacer algo que no querías.</string>
     <string name="tvr_needs">Las flechas, OK y Atrás necesitan Shizuku en %1$s, o su asistente de Accesibilidad en Android 13 o posterior. Encender, Menú, Ajustes, los canales y escribir necesitan Shizuku. El volumen y los botones multimedia siempre funcionan.</string>
     <string name="tvr_up">Arriba</string>

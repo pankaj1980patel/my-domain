@@ -1181,31 +1181,6 @@
     <string name="notes_conflict_body">இந்தக் குறிப்பு %1$s இலும் மற்றொரு சாதனத்திலும் ஒரே நேரத்தில் மாற்றப்பட்டது. இது %1$s இலிருந்து வந்த உரை, எதுவும் இழக்கப்படாமல் இருக்க வைக்கப்பட்டுள்ளது. வேண்டியதை வைத்துக்கொண்டு மற்றதை நீக்குங்கள்.</string>
     <string name="notes_open_original">“%1$s” ஐத் திற</string>
 
-    <!-- Arranging a device screen (DeviceScreen, PageLayoutStore) -->
-    <string name="layout_arrange">ஒழுங்கமை</string>
-    <string name="layout_done">முடிந்தது</string>
-    <string name="layout_title">இந்தத் திரையை ஒழுங்கமை</string>
-    <string name="layout_hint">டைல்களை மேலே அல்லது கீழே நகர்த்துங்கள், அல்லது பயன்படுத்தாதவற்றை மறையுங்கள். மறைக்கப்பட்ட டைல்கள் கீழே பட்டியலிடப்படும். மாற்றங்கள் உடனுக்குடன் சேமிக்கப்படும். குறிப்பு: ஒழுங்கமைக்க ஒரு டைலை நீண்ட நேரம் அழுத்துங்கள்.</string>
-    <string name="layout_only_this">இந்தச் சாதனத்திற்கு மட்டும்</string>
-    <string name="layout_only_this_on">இந்த அமைப்பு %1$s க்கு மட்டுமே.</string>
-    <string name="layout_all_phones">இந்த அமைப்பு உங்கள் எல்லா ஃபோன்களுக்கும் பயன்படுத்தப்படுகிறது.</string>
-    <string name="layout_all_computers">இந்த அமைப்பு உங்கள் எல்லாக் கணினிகளுக்கும் பயன்படுத்தப்படுகிறது.</string>
-    <string name="layout_reset">இயல்புநிலைக்கு மீட்டமை</string>
-    <string name="layout_reset_done">அமைப்பு மீட்டமைக்கப்பட்டது</string>
-    <string name="layout_up">மேலே நகர்த்து</string>
-    <string name="layout_down">கீழே நகர்த்து</string>
-    <string name="layout_up_label">%1$s ஐ மேலே நகர்த்து</string>
-    <string name="layout_down_label">%1$s ஐக் கீழே நகர்த்து</string>
-    <string name="layout_hide">மறை</string>
-    <string name="layout_hide_label">%1$s ஐ மறை</string>
-    <string name="layout_hidden">மறைக்கப்பட்டவை</string>
-    <string name="layout_show">காட்டு</string>
-    <string name="layout_show_label">%1$s ஐக் காட்டு</string>
-    <string name="layout_not_now">%1$s வழங்கும்போது தோன்றும்</string>
-    <string name="layout_moved_to">%1$s: %3$d இல் நிலை %2$d</string>
-    <string name="layout_hidden_now">%1$s மறைக்கப்பட்டது</string>
-    <string name="layout_shown_now">%1$s காட்டப்படுகிறது</string>
-    <string name="layout_all_hidden">இந்தத் திரையில் உள்ள எல்லா டைல்களும் மறைக்கப்பட்டுள்ளன. சிலவற்றைக் காட்ட ஒழுங்கமை என்பதைத் தட்டவும்.</string>
     <string name="notes_filter_all">அனைத்தும்</string>
     <string name="notes_filter_upcoming">வரவிருப்பவை</string>
     <string name="notes_no_upcoming">வரவிருக்கும் நினைவூட்டல்கள் இல்லை. ஒரு குறிப்பைத் திறந்து “நினைவூட்டு” என்பதைப் பயன்படுத்துங்கள்.</string>
@@ -1414,7 +1389,6 @@
     <string name="settings_backup_section_sharing">பகிர்தல், பேட்டரி எச்சரிக்கைகள்</string>
     <string name="settings_backup_section_automations">ஆட்டோமேஷன்கள்</string>
     <string name="settings_backup_section_labels">சாதனப் பெயர்கள், ஐகான்கள்</string>
-    <string name="settings_backup_section_layout">பக்க அமைப்புகள்</string>
     <string name="settings_backup_section_photos">படக் காப்புப் பிரதி</string>
     <string name="settings_backup_section_sync">ஒத்திசைக்கப்பட்ட கோப்புறைகள்</string>
     <string name="settings_backup_err_too_big">அமைப்புகள் காப்புப் பிரதியாக இருக்க இந்தக் கோப்பு மிகப் பெரியது (5 MB க்கு மேல்).</string>
@@ -2229,10 +2203,6 @@
     <string name="rf_delete_title">%1$s ஐ நீக்கவா?</string>
     <string name="rf_delete_file_body">இது %1$s இல் அதை நீக்கும். இதைத் திரும்பப் பெற முடியாது.</string>
     <string name="rf_delete_folder_body">இது %1$s இல் உள்ள கோப்புறையையும் அதற்குள் உள்ள அனைத்தையும் நீக்கும். இதைத் திரும்பப் பெற முடியாது.</string>
-    <string name="rf_move_to">%1$s ஐ எங்கே நகர்த்துவது</string>
-    <string name="rf_copy_to">%1$s ஐ எங்கே நகலெடுப்பது</string>
-    <string name="rf_move_here">இங்கே நகர்த்து</string>
-    <string name="rf_copy_here">இங்கே நகலெடு</string>
     <string name="rf_deleted">நீக்கப்பட்டது: %1$s</string>
     <string name="rf_renamed">பெயர் மாற்றப்பட்டது</string>
     <string name="rf_created">கோப்புறை உருவாக்கப்பட்டது</string>

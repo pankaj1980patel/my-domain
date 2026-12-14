@@ -1196,31 +1196,6 @@
     <string name="notes_conflict_body">Esta nota se cambió en %1$s y en otro dispositivo a la vez. Este es el texto de %1$s, conservado para que no se pierda nada. Quédate con lo que quieras y elimina la otra.</string>
     <string name="notes_open_original">Abrir “%1$s”</string>
 
-    <!-- Arranging a device screen (DeviceScreen, PageLayoutStore) -->
-    <string name="layout_arrange">Organizar</string>
-    <string name="layout_done">Hecho</string>
-    <string name="layout_title">Organizar esta pantalla</string>
-    <string name="layout_hint">Mueve los recuadros arriba o abajo, u oculta los que no uses. Los ocultos aparecen al final. Los cambios se guardan sobre la marcha. Consejo: mantén pulsado un recuadro para organizar.</string>
-    <string name="layout_only_this">Solo para este dispositivo</string>
-    <string name="layout_only_this_on">Esta disposición es solo para %1$s.</string>
-    <string name="layout_all_phones">Esta disposición se usa en todos tus teléfonos.</string>
-    <string name="layout_all_computers">Esta disposición se usa en todos tus ordenadores.</string>
-    <string name="layout_reset">Restablecer valores predeterminados</string>
-    <string name="layout_reset_done">Disposición restablecida</string>
-    <string name="layout_up">Subir</string>
-    <string name="layout_down">Bajar</string>
-    <string name="layout_up_label">Subir %1$s</string>
-    <string name="layout_down_label">Bajar %1$s</string>
-    <string name="layout_hide">Ocultar</string>
-    <string name="layout_hide_label">Ocultar %1$s</string>
-    <string name="layout_hidden">Ocultos</string>
-    <string name="layout_show">Mostrar</string>
-    <string name="layout_show_label">Mostrar %1$s</string>
-    <string name="layout_not_now">Aparece cuando %1$s lo ofrece</string>
-    <string name="layout_moved_to">%1$s: posición %2$d de %3$d</string>
-    <string name="layout_hidden_now">%1$s oculto</string>
-    <string name="layout_shown_now">%1$s visible</string>
-    <string name="layout_all_hidden">Todos los recuadros de esta pantalla están ocultos. Toca Organizar para mostrar alguno.</string>
     <string name="notes_filter_all">Todas</string>
     <string name="notes_filter_upcoming">Próximas</string>
     <string name="notes_no_upcoming">No hay recordatorios pendientes. Abre una nota y usa “Recordármelo”.</string>
@@ -1429,7 +1404,6 @@
     <string name="settings_backup_section_sharing">Uso compartido y alertas de batería</string>
     <string name="settings_backup_section_automations">Automatizaciones</string>
     <string name="settings_backup_section_labels">Nombres e iconos de dispositivos</string>
-    <string name="settings_backup_section_layout">Disposición de páginas</string>
     <string name="settings_backup_section_photos">Copia de seguridad de fotos</string>
     <string name="settings_backup_section_sync">Carpetas sincronizadas</string>
     <string name="settings_backup_err_too_big">Este archivo es demasiado grande para ser una copia de seguridad de ajustes (más de 5 MB).</string>
@@ -2258,10 +2232,6 @@
     <string name="rf_delete_title">¿Eliminar %1$s?</string>
     <string name="rf_delete_file_body">Se eliminará en %1$s. No se puede deshacer.</string>
     <string name="rf_delete_folder_body">Se eliminará la carpeta y todo lo que contiene en %1$s. No se puede deshacer.</string>
-    <string name="rf_move_to">Mover %1$s a</string>
-    <string name="rf_copy_to">Copiar %1$s a</string>
-    <string name="rf_move_here">Mover aquí</string>
-    <string name="rf_copy_here">Copiar aquí</string>
     <string name="rf_deleted">Eliminado: %1$s</string>
     <string name="rf_renamed">Nombre cambiado</string>
     <string name="rf_created">Carpeta creada</string>

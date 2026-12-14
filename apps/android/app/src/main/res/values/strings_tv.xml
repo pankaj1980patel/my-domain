@@ -2,7 +2,6 @@
 <resources>
     <!-- The phone-as-TV-remote page (ui/tv/TvRemoteTile.kt). -->
     <string name="tvr_title">TV remote</string>
-    <string name="tvr_hint">Use this phone as the remote for %1$s. Each key goes to the TV as you press it.</string>
     <string name="tvr_offline">%1$s isn’t connected, so the remote is off. A key held back and pressed later could do something you didn’t mean.</string>
     <string name="tvr_needs">Arrows, OK and Back need Shizuku on %1$s, or its Accessibility helper on Android 13 or later. Power, Menu, Settings, channels and typing need Shizuku. Volume and media keys always work.</string>
     <string name="tvr_up">Up</string>

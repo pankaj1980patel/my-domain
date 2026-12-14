@@ -1181,31 +1181,6 @@
     <string name="notes_conflict_body">ही नोट %1$s वर आणि दुसऱ्या डिव्हाइसवर एकाच वेळी बदलली गेली. हा %1$s वरील मजकूर आहे, काहीही हरवू नये म्हणून ठेवलेला. तुम्हाला हवे ते ठेवा आणि दुसरी हटवा.</string>
     <string name="notes_open_original">“%1$s” उघडा</string>
 
-    <!-- Arranging a device screen (DeviceScreen, PageLayoutStore) -->
-    <string name="layout_arrange">मांडणी करा</string>
-    <string name="layout_done">झाले</string>
-    <string name="layout_title">ही स्क्रीन मांडा</string>
-    <string name="layout_hint">टाइल्स वर किंवा खाली हलवा, किंवा तुम्ही न वापरणाऱ्या लपवा. लपवलेल्या टाइल्स तळाशी दिसतात. बदल लगेच सेव्ह होतात. टीप: मांडणी करण्यासाठी टाइलवर दीर्घ दाबा.</string>
-    <string name="layout_only_this">फक्त या डिव्हाइससाठी</string>
-    <string name="layout_only_this_on">ही मांडणी फक्त %1$s साठी आहे.</string>
-    <string name="layout_all_phones">ही मांडणी तुमच्या सर्व फोनसाठी वापरली जाते.</string>
-    <string name="layout_all_computers">ही मांडणी तुमच्या सर्व संगणकांसाठी वापरली जाते.</string>
-    <string name="layout_reset">डीफॉल्टवर रीसेट करा</string>
-    <string name="layout_reset_done">मांडणी रीसेट केली</string>
-    <string name="layout_up">वर हलवा</string>
-    <string name="layout_down">खाली हलवा</string>
-    <string name="layout_up_label">%1$s वर हलवा</string>
-    <string name="layout_down_label">%1$s खाली हलवा</string>
-    <string name="layout_hide">लपवा</string>
-    <string name="layout_hide_label">%1$s लपवा</string>
-    <string name="layout_hidden">लपवलेल्या</string>
-    <string name="layout_show">दाखवा</string>
-    <string name="layout_show_label">%1$s दाखवा</string>
-    <string name="layout_not_now">%1$s ते देईल तेव्हा दिसते</string>
-    <string name="layout_moved_to">%1$s: %3$d पैकी स्थान %2$d</string>
-    <string name="layout_hidden_now">%1$s लपवले</string>
-    <string name="layout_shown_now">%1$s दाखवले</string>
-    <string name="layout_all_hidden">या स्क्रीनवरील सर्व टाइल्स लपवलेल्या आहेत. काही दाखवण्यासाठी मांडणी करा वर टॅप करा.</string>
     <string name="notes_filter_all">सर्व</string>
     <string name="notes_filter_upcoming">आगामी</string>
     <string name="notes_no_upcoming">कोणतीही आगामी रिमाइंडर नाहीत. एखादी नोट उघडा आणि “मला आठवण करून द्या” वापरा.</string>
@@ -1414,7 +1389,6 @@
     <string name="settings_backup_section_sharing">शेअरिंग आणि बॅटरी अलर्ट</string>
     <string name="settings_backup_section_automations">ऑटोमेशन</string>
     <string name="settings_backup_section_labels">डिव्हाइसची नावे आणि आयकॉन</string>
-    <string name="settings_backup_section_layout">पेज मांडणी</string>
     <string name="settings_backup_section_photos">फोटो बॅकअप</string>
     <string name="settings_backup_section_sync">सिंक केलेले फोल्डर</string>
     <string name="settings_backup_err_too_big">ही फाइल सेटिंग्ज बॅकअप असण्यासाठी खूप मोठी आहे (5 MB पेक्षा जास्त).</string>
@@ -2229,10 +2203,6 @@
     <string name="rf_delete_title">%1$s हटवायचे?</string>
     <string name="rf_delete_file_body">हे %1$s वर ते हटवेल. हे परत करता येत नाही.</string>
     <string name="rf_delete_folder_body">हे %1$s वरील फोल्डर आणि त्यातील सर्व काही हटवेल. हे परत करता येत नाही.</string>
-    <string name="rf_move_to">%1$s कुठे हलवायचे</string>
-    <string name="rf_copy_to">%1$s कुठे कॉपी करायचे</string>
-    <string name="rf_move_here">येथे हलवा</string>
-    <string name="rf_copy_here">येथे कॉपी करा</string>
     <string name="rf_deleted">हटवले: %1$s</string>
     <string name="rf_renamed">नाव बदलले</string>
     <string name="rf_created">फोल्डर तयार झाले</string>

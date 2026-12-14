@@ -2,7 +2,6 @@
 <resources>
     <!-- The phone-as-TV-remote page (ui/tv/TvRemoteTile.kt). -->
     <string name="tvr_title">ટીવી રિમોટ</string>
-    <string name="tvr_hint">આ ફોનને %1$s ના રિમોટ તરીકે વાપરો. દરેક બટન દબાવતાં જ ટીવી સુધી પહોંચે છે.</string>
     <string name="tvr_offline">%1$s કનેક્ટ નથી, તેથી રિમોટ બંધ છે. રોકી રાખેલું બટન પછીથી દબાય તો તમે ન ઇચ્છતા હો તે થઈ શકે.</string>
     <string name="tvr_needs">તીર, OK અને Back માટે %1$s પર Shizuku, અથવા Android 13 કે પછી તેનો Accessibility હેલ્પર જોઈએ. પાવર, મેનુ, સેટિંગ્સ, ચેનલ અને લખવા માટે Shizuku જોઈએ. વૉલ્યૂમ અને મીડિયા બટન હંમેશા ચાલે છે.</string>
     <string name="tvr_up">ઉપર</string>

@@ -49,7 +49,7 @@ import java.util.Date
 private object SettingsBackupIo {
     private const val AUTOMATIONS_FILE = "automations.json"
     /** Sections read once at start: restored on disk, shown after a restart. */
-    private val NEEDS_RESTART = setOf("appearance", "preferences", "automations", "device_labels", "page_layout")
+    private val NEEDS_RESTART = setOf("appearance", "preferences", "automations", "device_labels")
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("md", Context.MODE_PRIVATE)
 
@@ -211,7 +211,6 @@ private fun sectionTitle(id: String): Int = when (id) {
     "sharing" -> R.string.settings_backup_section_sharing
     "automations" -> R.string.settings_backup_section_automations
     "device_labels" -> R.string.settings_backup_section_labels
-    "page_layout" -> R.string.settings_backup_section_layout
     "photo_backup" -> R.string.settings_backup_section_photos
     else -> R.string.settings_backup_section_sync
 }

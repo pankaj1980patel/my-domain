@@ -14,7 +14,6 @@ class SettingsBackupTest {
         "share_codes" to false,
         "computer_notifs_off" to setOf("node-b", "node-a"),
         "qs_computer" to "node-mac",
-        "page_layout" to """{"kinds":{}}""",
         "device_labels" to """{"node-mac":{"nickname":"Work"}}""",
         "server" to "https://example.com",
         "user" to "alice",
@@ -138,5 +137,14 @@ class SettingsBackupTest {
         assertEquals(listOf("theme"), p.getValue("appearance").keys)
         val known = SettingsBackup.preview(now, b, setOf("node-mac"))
         assertTrue(known.all { it.on })
+    }
+
+    @Test
+    fun anOlderBackupsPageLayoutsAreSkipped() {
+        val json = SettingsBackup.encode(backup())
+        // An older backup had a "page_layout" section; it still restores.
+        val old = json.replaceFirst("\"sections\":{", "\"sections\":{\"page_layout\":{\"page_layout\":\"{}\"},")
+        val b = SettingsBackup.parse(old)
+        assertFalse("page_layout" in b.sections)
     }
 }
