@@ -2292,4 +2292,7 @@
     <string name="rf_progress_other">Working</string>
     <string name="rf_delete_many_title">Delete %1$d items?</string>
     <string name="rf_delete_many_body">This deletes them on %1$s, with everything inside any folders. It can’t be undone.</string>
+    <string name="rf_state_selected">Selected</string>
+    <string name="rf_state_not_selected">Not selected</string>
+    <string name="rf_try_again">Try again</string>
 </resources>

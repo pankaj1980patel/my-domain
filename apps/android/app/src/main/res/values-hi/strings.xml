@@ -2289,4 +2289,7 @@
     <string name="rf_progress_other">काम चल रहा है</string>
     <string name="rf_delete_many_title">%1$d आइटम हटाएँ?</string>
     <string name="rf_delete_many_body">यह उन्हें %1$s पर हटा देगा, फ़ोल्डरों के अंदर की हर चीज़ समेत। इसे वापस नहीं किया जा सकता।</string>
+    <string name="rf_state_selected">चुना गया</string>
+    <string name="rf_state_not_selected">नहीं चुना गया</string>
+    <string name="rf_try_again">फिर से कोशिश करें</string>
 </resources>

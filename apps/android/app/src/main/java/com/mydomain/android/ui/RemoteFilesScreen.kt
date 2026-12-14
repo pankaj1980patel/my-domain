@@ -77,25 +77,37 @@ import com.mydomain.android.core.friendlyError
 import com.mydomain.android.ffi.MdEngine
 import com.mydomain.android.ui.tv.LocalIsTv
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Opens the remote file manager for a device; provided by the app shell
  *  (null where there's no navigation: the old inline browser is used). */
 val LocalOpenRemoteFiles = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
-/** One folder listing of another device, loaded a page at a time. */
+/** One folder listing of another device, loaded a page at a time.
+ *  Only the answer to the latest request is used: a slow answer for a
+ *  folder you already left is dropped, so the list and the breadcrumb
+ *  always agree (and Rename, Delete act on the folder shown). */
 @Stable
-private class Lister(val node: String) {
+private class Lister(val node: String, private val noAnswer: String) {
     var root by mutableStateOf("")
     var path by mutableStateOf("")
     val entries = mutableStateListOf<RemoteFile>()
     var next by mutableStateOf<Long?>(null)
     var error by mutableStateOf<String?>(null)
     var waiting by mutableStateOf(false)
+
+    /** Bumped by every [load]; the answer's request id once sent. */
+    var loaded by mutableStateOf(0)
+        private set
+    private var gen = 0
     private var req by mutableStateOf<String?>(null)
     val answer: FolderListing? get() = req?.let { Core.listings[it] }
 
     fun load(scope: CoroutineScope, r: String, p: String, offset: Long = 0) {
+        // "More" twice would append the same page twice.
+        if (offset > 0 && waiting) return
+        val mine = ++gen
         if (offset == 0L) {
             entries.clear()
             next = null
@@ -104,10 +116,20 @@ private class Lister(val node: String) {
         path = p
         error = null
         waiting = true
+        req = null
         scope.launch {
             try {
-                req = Core.listFolder(node, r, p, offset)
+                val id = Core.listFolder(node, r, p, offset)
+                if (mine != gen) return@launch
+                req = id
+                // A device that went away never answers: say so, don't spin.
+                delay(LIST_WAIT_MS)
+                if (mine == gen && waiting) {
+                    waiting = false
+                    error = noAnswer
+                }
             } catch (e: Exception) {
+                if (mine != gen) return@launch
                 waiting = false
                 error = friendlyError(e)
             }
@@ -117,12 +139,22 @@ private class Lister(val node: String) {
     fun reload(scope: CoroutineScope) = load(scope, root, path)
 
     fun apply(a: FolderListing) {
+        if (a.root != root || a.path != path) return
         waiting = false
         error = a.error
-        entries.addAll(RemoteFilesPlan.sorted(a.entries))
-        next = a.next
+        // A page whose offset shifted (a file changed there meanwhile) can
+        // repeat names; the lists key on the name.
+        val have = entries.mapTo(HashSet()) { it.name }
+        entries.addAll(RemoteFilesPlan.sorted(a.entries).filter { have.add(it.name) })
+        next = if (a.error == null) a.next else next
+        loaded++
+        // Used: don't keep it in Core.listings (it holds the last 50).
+        req?.let { Core.listings.remove(it) }
+        req = null
     }
 }
+
+private const val LIST_WAIT_MS = 30_000L
 
 @Composable
 private fun Lister.Observe() {
@@ -162,13 +194,13 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
-    val isTv = LocalIsTv.current
     val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val name = Core.peerName(node)
     val st = Core.deviceStatus[node]
     val canChange = st?.fsops == true
-    val lister = remember(node) { Lister(node) }
-    val probe = remember(node) { Lister(node) }
+    val noAnswer = stringResource(R.string.rf_err_no_answer, name)
+    val lister = remember(node) { Lister(node, noAnswer) }
+    val probe = remember(node) { Lister(node, noAnswer) }
     var ask by remember { mutableStateOf<Ask?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -196,7 +228,7 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
     // If it shares its whole storage, what's at the top of it (for the shortcuts).
     val roots = lister.entries.takeIf { lister.root.isEmpty() }?.map { it.name }?.toSet().orEmpty()
     LaunchedEffect("Storage" in roots) { if ("Storage" in roots) probe.load(this, "Storage", "") }
-    val storageTop = if (probe.answer != null && probe.root == "Storage") probe.entries.filter { it.dir }.map { it.name }.toSet() else null
+    val storageTop = if (probe.loaded > 0 && probe.root == "Storage") probe.entries.filter { it.dir }.map { it.name }.toSet() else null
 
     fun go(r: String, p: String) {
         selected = emptySet()
@@ -279,8 +311,12 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
         val (r, base) = lister.root to lister.path
         scope.launch {
             try {
-                for (e in items.filter { !it.dir }) Core.downloadFile(node, r, RemoteFilesPlan.child(base, e.name))
-                toast(ctx.getString(R.string.browse_downloading))
+                // One that fails doesn't stop the rest.
+                var failure: Exception? = null
+                for (e in items.filter { !it.dir }) {
+                    try { Core.downloadFile(node, r, RemoteFilesPlan.child(base, e.name)) } catch (ex: Exception) { failure = ex }
+                }
+                toast(failure?.let { friendlyError(it) } ?: ctx.getString(R.string.browse_downloading))
             } catch (ex: Exception) { toast(friendlyError(ex)) }
         }
     }
@@ -289,13 +325,16 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
         runAll(ctx.getString(R.string.rf_progress_other), 1, ctx.getString(R.string.rf_opening, name)) { eng, _ -> eng.remoteOpen(node, r, p) }
     }
 
-    val shown by remember(lister.entries.size, lister.answer, sortKey, asc, query) {
+    val shown by remember(lister.entries.size, lister.loaded, sortKey, asc, query) {
         derivedStateOf { RemoteFilesPlan.filter(RemoteFilesPlan.sort(lister.entries.toList(), sortKey, asc), query) }
     }
     val atHome = lister.root.isEmpty()
     val picked = shown.filter { it.name in selected }
+    // Searching hides items: the hidden ones leave the selection, so the
+    // count, Select all and the actions all mean what's on screen.
+    LaunchedEffect(query) { if (selected.isNotEmpty()) selected = selected.filterTo(HashSet()) { n -> shown.any { it.name == n } } }
     val titleText = when {
-        selectMode -> ctx.getString(R.string.rf_n_selected, selected.size)
+        selectMode -> ctx.getString(R.string.rf_n_selected, picked.size)
         atHome -> ctx.getString(R.string.rf_title, name)
         else -> RemoteFilesPlan.crumbs(lister.root, lister.path).last().label ?: name
     }
@@ -319,7 +358,7 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (selectMode) {
-                    IconButton(onClick = { selected = if (selected.size == shown.size) emptySet() else shown.map { it.name }.toSet() }) {
+                    IconButton(onClick = { selected = if (picked.size == shown.size) emptySet() else shown.map { it.name }.toSet() }) {
                         LIcon(R.drawable.ic_lucide_square_check, T.text, 24.dp, stringResource(R.string.rf_select_all))
                     }
                 } else if (!atHome) {
@@ -441,12 +480,28 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
                             lister.next?.let { n ->
                                 item(span = { GridItemSpan(maxLineSpan) }) { GhostButton(stringResource(R.string.browse_more), { lister.load(scope, lister.root, lister.path, n) }) }
                             }
+                            lister.error?.let { err ->
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Muted(rawError(err), Modifier.announce())
+                                        GhostButton(stringResource(R.string.rf_try_again), { lister.reload(scope) })
+                                    }
+                                }
+                            }
                         }
                     } else {
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             items(shown, key = { it.name }) { itemContent(it) }
                             lister.next?.let { n ->
                                 item { GhostButton(stringResource(R.string.browse_more), { lister.load(scope, lister.root, lister.path, n) }) }
+                            }
+                            lister.error?.let { err ->
+                                item {
+                                    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Muted(rawError(err), Modifier.announce())
+                                        GhostButton(stringResource(R.string.rf_try_again), { lister.reload(scope) })
+                                    }
+                                }
                             }
                         }
                     }
@@ -722,7 +777,7 @@ private fun ListRow(
     ).filter { it.isNotEmpty() }.joinToString(" · ")
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .semantics(mergeDescendants = true) { if (selecting) stateDescription = if (selected) "selected" else "not selected" }
+            .semantics(mergeDescendants = true) { if (selecting) stateDescription = ctx.getString(if (selected) R.string.rf_state_selected else R.string.rf_state_not_selected) }
             .combinedClickable(role = Role.Button, onClick = tap, onLongClick = long)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -743,10 +798,11 @@ private fun ListRow(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GridCell(e: RemoteFile, selecting: Boolean, selected: Boolean, tap: () -> Unit, long: () -> Unit) {
+    val ctx = LocalContext.current
     val (icon, h) = iconOf(RemoteFilesPlan.kindOf(e.name, e.dir))
     Column(
         Modifier.fillMaxWidth().heightIn(min = 104.dp)
-            .semantics(mergeDescendants = true) { if (selecting) stateDescription = if (selected) "selected" else "not selected" }
+            .semantics(mergeDescendants = true) { if (selecting) stateDescription = ctx.getString(if (selected) R.string.rf_state_selected else R.string.rf_state_not_selected) }
             .combinedClickable(role = Role.Button, onClick = tap, onLongClick = long)
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -817,7 +873,7 @@ private fun NameDialog(
         title = { Text(title, color = T.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Field(text, { text = it }, label)
+                Field(text, { text = it }, label, onDone = { if (ok) onDone(text) })
                 if (text.isNotEmpty() && !RemoteFilesPlan.validName(text)) {
                     Text(stringResource(R.string.rf_err_name), Modifier.announce(), style = MaterialTheme.typography.bodySmall, color = T.warning)
                 }

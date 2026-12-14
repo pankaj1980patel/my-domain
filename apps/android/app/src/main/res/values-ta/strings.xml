@@ -2292,4 +2292,7 @@
     <string name="rf_progress_other">வேலை நடக்கிறது</string>
     <string name="rf_delete_many_title">%1$d உருப்படிகளை நீக்கவா?</string>
     <string name="rf_delete_many_body">இது அவற்றை %1$s இல் நீக்கும், கோப்புறைகளுக்குள் உள்ள அனைத்தையும் சேர்த்து. இதைத் திரும்பப் பெற முடியாது.</string>
+    <string name="rf_state_selected">தேர்ந்தெடுக்கப்பட்டது</string>
+    <string name="rf_state_not_selected">தேர்ந்தெடுக்கப்படவில்லை</string>
+    <string name="rf_try_again">மீண்டும் முயலவும்</string>
 </resources>

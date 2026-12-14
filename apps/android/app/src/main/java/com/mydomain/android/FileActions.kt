@@ -340,8 +340,19 @@ object FileActions {
      */
     fun openHere(ctx: Context, from: String, name: String, path: String) {
         val app = ctx.applicationContext
-        val file = File(path)
+        val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return
         if (!file.isFile) return
+        // Only a file inside a folder this phone shares: the file provider
+        // can map any path, so never hand out one from anywhere else (its
+        // own data above all), whatever asked.
+        val inShare = sharedFolders(app).any { d ->
+            val root = runCatching { File(d.path).canonicalFile }.getOrNull() ?: return@any false
+            file.path.startsWith(root.path + File.separator)
+        }
+        if (!inShare) {
+            Log.w(TAG, "open: not in a shared folder")
+            return
+        }
         val mime = mimeOf(name)
         val uri = mediaUriOf(app, file) ?: runCatching { FileProvider.getUriForFile(app, "${app.packageName}.files", file) }
             .onFailure { Log.w(TAG, "can't share $file: $it") }.getOrNull() ?: return

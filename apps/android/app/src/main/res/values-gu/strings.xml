@@ -2292,4 +2292,7 @@
     <string name="rf_progress_other">કામ ચાલુ છે</string>
     <string name="rf_delete_many_title">%1$d આઇટમ કાઢી નાખવી છે?</string>
     <string name="rf_delete_many_body">આ તેમને %1$s પર કાઢી નાખશે, ફોલ્ડરોની અંદરનું બધું સાથે. આ પાછું લઈ શકાતું નથી.</string>
+    <string name="rf_state_selected">પસંદ કરેલું</string>
+    <string name="rf_state_not_selected">પસંદ કરેલું નથી</string>
+    <string name="rf_try_again">ફરી પ્રયાસ કરો</string>
 </resources>

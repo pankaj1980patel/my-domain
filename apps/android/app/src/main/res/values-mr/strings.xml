@@ -2292,4 +2292,7 @@
     <string name="rf_progress_other">काम सुरू आहे</string>
     <string name="rf_delete_many_title">%1$d आयटम हटवायचे?</string>
     <string name="rf_delete_many_body">हे ते %1$s वर हटवेल, फोल्डरमधील सर्व काही सह. हे परत करता येत नाही.</string>
+    <string name="rf_state_selected">निवडले</string>
+    <string name="rf_state_not_selected">निवडले नाही</string>
+    <string name="rf_try_again">पुन्हा प्रयत्न करा</string>
 </resources>

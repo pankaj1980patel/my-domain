@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -88,6 +90,10 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
     val haptic = LocalHapticFeedback.current
     val ctx = LocalContext.current
     val queue = remember(node) { Channel<Pair<String, String>>(Channel.UNLIMITED) }
+    // Presses sent but not yet played: a held arrow's repeats are dropped
+    // while the TV is behind, so letting go stops it at once instead of
+    // the queued repeats carrying on.
+    val pending = remember(node) { java.util.concurrent.atomic.AtomicInteger(0) }
     LaunchedEffect(node) {
         for ((action, value) in queue) {
             try {
@@ -99,11 +105,17 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
                 Core.call { it.runAction(node, action, args.toString()) }
             } catch (e: Exception) {
                 toast(friendlyError(e))
+            } finally {
+                pending.decrementAndGet()
             }
         }
     }
-    val press = { key: String ->
+    val press = press@{ raw: String ->
+        val again = raw.endsWith(AGAIN)
+        val key = raw.removeSuffix(AGAIN)
+        if (again && pending.get() >= 2) return@press
         haptic.performHapticFeedback(if (key.endsWith(LONG)) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
+        pending.incrementAndGet()
         queue.trySend("key" to key)
         Unit
     }
@@ -127,7 +139,7 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
                 ToggleKey(R.drawable.ic_lucide_keyboard, R.string.tvr_keyboard, keyboard, enabled) { keyboard = !keyboard }
             }
             if (keyboard) {
-                RemoteKeyboard(enabled, onSend = { queue.trySend("text" to it) }, press = press)
+                RemoteKeyboard(enabled, onSend = { pending.incrementAndGet(); queue.trySend("text" to it) }, press = press)
             }
             if (touchpad) Touchpad(enabled, press) else DPad(enabled, press)
             // The rockers, with Back, Home, Menu and Mute, Settings between them.
@@ -186,6 +198,9 @@ private object RemoteLayout {
 /** A key held down: `press("ok" + LONG)` sends it to the TV as a long press. */
 private const val LONG = "#long"
 
+/** A held key's repeat (`press(key + AGAIN)`): skipped while the TV is behind. */
+private const val AGAIN = "#again"
+
 /** Presses [onPress] once on touch and, with [repeat], again and again
  *  while held past a moment (an arrow held down keeps moving, a volume key
  *  keeps turning). With [onLong] instead, a tap is [onPress] and a hold is
@@ -196,6 +211,7 @@ private fun Modifier.repeatPress(
     label: String,
     repeat: Boolean,
     onLong: (() -> Unit)? = null,
+    onRepeat: (() -> Unit)? = null,
     onPress: () -> Unit,
 ): Modifier =
     this
@@ -212,11 +228,15 @@ private fun Modifier.repeatPress(
             if (onLong != null) {
                 detectTapGestures(onTap = { onPress() }, onLongPress = { onLong() })
             } else {
-                coroutineScopeTap(repeat, onPress)
+                coroutineScopeTap(repeat, onPress, onRepeat ?: onPress)
             }
         }
 
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.coroutineScopeTap(repeat: Boolean, onPress: () -> Unit) {
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.coroutineScopeTap(
+    repeat: Boolean,
+    onPress: () -> Unit,
+    onRepeat: () -> Unit,
+) {
     kotlinx.coroutines.coroutineScope {
         detectTapGestures(onPress = {
             onPress()
@@ -225,7 +245,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.coroutin
                 job = launch {
                     delay(400)
                     while (true) {
-                        onPress()
+                        onRepeat()
                         delay(110)
                     }
                 }
@@ -263,7 +283,7 @@ private fun DPad(enabled: Boolean, press: (String) -> Unit) {
 @Composable
 private fun ArrowZone(@DrawableRes icon: Int, @StringRes words: Int, key: String, enabled: Boolean, press: (String) -> Unit, modifier: Modifier) {
     val text = stringResource(words)
-    Box(modifier.clip(CircleShape).repeatPress(enabled, text, repeat = true) { press(key) }, contentAlignment = Alignment.Center) {
+    Box(modifier.clip(CircleShape).repeatPress(enabled, text, repeat = true, onRepeat = { press(key + AGAIN) }) { press(key) }, contentAlignment = Alignment.Center) {
         LIcon(icon, T.text, 34.dp)
     }
 }
@@ -362,11 +382,11 @@ private fun Rocker(
     ) {
         val upText = stringResource(upWords)
         val downText = stringResource(downWords)
-        Box(Modifier.size(64.dp).repeatPress(enabled, upText, repeat = true) { press(up) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(64.dp).repeatPress(enabled, upText, repeat = true, onRepeat = { press(up + AGAIN) }) { press(up) }, contentAlignment = Alignment.Center) {
             LIcon(R.drawable.ic_lucide_plus, T.text, 28.dp)
         }
         Text(stringResource(title), style = MaterialTheme.typography.labelLarge, color = T.text2, fontWeight = FontWeight.Bold)
-        Box(Modifier.size(64.dp).repeatPress(enabled, downText, repeat = true) { press(down) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(64.dp).repeatPress(enabled, downText, repeat = true, onRepeat = { press(down + AGAIN) }) { press(down) }, contentAlignment = Alignment.Center) {
             LIcon(R.drawable.ic_lucide_minus, T.text, 28.dp)
         }
     }
@@ -390,7 +410,11 @@ private fun RoundKey(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(size).clip(CircleShape).background(bg)
-                .repeatPress(enabled, text, repeat, onLong = if (repeat) null else ({ press(key + LONG) })) { press(key) },
+                .repeatPress(
+                    enabled, text, repeat,
+                    onLong = if (repeat) null else ({ press(key + LONG) }),
+                    onRepeat = { press(key + AGAIN) },
+                ) { press(key) },
             contentAlignment = Alignment.Center,
         ) {
             LIcon(icon, tint, 24.dp)
@@ -433,6 +457,10 @@ private fun FlatKey(@DrawableRes icon: Int, @StringRes words: Int, key: String, 
 private fun RemoteKeyboard(enabled: Boolean, onSend: (String) -> Unit, press: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    // Opening the keyboard means typing: the box takes focus (and the
+    // phone's keyboard comes up) at once.
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val send = {
         if (text.isNotBlank()) {
             val t = text
@@ -447,7 +475,7 @@ private fun RemoteKeyboard(enabled: Boolean, onSend: (String) -> Unit, press: (S
             onValueChange = { text = it },
             enabled = enabled,
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
             placeholder = { Text(stringResource(R.string.tvr_keyboard_hint)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { send() }),

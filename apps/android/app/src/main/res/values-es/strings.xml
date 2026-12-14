@@ -2321,4 +2321,7 @@
     <string name="rf_progress_other">Trabajando</string>
     <string name="rf_delete_many_title">¿Eliminar %1$d elementos?</string>
     <string name="rf_delete_many_body">Se eliminarán en %1$s, con todo lo que haya dentro de las carpetas. No se puede deshacer.</string>
+    <string name="rf_state_selected">Seleccionado</string>
+    <string name="rf_state_not_selected">No seleccionado</string>
+    <string name="rf_try_again">Reintentar</string>
 </resources>

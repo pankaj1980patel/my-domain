@@ -224,9 +224,13 @@ fun Field(
     modifier: Modifier = Modifier,
     password: Boolean = false,
     singleLine: Boolean = true,
+    onDone: (() -> Unit)? = null,
 ) {
     OutlinedTextField(
         value, onChange, modifier = modifier.fillMaxWidth(), label = { Text(label) }, singleLine = singleLine,
+        // Enter on the keyboard (or a TV remote's OK there) confirms.
+        keyboardOptions = if (onDone != null) androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done) else androidx.compose.foundation.text.KeyboardOptions.Default,
+        keyboardActions = if (onDone != null) androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }) else androidx.compose.foundation.text.KeyboardActions.Default,
         shape = MaterialTheme.shapes.small,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         colors = OutlinedTextFieldDefaults.colors(
