@@ -234,7 +234,12 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.App">
+            android:theme="@style/Theme.App"
+            android:windowSoftInputMode="adjustResize">
+            <!-- adjustResize: the screens make room for the keyboard
+                 themselves (AppShell's imePadding). Unset, Android also
+                 pans the window up, the two add up, and a chat loses its
+                 top bar and messages while typing. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
