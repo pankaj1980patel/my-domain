@@ -431,6 +431,8 @@
     <string name="link_title">%1$s ஒரு இணைப்பை அனுப்பியது</string>
     <!-- A computer’s own notifications on this phone (ComputerNotifs.kt) -->
     <string name="channel_computer_notifs">கணினி அறிவிப்புகள்</string>
+    <string name="channel_chat">செய்திகள்</string>
+    <string name="chat_you">நீங்கள்</string>
     <string name="computer_notif_from">%1$s இலிருந்து</string>
     <string name="computer_notif_from_app">%1$s · %2$s இலிருந்து</string>
     <string name="computer_notifs_title">அதன் அறிவிப்புகள்</string>

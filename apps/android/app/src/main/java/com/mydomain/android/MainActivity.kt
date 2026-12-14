@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
         askWifiScan(intent)
         openSettings(intent)
         openDevice(intent)
+        openChat(intent)
         takeDownloadLink(intent)
         if (savedInstanceState == null) openNote(intent)
         if (savedInstanceState == null) openTimers(intent)
@@ -164,6 +165,13 @@ class MainActivity : ComponentActivity() {
         RemoteDownloads.pendingLink = link
     }
 
+    /** A chat notification ([ChatNotifs]) asked for that device's chat. */
+    private fun openChat(intent: Intent?) {
+        val node = intent?.getStringExtra(ChatNotifs.EXTRA_OPEN_CHAT) ?: return
+        intent.removeExtra(ChatNotifs.EXTRA_OPEN_CHAT)
+        Core.showChat = node
+    }
+
     /** A launcher shortcut ([ShareTargets]) asked for a device's screen. */
     private fun openDevice(intent: Intent?) {
         val node = intent?.getStringExtra(ShareTargets.EXTRA_OPEN_DEVICE) ?: return
@@ -242,6 +250,7 @@ class MainActivity : ComponentActivity() {
         openSettings(intent)
         askWifiScan(intent)
         openDevice(intent)
+        openChat(intent)
         takeDownloadLink(intent)
         openNote(intent)
         openTimers(intent)

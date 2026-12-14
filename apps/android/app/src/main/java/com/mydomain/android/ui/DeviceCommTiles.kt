@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyListScope
+import com.mydomain.android.ChatNotifs
+import androidx.compose.runtime.DisposableEffect
 import com.mydomain.android.core.DeviceIconShapes
 import com.mydomain.android.core.DeviceKinds
 import com.mydomain.android.core.DeviceLabels
@@ -121,6 +123,13 @@ internal fun ChatTile(node: String, found: Long? = null) {
     val undoLabel = stringResource(R.string.notes_undo)
     val more = keep && !PendingClears.pending(clearKey) && (saved.more || merged.size > shown)
 
+    // On screen: no notification for this chat, and the one shown goes.
+    val notifCtx = LocalContext.current
+    DisposableEffect(node) {
+        Core.chatOnScreen = node
+        ChatNotifs.seen(notifCtx, node)
+        onDispose { if (Core.chatOnScreen == node) Core.chatOnScreen = null }
+    }
     val state = rememberLazyListState()
     val lastTs = thread.lastOrNull()?.ts
     var jumped by remember(node, found) { mutableStateOf(false) }

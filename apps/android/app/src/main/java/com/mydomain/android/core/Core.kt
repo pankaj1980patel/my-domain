@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mydomain.android.BuildConfig
+import com.mydomain.android.ChatNotifs
 import com.mydomain.android.HomeWidget
 import com.mydomain.android.R
 import com.mydomain.android.ShareTargets
@@ -457,6 +458,12 @@ object Core {
     @Volatile var visible = false
         private set
 
+    /** The device whose chat is on screen now (no notification for it). */
+    @Volatile var chatOnScreen: String? = null
+
+    /** A chat notification asked for this device's chat. */
+    var showChat by mutableStateOf<String?>(null)
+
     /** Activities between onStart and onStop. More than one can be: a
      *  share or `am start` opens a second MainActivity, and the first one
      *  stops after the new one starts. */
@@ -747,6 +754,7 @@ object Core {
                 messages.add(ChatMessage(++seq, from, true, text, System.currentTimeMillis(), msgId))
                 if (from.isNotEmpty()) ChatHistory.received(from, msgId, text)
                 addActivity(str(R.string.act_message, peerName(from), text))
+                ChatNotifs.received(app, from, text)
             }
             "notification" -> {
                 val title = o.optString("title")

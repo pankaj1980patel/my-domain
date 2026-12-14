@@ -383,6 +383,7 @@ class NetService : Service() {
         DeviceActions.createChannels(this)
         FileActions.createChannels(this)
         ComputerNotifs.createChannel(this)
+        ChatNotifs.createChannel(this)
         NoteReminders.createChannel(this)
         TimerAlarms.createChannels(this)
     }

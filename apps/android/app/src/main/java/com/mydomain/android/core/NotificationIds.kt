@@ -84,6 +84,8 @@ object NotificationIds {
         COMPUTER_SUMMARY(0x1D),
         /** A computer asks for a photo or a scan, per request. */
         INSERT(0x1E),
+        /** A chat message, per device. */
+        CHAT(0x1F),
     }
 
     private val counter = AtomicInteger(0)

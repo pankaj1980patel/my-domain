@@ -429,6 +429,8 @@
     <string name="link_title">%1$s sent a link</string>
     <!-- A computer’s own notifications on this phone (ComputerNotifs.kt) -->
     <string name="channel_computer_notifs">Computer notifications</string>
+    <string name="channel_chat">Messages</string>
+    <string name="chat_you">You</string>
     <string name="computer_notif_from">From %1$s</string>
     <string name="computer_notif_from_app">%1$s · from %2$s</string>
     <string name="computer_notifs_title">Its notifications</string>

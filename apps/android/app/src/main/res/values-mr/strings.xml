@@ -431,6 +431,8 @@
     <string name="link_title">%1$s ने लिंक पाठवली</string>
     <!-- A computer’s own notifications on this phone (ComputerNotifs.kt) -->
     <string name="channel_computer_notifs">संगणकाच्या सूचना</string>
+    <string name="channel_chat">संदेश</string>
+    <string name="chat_you">तुम्ही</string>
     <string name="computer_notif_from">%1$s कडून</string>
     <string name="computer_notif_from_app">%1$s · %2$s कडून</string>
     <string name="computer_notifs_title">त्याच्या सूचना</string>

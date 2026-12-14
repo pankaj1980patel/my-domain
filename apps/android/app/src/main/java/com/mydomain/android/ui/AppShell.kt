@@ -330,6 +330,15 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
         }
     }
 
+    // A chat notification asked for that device's chat.
+    LaunchedEffect(Core.showChat) {
+        Core.showChat?.let { node ->
+            tab = Tab.Home
+            stack = DeviceFeatures.open(emptyList(), node, "tile:chat")
+            Core.showChat = null
+        }
+    }
+
     // A timer's notification asked for Timers.
     LaunchedEffect(Core.showTimers) {
         if (Core.showTimers) {
