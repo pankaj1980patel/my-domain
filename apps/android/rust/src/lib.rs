@@ -2090,6 +2090,7 @@ impl MdEngine {
             "screen" => p.screen,
             "kvm" => p.kvm,
             "files" => p.files,
+            "camera_locked" => p.camera_locked,
             _ => false,
         }
     }
@@ -2098,6 +2099,18 @@ impl MdEngine {
     /// allowed at once.
     pub fn set_peer_permission(&self, node_id: String, perm: String, on: bool) -> MdResult<()> {
         Ok(self.inner.set_peer_permission(&node_id, &perm, on)?)
+    }
+
+    /// Whether `node_id` may do `perm` here now: always, or "once" and
+    /// still in use.
+    pub fn peer_permission_now(&self, node_id: String, perm: String) -> bool {
+        self.inner.peer_allowed(&node_id, &perm)
+    }
+
+    /// An "allow once" for `perm` by `node_id` is used up (its session
+    /// ended here).
+    pub fn permission_session_ended(&self, node_id: String, perm: String) {
+        self.inner.permission_session_ended(&node_id, &perm);
     }
 
     /// The owner's answer to a `permission_ask` event: "once", "always"

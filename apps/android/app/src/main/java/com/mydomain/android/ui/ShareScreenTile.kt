@@ -50,5 +50,10 @@ fun ShareScreenTile(node: String, name: String) {
             if (PeerPerms.setScreenAllowed(node, it)) allowed = it
         }
         Muted(stringResource(R.string.perm_screen_hint, name))
+        var cameraLocked by remember(node) { mutableStateOf(PeerPerms.cameraLockedAllowed(node)) }
+        SwitchRow(stringResource(R.string.perm_camera_locked_switch, name), cameraLocked) {
+            if (PeerPerms.setCameraLockedAllowed(node, it)) cameraLocked = it
+        }
+        Muted(stringResource(R.string.perm_camera_locked_hint, name))
     }
 }

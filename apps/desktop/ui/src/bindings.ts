@@ -553,6 +553,11 @@ export const commands = {
 	 *  or not. Off ends what it allowed at once.
 	 */
 	setPeerPermission: (nodeId: string, perm: string, on: boolean) => typedError<PeerPermissions_Serialize, string>(__TAURI_INVOKE("set_peer_permission", { nodeId, perm, on })),
+	/**
+	 *  Ask device `node_id` to allow `perm` for this computer (its owner
+	 *  answers there): "camera_locked", its camera while it's locked.
+	 */
+	requestPeerPermission: (nodeId: string, perm: string) => typedError<null, string>(__TAURI_INVOKE("request_peer_permission", { nodeId, perm })),
 	/**  The owner's answer to `permission-ask`: "once", "always" or "deny". */
 	permissionAnswer: (nodeId: string, perm: string, answer: string) => typedError<null, string>(__TAURI_INVOKE("permission_answer", { nodeId, perm, answer })),
 	/**  After the upgrade: what was on for every device and is now off. */
@@ -3470,6 +3475,8 @@ export type PeerPermissions_Deserialize = {
 	kvm: boolean,
 	/**  Change files in the shared folders. */
 	files?: boolean,
+	/**  See this phone's camera while it's locked. */
+	camera_locked?: boolean,
 };
 
 /**  What one device is allowed to do here (always, not "once"). */
@@ -3483,6 +3490,8 @@ export type PeerPermissions_Serialize = {
 	kvm: boolean,
 	/**  Change files in the shared folders. */
 	files: boolean,
+	/**  See this phone's camera while it's locked. */
+	camera_locked: boolean,
 };
 
 /**

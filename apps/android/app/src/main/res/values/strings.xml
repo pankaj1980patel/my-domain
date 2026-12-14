@@ -2231,6 +2231,10 @@
     <string name="perm_files_title">Change files here</string>
     <string name="perm_files_switch">Allow %1$s to change files here</string>
     <string name="perm_files_hint">Off: %1$s can browse and download what you share, but not change it. On: it can also delete, rename, move, copy, upload and open files in your shared folders.</string>
+    <string name="perm_ask_camera_locked">%1$s wants to keep seeing your camera while this phone is locked</string>
+    <string name="perm_ask_camera_locked_body">Without this, the camera stops for it when the phone locks or its screen goes off. Allow once: until the camera stops this time. Always: whenever it shows your camera (turn it off on its page).</string>
+    <string name="perm_camera_locked_switch">Let %1$s keep seeing the camera while this phone is locked</string>
+    <string name="perm_camera_locked_hint">Off: the camera stops for %1$s when this phone locks. On: it keeps going (with its notification) until %1$s or you stop it. “Keep streaming while locked” in Settings does this for every device.</string>
     <string name="open_here_title">Open %1$s</string>
     <string name="open_here_body">%1$s opened this file on this device. Tap to open it.</string>
     <string name="rf_storage">Storage</string>

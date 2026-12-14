@@ -10,6 +10,10 @@
 //!   folders: delete, rename, make folders, move, copy, upload into one and
 //!   open a file here (`features::fsops`). Browsing and downloading stay as
 //!   they were (no permission).
+//! - `camera_locked`: a phone's camera keeps streaming to that device after
+//!   the phone locks (the phone checks it; its global "Keep streaming while
+//!   locked" switch is the same for every device). The one a device can ask
+//!   for (`perm_request`).
 //!
 //! Each is an allow-list of node ids, kept in `kv` (`perm_allow:<perm>`),
 //! empty on a fresh install and for every new pairing. Turning one off
@@ -18,6 +22,11 @@
 //!
 //!   perm_refused { from, perm, why }   target → requester: "not allowed
 //!                                       here" (`why`: "not_allowed")
+//!   perm_request { from, perm }        requester → target: "may I?" for
+//!                                       a permission it can't otherwise
+//!                                       ask for by using it (`ASKABLE`);
+//!                                       sent only to a device whose status
+//!                                       says `perm_ask`
 //!
 //! - A request that isn't allowed is refused, and the requester told why
 //!   (`perm_refused`, only to devices that say `perms` in their status:
@@ -53,6 +62,11 @@ use super::{ControlHandler, ControlMsg};
 
 pub const FLAG: &str = "perms";
 const VERSION: u64 = 1;
+/// In the status: this device takes `perm_request`.
+pub const ASK_FLAG: &str = "perm_ask";
+const ASK_VERSION: u64 = 1;
+/// What another device may ask for outright (`perm_request`).
+pub const ASKABLE: [Perm; 1] = [Perm::CameraLocked];
 
 /// The host is asked again for the same device and permission at most this
 /// often.
@@ -84,10 +98,18 @@ pub enum Perm {
     Kvm,
     /// Change files in the shared folders (`features::fsops`).
     Files,
+    /// Keep streaming this phone's camera to it while the phone is locked.
+    CameraLocked,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 4] = [Perm::Control, Perm::Screen, Perm::Kvm, Perm::Files];
+    pub const ALL: [Perm; 5] = [
+        Perm::Control,
+        Perm::Screen,
+        Perm::Kvm,
+        Perm::Files,
+        Perm::CameraLocked,
+    ];
     /// The ones that were global switches before per-device permissions
     /// (what the one-time upgrade notice is about).
     pub const LEGACY: [Perm; 3] = [Perm::Control, Perm::Screen, Perm::Kvm];
@@ -98,6 +120,7 @@ impl Perm {
             "screen" => Some(Perm::Screen),
             "kvm" => Some(Perm::Kvm),
             "files" => Some(Perm::Files),
+            "camera_locked" => Some(Perm::CameraLocked),
             _ => None,
         }
     }
@@ -108,6 +131,7 @@ impl Perm {
             Perm::Screen => "screen",
             Perm::Kvm => "kvm",
             Perm::Files => "files",
+            Perm::CameraLocked => "camera_locked",
         }
     }
 
@@ -130,11 +154,14 @@ pub struct PeerPermissions {
     /// Change files in the shared folders.
     #[serde(default)]
     pub files: bool,
+    /// See this phone's camera while it's locked.
+    #[serde(default)]
+    pub camera_locked: bool,
 }
 
 impl PeerPermissions {
     pub fn any(&self) -> bool {
-        self.control || self.screen || self.kvm || self.files
+        self.control || self.screen || self.kvm || self.files || self.camera_locked
     }
 }
 
@@ -163,6 +190,8 @@ pub struct Perms {
     refused: Mutex<HashMap<Key, Instant>>,
     /// node → it says `perms` (reads `perm_refused`).
     caps: Mutex<HashMap<String, bool>>,
+    /// node → it says `perm_ask` (takes `perm_request`).
+    asks: Mutex<HashMap<String, bool>>,
 }
 
 fn st<P: Platform>(ctx: &NetCtx<P>) -> &Perms {
@@ -201,6 +230,35 @@ fn save<P: Platform>(ctx: &NetCtx<P>, perm: Perm, set: &BTreeSet<String>) {
 /// `perm_refused`.
 pub fn extend_status<P: Platform>(_ctx: &NetCtx<P>, status: &mut Value) {
     status[FLAG] = VERSION.into();
+    status[ASK_FLAG] = ASK_VERSION.into();
+}
+
+/// `node` said (its status' `perm_ask`) whether it takes `perm_request`.
+pub fn remember_asks<P: Platform>(ctx: &NetCtx<P>, node: &str, flag: &Value) {
+    if node.is_empty() {
+        return;
+    }
+    let on = flag.as_u64().is_some_and(|v| v >= ASK_VERSION);
+    st(ctx).asks.lock().insert(node.to_string(), on);
+}
+
+/// Ask `node` to allow `perm` for this device: its owner gets the usual
+/// Allow once / Always / Don't allow. Only what's `ASKABLE`, and only of a
+/// device that takes it.
+pub fn request<P: Platform>(ctx: &NetCtx<P>, node: &str, perm: Perm) -> crate::Result<()> {
+    if !ASKABLE.contains(&perm) {
+        return Err(CoreError::InvalidInput(format!("can't ask for {}", perm.as_str())));
+    }
+    if !super::known(ctx, node) {
+        return Err(CoreError::PeerNotFound);
+    }
+    if !st(ctx).asks.lock().get(node).copied().unwrap_or(false) {
+        return Err(CoreError::Unsupported("perm_request"));
+    }
+    let me = ctx.identity.lock().node_id.clone();
+    let msg = json!({ "type": "perm_request", "from": me, "perm": perm.as_str() });
+    crate::transport::send_control_to(ctx, node, &msg.to_string());
+    Ok(())
 }
 
 /// `node` said (`flag`: its status' or `addr_update`'s `perms`) whether it
@@ -257,6 +315,7 @@ pub fn of<P: Platform>(ctx: &NetCtx<P>, node: &str) -> PeerPermissions {
         screen: always(ctx, Perm::Screen, node),
         kvm: always(ctx, Perm::Kvm, node),
         files: always(ctx, Perm::Files, node),
+        camera_locked: always(ctx, Perm::CameraLocked, node),
     }
 }
 
@@ -310,7 +369,8 @@ fn end_sessions<P: Platform>(ctx: &NetCtx<P>, perm: Perm, node: &str) {
         Perm::Control => {}
         Perm::Screen => super::screen::drop_watcher(ctx, node),
         Perm::Kvm => super::kvm::revoked(ctx, node),
-        Perm::Files => {}
+        // The phone looks again when it locks.
+        Perm::Files | Perm::CameraLocked => {}
     }
 }
 
@@ -427,7 +487,7 @@ fn old_key(perm: Perm) -> &'static str {
         Perm::Screen => OLD_SCREEN_KEY,
         Perm::Kvm => OLD_KVM_KEY,
         // Never a global switch.
-        Perm::Files => "",
+        Perm::Files | Perm::CameraLocked => "",
     }
 }
 
@@ -439,7 +499,7 @@ fn applies<P: Platform>(ctx: &NetCtx<P>, perm: Perm) -> bool {
     match perm {
         Perm::Control | Perm::Screen => ctx.platform.shares_input(),
         Perm::Kvm => super::kvm::available(ctx),
-        Perm::Files => false,
+        Perm::Files | Perm::CameraLocked => false,
     }
 }
 
@@ -488,7 +548,7 @@ pub struct PermsHandler;
 
 impl<P: Platform> ControlHandler<P> for PermsHandler {
     fn kinds(&self) -> &'static [&'static str] {
-        &["perm_refused"]
+        &["perm_refused", "perm_request"]
     }
 
     fn handle(&self, ctx: &NetCtx<P>, msg: &ControlMsg) {
@@ -499,6 +559,14 @@ impl<P: Platform> ControlHandler<P> for PermsHandler {
         let Some(perm) = Perm::parse(&msg.str("perm")) else {
             return;
         };
+        if msg.kind() == "perm_request" {
+            // Ask the owner (not too often, not after a recent "Don't
+            // allow"); nothing to ask if it's allowed always already.
+            if ASKABLE.contains(&perm) && !always(ctx, perm, &from) {
+                refuse(ctx, perm, &from, false);
+            }
+            return;
+        }
         let why = match msg.str("why").as_str() {
             "not_allowed" => "not_allowed",
             _ => "refused",
@@ -534,7 +602,7 @@ mod tests {
         let old = |p: Perm| match p {
             Perm::Control => Some("off".to_string()),
             Perm::Screen => Some("on".to_string()),
-            Perm::Kvm | Perm::Files => None,
+            Perm::Kvm | Perm::Files | Perm::CameraLocked => None,
         };
         assert_eq!(were_on(old, true, all), [Perm::Screen, Perm::Kvm]);
         assert_eq!(were_on(old, false, all), [Perm::Screen]);

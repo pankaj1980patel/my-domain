@@ -291,20 +291,41 @@ class CameraShareService : Service() {
                 held = CameraFrames.quarterTurn(if (deg == OrientationEventListener.ORIENTATION_UNKNOWN) -1 else deg, held)
             }
         }.also { if (it.canDetectOrientation()) it.enable() }
-        // Never from a locked phone, unless you said so.
-        if (!CameraShare.keepWhileLocked(this)) {
-            screenOff = object : BroadcastReceiver() {
-                override fun onReceive(c: Context?, i: Intent?) {
-                    Log.i(TAG, "screen off: camera off")
-                    stop("locked")
-                }
-            }.also { r -> runCatching { registerReceiver(r, IntentFilter(Intent.ACTION_SCREEN_OFF)) } }
-        }
+        // Never from a locked phone, unless you said so: for every device
+        // (Settings), or for the ones allowed it (camera_locked).
+        screenOff = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                Log.i(TAG, "screen off")
+                onLocked()
+            }
+        }.also { r -> runCatching { registerReceiver(r, IntentFilter(Intent.ACTION_SCREEN_OFF)) } }
         h.post { open() }
         return START_NOT_STICKY
     }
 
     fun isViewer(node: String) = node in viewers
+
+    /** [node] may keep seeing the camera while this phone is locked. */
+    private fun keepsLocked(node: String): Boolean =
+        CameraShare.keepWhileLocked(this) || PeerPerms.cameraLockedNow(node)
+
+    /** The phone locked (or its screen went off): the computers not allowed
+     *  to see it locked are told and dropped; with none left, it stops. */
+    private fun onLocked() {
+        val drop = viewers.filter { !keepsLocked(it) }
+        if (drop.isEmpty()) return
+        if (drop.size >= viewers.size) {
+            Log.i(TAG, "locked: camera off")
+            stop("locked")
+            return
+        }
+        drop.forEach { n ->
+            viewers.remove(n)
+            photoFor.remove(n)
+            CameraShare.tellOff(n, "locked")
+        }
+        changed()
+    }
 
     /** Show the camera to [node] too. */
     fun addViewer(node: String) {
@@ -318,6 +339,7 @@ class CameraShareService : Service() {
     /** [node] stopped asking (or its link went): with nobody left, stop. */
     fun viewerLeft(node: String) {
         if (!viewers.remove(node)) return
+        PeerPerms.cameraLockedSessionEnded(node)
         photoFor.remove(node)
         if (viewers.isEmpty()) stop(null) else changed()
     }
@@ -482,9 +504,9 @@ class CameraShareService : Service() {
             if (now - lastSent < EVERY_MS) return
             lastSent = now
             val engine = Core.engine() ?: return stop("error")
-            if (!CameraShare.keepWhileLocked(this) && getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
-                Log.i(TAG, "locked: camera off")
-                return stop("locked")
+            if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
+                onLocked()
+                if (current !== this || viewers.isEmpty()) return
             }
             val to = engine.cameraWatchers().filter { it in viewers }
             if (to.isEmpty()) {
@@ -571,6 +593,8 @@ class CameraShareService : Service() {
         if (current === this) current = null
         val left = viewers.toList()
         viewers.clear()
+        // An "allow once" to see it locked lasts this session only.
+        left.forEach { PeerPerms.cameraLockedSessionEnded(it) }
         photoFor.clear()
         if (reason != null) left.forEach { CameraShare.tellOff(it, reason) }
         screenOff?.let { runCatching { unregisterReceiver(it) } }

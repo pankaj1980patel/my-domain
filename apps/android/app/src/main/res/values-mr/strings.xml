@@ -2231,6 +2231,10 @@
     <string name="perm_files_title">इथल्या फाइल्स बदलणे</string>
     <string name="perm_files_switch">%1$s ला इथल्या फाइल्स बदलू द्या</string>
     <string name="perm_files_hint">बंद: %1$s तुम्ही शेअर केलेले पाहू आणि डाउनलोड करू शकतो, बदलू शकत नाही. चालू: तो तुमच्या शेअर केलेल्या फोल्डरमधील फाइल्स हटवू, नाव बदलू, हलवू, कॉपी, अपलोड आणि उघडूही शकतो.</string>
+    <string name="perm_ask_camera_locked">%1$s हा फोन लॉक असतानाही तुमचा कॅमेरा पाहत राहू इच्छितो</string>
+    <string name="perm_ask_camera_locked_body">याशिवाय, फोन लॉक झाल्यावर किंवा स्क्रीन बंद झाल्यावर त्याच्यासाठी कॅमेरा थांबतो. एकदा परवानगी: या वेळी कॅमेरा थांबेपर्यंत. नेहमी: तो जेव्हा तुमचा कॅमेरा दाखवेल तेव्हा (त्याच्या पेजवर बंद करा).</string>
+    <string name="perm_camera_locked_switch">%1$s ला हा फोन लॉक असतानाही कॅमेरा पाहू द्या</string>
+    <string name="perm_camera_locked_hint">बंद: हा फोन लॉक झाल्यावर %1$s साठी कॅमेरा थांबतो. चालू: %1$s किंवा तुम्ही थांबवेपर्यंत (त्याच्या सूचनेसह) चालू राहतो. Settings मधील “लॉक असतानाही स्ट्रीमिंग चालू ठेवा” हे सर्व डिव्हाइससाठी करते.</string>
     <string name="open_here_title">%1$s उघडा</string>
     <string name="open_here_body">%1$s ने ही फाइल या डिव्हाइसवर उघडली. उघडण्यासाठी टॅप करा.</string>
     <string name="rf_storage">स्टोरेज</string>

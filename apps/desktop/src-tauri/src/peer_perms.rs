@@ -43,6 +43,18 @@ pub fn set_peer_permission(
     Ok(engine.peer_permissions(&node_id))
 }
 
+/// Ask device `node_id` to allow `perm` for this computer (its owner
+/// answers there): "camera_locked", its camera while it's locked.
+#[tauri::command]
+#[specta::specta]
+pub fn request_peer_permission(
+    node_id: String,
+    perm: String,
+    engine: State<Eng>,
+) -> Result<(), CoreError> {
+    engine.request_peer_permission(&node_id, &perm)
+}
+
 /// The owner's answer to `permission-ask`: "once", "always" or "deny".
 #[tauri::command]
 #[specta::specta]

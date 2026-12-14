@@ -6,6 +6,7 @@
 // full-size picture that arrives in Downloads as a file), full screen,
 // stop. The pictures are drawn on a canvas and never kept.
 
+import { Icon } from "../../components/Icon";
 import { createSignal, onCleanup, Show } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import { commands } from "../../bindings";
@@ -101,8 +102,26 @@ export default function CameraTile(props: { node: string }) {
     if (wasFull) focusSoon(() => toggleButton);
     latest++;
   };
+  // It stopped because the phone locked: offer to ask the phone for this
+  // computer to keep seeing it while locked (its owner answers there).
+  const [lockedStop, setLockedStop] = createSignal(false);
+  const [askedLocked, setAskedLocked] = createSignal(false);
+  const askLocked = async () => {
+    const r = await commands.requestPeerPermission(props.node, "camera_locked");
+    if (r.status === "ok") {
+      setAskedLocked(true);
+      toast(t("camera.askedLocked", { name: name() }), "info");
+    } else if (/perm_request/.test(String(r.error))) {
+      // An older my-domain on the phone: only its own switch.
+      toast(t("camera.askLockedOld", { name: name() }), "info");
+    } else {
+      toast(friendlyError(r.error), "error");
+    }
+  };
   const start = async () => {
     if (phase() !== "off") return;
+    setLockedStop(false);
+    setAskedLocked(false);
     setPhase("asking");
     try {
       unlisten.push(
@@ -121,6 +140,7 @@ export default function CameraTile(props: { node: string }) {
             setTorch(o.torch);
           } else {
             stop(false);
+            setLockedStop(o.reason === "locked");
             toast(offReason(o.reason, name()), "info");
           }
         }),
@@ -219,6 +239,14 @@ export default function CameraTile(props: { node: string }) {
         <Show when={!full()}>
           <div class="row camera-controls">{buttons()}</div>
         </Show>
+      </Show>
+      <Show when={phase() === "off" && lockedStop()}>
+        <div class="row">
+          <p class="muted small grow">{t("camera.lockedNote", { name: name() })}</p>
+          <button class="btn btn-ghost btn-sm" onClick={askLocked} disabled={askedLocked()}>
+            <Icon name="lock" size={16} /> {t("camera.askLocked")}
+          </button>
+        </div>
       </Show>
       <div class="row">
         <Show when={phase() !== "off"}>

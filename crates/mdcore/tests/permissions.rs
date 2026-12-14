@@ -387,3 +387,55 @@ fn a_removed_device_loses_what_it_was_allowed() {
     let p = pc.engine.peer_permissions(&who);
     assert!(!p.control && !p.kvm, "{p:?}");
 }
+
+#[test]
+fn a_computer_asks_to_keep_seeing_the_camera_while_the_phone_is_locked() {
+    let phone = TestNode::start("perm-ask-phone");
+    let mac = TestNode::start("perm-ask-mac");
+    let other = TestNode::start("perm-ask-other");
+    TestNode::pair(&phone, &mac);
+    TestNode::pair(&phone, &other);
+    link(&mac, &phone);
+    // Before its status, the mac doesn't know the phone takes the ask.
+    assert!(mac
+        .engine
+        .request_peer_permission(&phone.node_id(), "camera_locked")
+        .is_err());
+    wait_status(&mac, &phone);
+    // Only what may be asked for outright.
+    assert!(mac
+        .engine
+        .request_peer_permission(&phone.node_id(), "screen")
+        .is_err());
+
+    let who = mac.node_id();
+    mac.engine
+        .request_peer_permission(&phone.node_id(), "camera_locked")
+        .unwrap();
+    wait_ask(&phone, &who, "camera_locked");
+    assert!(!phone.engine.peer_allowed(&who, "camera_locked"));
+
+    // "Allow once": for now, not kept; it ends with the session.
+    phone
+        .engine
+        .permission_answer(&who, "camera_locked", "once")
+        .unwrap();
+    assert!(phone.engine.peer_allowed(&who, "camera_locked"));
+    assert!(!phone.engine.peer_permissions(&who).camera_locked);
+    phone.engine.permission_session_ended(&who, "camera_locked");
+    assert!(!phone.engine.peer_allowed(&who, "camera_locked"));
+
+    // "Always": kept, for that device only.
+    phone
+        .engine
+        .permission_answer(&who, "camera_locked", "always")
+        .unwrap();
+    assert!(phone.engine.peer_permissions(&who).camera_locked);
+    assert!(!phone.engine.peer_allowed(&other.node_id(), "camera_locked"));
+    // Never shown as chat.
+    assert!(!phone
+        .sink
+        .all()
+        .iter()
+        .any(|e| matches!(e, CoreEvent::MessageReceived(m) if m.text.contains("perm_request"))));
+}

@@ -2229,6 +2229,10 @@
     <string name="perm_files_title">यहाँ की फ़ाइलें बदलना</string>
     <string name="perm_files_switch">%1$s को यहाँ की फ़ाइलें बदलने दें</string>
     <string name="perm_files_hint">बंद: %1$s आपके शेयर किए फ़ोल्डर देख और डाउनलोड कर सकता है, बदल नहीं सकता। चालू: वह उनमें फ़ाइलें हटा, नाम बदल, ले जा, कॉपी, अपलोड और खोल भी सकता है।</string>
+    <string name="perm_ask_camera_locked">%1$s इस फ़ोन के लॉक होने पर भी आपका कैमरा देखते रहना चाहता है</string>
+    <string name="perm_ask_camera_locked_body">इसके बिना, फ़ोन लॉक होने या स्क्रीन बंद होने पर उसके लिए कैमरा रुक जाता है। एक बार अनुमति: इस बार कैमरा रुकने तक। हमेशा: जब भी वह आपका कैमरा दिखाए (उसके पेज पर बंद करें)।</string>
+    <string name="perm_camera_locked_switch">%1$s को इस फ़ोन के लॉक होने पर भी कैमरा देखने दें</string>
+    <string name="perm_camera_locked_hint">बंद: इस फ़ोन के लॉक होने पर %1$s के लिए कैमरा रुक जाता है। चालू: %1$s या आपके रोकने तक (अपनी सूचना के साथ) चलता रहता है। Settings में “लॉक होने पर भी चलता रहे” यह सभी डिवाइस के लिए करता है।</string>
     <string name="open_here_title">%1$s खोलें</string>
     <string name="open_here_body">%1$s ने यह फ़ाइल इस डिवाइस पर खोलने को कहा। खोलने के लिए टैप करें।</string>
     <string name="rf_storage">स्टोरेज</string>

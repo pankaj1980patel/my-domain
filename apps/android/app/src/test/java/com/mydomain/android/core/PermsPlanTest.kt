@@ -10,6 +10,10 @@ class PermsPlanTest {
     @Test fun aPhoneAsksAboutItsScreenAndItsFiles() {
         assertTrue(PermsPlan.asksHere("screen"))
         assertTrue(PermsPlan.asksHere("files"))
+        // A computer asks outright to keep seeing the camera while locked.
+        assertTrue(PermsPlan.asksHere("camera_locked"))
+        assertTrue(PermsPlan.known("camera_locked"))
+        assertFalse(PermsPlan.startsCapture("camera_locked", PermsPlan.ALWAYS))
         assertTrue(PermsPlan.known("files"))
         assertFalse(PermsPlan.startsCapture("files", PermsPlan.ALWAYS))
         assertFalse(PermsPlan.asksHere("control"))

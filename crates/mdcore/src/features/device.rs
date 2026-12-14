@@ -187,6 +187,7 @@ impl<P: Platform> ControlHandler<P> for DeviceHandler {
                 super::media::remember(ctx, &from, &status[super::media::FLAG]);
                 super::otp_relay::remember(ctx, &from, &status[super::otp_relay::FLAG]);
                 super::perms::remember(ctx, &from, &status[super::perms::FLAG]);
+                super::perms::remember_asks(ctx, &from, &status[super::perms::ASK_FLAG]);
                 super::fsops::remember(ctx, &from, &status[super::fsops::FLAG]);
                 crate::transport::envelope::remember(
                     ctx,

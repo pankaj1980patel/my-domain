@@ -2260,6 +2260,10 @@
     <string name="perm_files_title">Cambiar archivos aquí</string>
     <string name="perm_files_switch">Permitir que %1$s cambie archivos aquí</string>
     <string name="perm_files_hint">Desactivado: %1$s puede explorar y descargar lo que compartes, pero no cambiarlo. Activado: también puede eliminar, renombrar, mover, copiar, subir y abrir archivos en tus carpetas compartidas.</string>
+    <string name="perm_ask_camera_locked">%1$s quiere seguir viendo tu cámara con este teléfono bloqueado</string>
+    <string name="perm_ask_camera_locked_body">Sin esto, la cámara se detiene para él cuando el teléfono se bloquea o se apaga la pantalla. Permitir una vez: hasta que la cámara se detenga esta vez. Siempre: cada vez que muestre tu cámara (desactívalo en su página).</string>
+    <string name="perm_camera_locked_switch">Permitir que %1$s siga viendo la cámara con este teléfono bloqueado</string>
+    <string name="perm_camera_locked_hint">Desactivado: la cámara se detiene para %1$s cuando este teléfono se bloquea. Activado: sigue (con su notificación) hasta que %1$s o tú la detengáis. «Seguir transmitiendo con el teléfono bloqueado» en Ajustes lo hace para todos los dispositivos.</string>
     <string name="open_here_title">Abrir %1$s</string>
     <string name="open_here_body">%1$s abrió este archivo en este dispositivo. Toca para abrirlo.</string>
     <string name="rf_storage">Almacenamiento</string>

@@ -44,14 +44,14 @@ mod kvm_keys;
 mod kvm_os;
 mod links_map;
 mod location;
+#[cfg(target_os = "macos")]
+mod mac_notify;
 mod media_ctl;
 mod mute_here;
 mod nearby;
 mod note_reminders;
 mod notes;
 mod notif_history;
-#[cfg(target_os = "macos")]
-mod mac_notify;
 mod notif_popup;
 mod notify;
 mod otp_codes;
@@ -1953,6 +1953,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         peer_perms::peer_permissions,
         peer_perms::all_permissions,
         peer_perms::set_peer_permission,
+        peer_perms::request_peer_permission,
         peer_perms::permission_answer,
         peer_perms::permission_notice,
         peer_perms::dismiss_permission_notice,

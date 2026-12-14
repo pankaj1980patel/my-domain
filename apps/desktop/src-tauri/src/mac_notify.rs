@@ -14,12 +14,12 @@
 //! ([`Open`]): kept in the request's identifier, so a pop-up left in
 //! Notification Center from before a restart still opens the right place.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2::{AllocAnyThread, define_class, msg_send};
+use objc2::{define_class, msg_send, AllocAnyThread};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
 use objc2_user_notifications::{
     UNMutableNotificationContent, UNNotificationRequest, UNNotificationResponse,
@@ -176,7 +176,7 @@ fn in_bundle() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Open, parse_major, parse_open, request_id};
+    use super::{parse_major, parse_open, request_id, Open};
 
     #[test]
     fn a_click_goes_where_the_pop_up_was_about() {

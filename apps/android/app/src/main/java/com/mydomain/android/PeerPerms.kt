@@ -52,12 +52,41 @@ object PeerPerms {
         runCatching { Core.engine()?.setPeerPermission(node, PermsPlan.FILES, on) }
             .onFailure { Log.w(TAG, "set files: $it") }.isSuccess
 
-    /** What an ask for [perm] from [name] says. */
-    fun askTitle(ctx: Context, perm: String, name: String): String =
-        ctx.getString(if (perm == PermsPlan.FILES) R.string.perm_ask_files else R.string.perm_ask_screen, name)
+    /** Whether computer [node] may keep seeing the camera while this
+    *  phone is locked, always (the switch on its page). */
+    fun cameraLockedAllowed(node: String): Boolean =
+        runCatching { Core.engine()?.peerPermission(node, PermsPlan.CAMERA_LOCKED) == true }.getOrDefault(false)
 
-    fun askBody(ctx: Context, perm: String): String =
-        ctx.getString(if (perm == PermsPlan.FILES) R.string.perm_ask_files_body else R.string.perm_ask_body)
+    /** ...now: always, or "once" for this time the camera is on. */
+    fun cameraLockedNow(node: String): Boolean =
+        runCatching { Core.engine()?.peerPermissionNow(node, PermsPlan.CAMERA_LOCKED) == true }.getOrDefault(false)
+
+    fun setCameraLockedAllowed(node: String, on: Boolean): Boolean =
+        runCatching { Core.engine()?.setPeerPermission(node, PermsPlan.CAMERA_LOCKED, on) }
+            .onFailure { Log.w(TAG, "set camera locked: $it") }.isSuccess
+
+    /** The camera stopped for [node]: an "allow once" is used up. */
+    fun cameraLockedSessionEnded(node: String) {
+        runCatching { Core.engine()?.permissionSessionEnded(node, PermsPlan.CAMERA_LOCKED) }
+    }
+
+    /** What an ask for [perm] from [name] says. */
+    fun askTitle(ctx: Context, perm: String, name: String): String = ctx.getString(
+        when (perm) {
+            PermsPlan.FILES -> R.string.perm_ask_files
+            PermsPlan.CAMERA_LOCKED -> R.string.perm_ask_camera_locked
+            else -> R.string.perm_ask_screen
+        },
+        name,
+    )
+
+    fun askBody(ctx: Context, perm: String): String = ctx.getString(
+        when (perm) {
+            PermsPlan.FILES -> R.string.perm_ask_files_body
+            PermsPlan.CAMERA_LOCKED -> R.string.perm_ask_camera_locked_body
+            else -> R.string.perm_ask_body
+        },
+    )
 
     /** You chose to share this screen with [node]: allowed for this time
      *  (unless it's allowed always). */

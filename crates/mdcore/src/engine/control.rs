@@ -115,6 +115,27 @@ impl<P: Platform> Engine<P> {
         crate::features::perms::set(&self.ctx, p, node_id, on)
     }
 
+    /// Whether `node_id` may do `perm` here now: always, or "once" and
+    /// still in use.
+    pub fn peer_allowed(&self, node_id: &str, perm: &str) -> bool {
+        perm_of(perm).is_ok_and(|p| crate::features::perms::allowed(&self.ctx, p, node_id))
+    }
+
+    /// What `node_id` was allowed "once" for `perm` is used up (its
+    /// session ended here, e.g. the phone's camera stopped).
+    pub fn permission_session_ended(&self, node_id: &str, perm: &str) {
+        if let Ok(p) = perm_of(perm) {
+            crate::features::perms::session_ended(&self.ctx, p, node_id);
+        }
+    }
+
+    /// Ask device `node_id` to allow `perm` for this one (its owner
+    /// answers there); only what `perms::ASKABLE` lists.
+    pub fn request_peer_permission(&self, node_id: &str, perm: &str) -> crate::Result<()> {
+        let p = perm_of(perm)?;
+        crate::features::perms::request(&self.ctx, node_id, p)
+    }
+
     /// The owner's answer to `CoreEvent::PermissionAsk`: "once" (while
     /// it's in use), "always", or "deny" (not asked again for a while).
     pub fn permission_answer(&self, node_id: &str, perm: &str, answer: &str) -> crate::Result<()> {
