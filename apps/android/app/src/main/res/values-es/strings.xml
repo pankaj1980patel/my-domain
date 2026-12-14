@@ -2324,4 +2324,7 @@
     <string name="rf_state_selected">Seleccionado</string>
     <string name="rf_state_not_selected">No seleccionado</string>
     <string name="rf_try_again">Reintentar</string>
+    <string name="rf_err_not_openable">%1$s no abre programas ni scripts enviados desde otro dispositivo.</string>
+    <string name="rf_err_busy">%1$s está ocupado con otros cambios. Inténtalo de nuevo en un momento.</string>
+    <string name="rf_err_has_share">Dentro hay una carpeta que %1$s comparte, así que no se puede mover, renombrar ni eliminar.</string>
 </resources>

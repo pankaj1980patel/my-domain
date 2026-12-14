@@ -183,6 +183,8 @@ struct Incoming {
     /// An upload into a shared folder (`features::fsops`): `dest` is that
     /// folder, and the file is in its place once it's moved there.
     placed: bool,
+    /// An upload's `{root, path}`: looked at again when it has arrived.
+    place: Option<(String, String)>,
     /// Paused (the sender was asked to stop): not dropped as idle.
     paused: bool,
     /// Times it was asked for again after arriving damaged.
@@ -396,7 +398,8 @@ fn numbered(dir: &Path, name: &str, n: u32) -> PathBuf {
 pub fn free_path(dir: &Path, name: &str) -> PathBuf {
     (0..10_000)
         .map(|n| numbered(dir, name, n))
-        .find(|p| !p.exists())
+        // A dangling link is a taken name too.
+        .find(|p| std::fs::symlink_metadata(p).is_err())
         .unwrap_or_else(|| dir.join(name))
 }
 
@@ -410,14 +413,21 @@ pub(crate) fn move_into(part: &Path, dir: &Path, name: &str) -> Option<PathBuf> 
             Ok(_) => {
                 // Ours now (empty): replace it with the file (copied, if
                 // it's on another disk, as an upload into a shared folder
-                // can be).
-                if std::fs::rename(part, &dest).is_ok() {
-                    return Some(dest);
+                // can be: only then, and the partial file goes only once
+                // every byte is copied and flushed).
+                match std::fs::rename(part, &dest) {
+                    Ok(()) => return Some(dest),
+                    Err(e) if super::fsops::cross_device(&e) => {
+                        let copied = std::fs::copy(part, &dest)
+                            .and_then(|_| File::open(&dest).and_then(|f| f.sync_all()));
+                        if copied.is_ok() {
+                            let _ = std::fs::remove_file(part);
+                            return Some(dest);
+                        }
+                    }
+                    Err(_) => {}
                 }
-                if std::fs::copy(part, &dest).is_ok() {
-                    let _ = std::fs::remove_file(part);
-                    return Some(dest);
-                }
+                // Our empty (or half-copied) claim, nothing else.
                 let _ = std::fs::remove_file(&dest);
                 return None;
             }
@@ -1393,6 +1403,7 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
         return reply(done);
     }
     let mut placed = false;
+    let mut place = None;
     // A synced folder's file: received inside that folder.
     let sync = msg
         .json("sync")
@@ -1424,14 +1435,19 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
         let mut dest = super::backup::offer_dest(&dir, msg);
         // An upload into a shared folder, if its sender may change files
         // here (else it's an ordinary file, and the owner is asked).
-        if dest == dir {
-            match super::fsops::upload_dest(ctx, from, &msg.json("to")) {
+        let to = msg.json("to");
+        if dest == dir && !to.is_null() {
+            match super::fsops::upload_dest(ctx, from, &to) {
                 Some(Ok(folder)) => {
                     dest = folder;
                     placed = true;
+                    let get = |k: &str| to.get(k).and_then(|v| v.as_str()).unwrap_or_default();
+                    place = Some((get("root").to_string(), get("path").to_string()));
                 }
                 Some(Err(why)) => return reject(&why),
-                None => {}
+                // Not allowed (the owner was asked): nothing is received,
+                // so the sender isn't told it worked.
+                None => return reject(super::fsops::NOT_ALLOWED),
             }
         }
         // A file of a folder: into its subfolder (a backup has its own).
@@ -1559,6 +1575,7 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
                     resumed: len > 0,
                     sync,
                     placed,
+                    place,
                     paused: false,
                     retries: 0,
                     batch: batch.clone(),
@@ -1706,16 +1723,27 @@ fn finish<P: Platform>(ctx: &NetCtx<P>, id: &str) {
         return;
     }
     drop(t.file);
-    let dest = if ok && std::fs::create_dir_all(&t.dest).is_ok() {
-        move_into(&t.part, &t.dest, &t.name)
+    let (dest, refused) = if !ok {
+        (None, None)
+    } else if let Some((root, path)) = &t.place {
+        // An upload: allowed and in the share still? The folder is never
+        // made here, and a link put in its place is resolved again.
+        match super::fsops::upload_final(ctx, &t.from, root, path) {
+            Ok(folder) => (move_into(&t.part, &folder, &t.name), None),
+            Err(why) => (None, Some(why)),
+        }
+    } else if std::fs::create_dir_all(&t.dest).is_ok() {
+        (move_into(&t.part, &t.dest, &t.name), None)
     } else {
-        None
+        (None, None)
     };
     let moved = dest.is_some();
     let _ = std::fs::remove_file(meta_path(&t.part));
     let me = me(ctx);
     let why = if moved {
         None
+    } else if let Some(why) = refused.as_deref() {
+        Some(why)
     } else if ok {
         Some("couldn't save the file")
     } else {

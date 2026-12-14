@@ -65,12 +65,17 @@ object RemoteFilesPlan {
         entries.sortedWith(compareBy({ !it.dir }, { it.name.lowercase() }))
 
     /** What a device's reason (or the core's) means. */
-    enum class Reason { NotAllowed, Taken, NotEmpty, NotFound, NotShared, BadName, Itself, Access, Other }
+    enum class Reason { NotAllowed, Taken, NotEmpty, NotFound, NotShared, BadName, Itself, Access, NotOpenable, Busy, HasShare, Other }
 
     fun reasonOf(raw: String?): Reason {
         val r = (raw ?: return Reason.Other).lowercase()
         return when {
             r == "not_allowed" || "not allowed" in r -> Reason.NotAllowed
+            // The core's codes: a program or script (never opened from
+            // afar), too many at once, a shared folder inside this one.
+            r == "not_openable" -> Reason.NotOpenable
+            r == "busy" -> Reason.Busy
+            "shared folder is inside" in r -> Reason.HasShare
             "name is taken" in r || "already exists" in r -> Reason.Taken
             "isn't empty" in r -> Reason.NotEmpty
             "isn't shared" in r -> Reason.NotShared

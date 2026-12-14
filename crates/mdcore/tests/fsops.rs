@@ -401,9 +401,14 @@ fn nothing_outside_a_shared_folder_can_be_touched() {
             .unwrap()
             .extend(body.as_object().unwrap().clone());
         a.engine.send(&n, &m.to_string()).unwrap();
-        let r = done(&a, &req);
-        assert!(r.is_err(), "{req} {r:?}");
     }
+    // Answers to requests never made are dropped on the asking side too.
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(!a
+        .sink
+        .all()
+        .iter()
+        .any(|e| matches!(e, CoreEvent::FolderOpDone { .. })));
     assert!(secret.join("passwords.txt").exists());
     assert!(shared.join("ok.txt").exists());
     assert!(!shared.parent().unwrap().join("moved.txt").exists());
@@ -550,7 +555,7 @@ fn an_upload_lands_in_the_folder_being_viewed_when_allowed() {
 }
 
 #[test]
-fn an_upload_that_isnt_allowed_is_received_like_any_file_and_the_owner_is_asked() {
+fn an_upload_that_isnt_allowed_is_rejected_and_the_owner_is_asked() {
     let (a, b) = pair("fsops-upload-denied");
     let (shared, downloads, src) = (
         temp_dir("upd-shared"),
@@ -566,8 +571,19 @@ fn an_upload_that_isnt_allowed_is_received_like_any_file_and_the_owner_is_asked(
         .engine
         .upload_file(&b.node_id(), file.to_str().unwrap(), "Docs", "")
         .unwrap();
-    sent(&a, &id);
-    assert!(downloads.join("a.txt").exists());
+    // The sender hears it failed, not that it was sent.
+    let why = a
+        .sink
+        .wait_until(WAIT, |e| match e {
+            CoreEvent::FileFailed {
+                id: got, reason, ..
+            } if *got == id => Some(reason.clone()),
+            CoreEvent::FileSent { id: got, .. } if *got == id => panic!("reported as sent"),
+            _ => None,
+        })
+        .expect("no failure");
+    assert_eq!(why, "not_allowed");
+    assert!(!downloads.join("a.txt").exists());
     assert!(!shared.join("a.txt").exists());
     let who = a.node_id();
     b.sink
@@ -576,15 +592,133 @@ fn an_upload_that_isnt_allowed_is_received_like_any_file_and_the_owner_is_asked(
             _ => None,
         })
         .expect("the owner wasn't asked");
-    // A normal receive: the host saves it as usual.
-    let sync = b.sink.wait_until(WAIT, |e| match e {
-        CoreEvent::FileReceived { id: got, sync, .. } if *got == id => Some(*sync),
-        _ => None,
-    });
-    assert_eq!(sync, Some(false));
+    assert!(!b
+        .sink
+        .all()
+        .iter()
+        .any(|e| matches!(e, CoreEvent::FileReceived { .. })));
     for d in [&shared, &downloads, &src] {
         let _ = std::fs::remove_dir_all(d);
     }
+}
+
+#[test]
+fn an_answer_that_was_never_asked_for_is_dropped() {
+    let (a, b) = pair("fsops-stray-done");
+    let dir = temp_dir("stray");
+    share(&b, &[("Docs", &dir)]);
+    allow(&b, &a);
+    // `b` says it did something `a` never asked of it.
+    let m = serde_json::json!({
+        "type": "fs_done", "from": b.node_id(), "req": "nonsense1", "op": "delete", "ok": true,
+    });
+    b.engine.send(&a.node_id(), &m.to_string()).unwrap();
+    // A real request is answered once; its answer repeated is dropped.
+    let req = a
+        .engine
+        .remote_mkdir(&b.node_id(), "Docs", "", "New")
+        .unwrap();
+    assert_eq!(done(&a, &req), Ok(()));
+    let again = serde_json::json!({
+        "type": "fs_done", "from": b.node_id(), "req": req, "op": "mkdir", "ok": false,
+        "error": "forged",
+    });
+    b.engine.send(&a.node_id(), &again.to_string()).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    let answers: Vec<_> = a
+        .sink
+        .all()
+        .into_iter()
+        .filter_map(|e| match e {
+            CoreEvent::FolderOpDone { req, .. } => Some(req),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answers, vec![req]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn open_refuses_programs_and_scripts() {
+    let (a, b) = pair("fsops-open-prog");
+    let dir = temp_dir("openprog");
+    for name in [
+        "x.exe",
+        "Setup.BAT",
+        "run.sh",
+        "evil.pdf.exe",
+        "a.command",
+        "t.txt.",
+    ] {
+        std::fs::write(dir.join(name), b"x").unwrap();
+    }
+    std::fs::create_dir_all(dir.join("Thing.app")).unwrap();
+    std::fs::write(dir.join("ok.txt"), b"x").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(dir.join("tool"), b"x").unwrap();
+        std::fs::set_permissions(dir.join("tool"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    share(&b, &[("Docs", &dir)]);
+    allow(&b, &a);
+    let n = b.node_id();
+    let mut bad = vec![
+        "x.exe",
+        "Setup.BAT",
+        "run.sh",
+        "evil.pdf.exe",
+        "a.command",
+        "Thing.app",
+    ];
+    #[cfg(unix)]
+    bad.push("tool");
+    for name in bad {
+        let r = a.engine.remote_open(&n, "Docs", name).unwrap();
+        assert_eq!(done(&a, &r), Err("not_openable".to_string()), "{name}");
+    }
+    assert!(!b
+        .sink
+        .all()
+        .iter()
+        .any(|e| matches!(e, CoreEvent::OpenFile { .. })));
+    let r = a.engine.remote_open(&n, "Docs", "ok.txt").unwrap();
+    assert_eq!(done(&a, &r), Ok(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_folder_with_a_shared_folder_inside_cant_be_deleted_renamed_or_moved() {
+    let (a, b) = pair("fsops-nested");
+    let outer = temp_dir("nest");
+    std::fs::create_dir_all(outer.join("Inner/deep")).unwrap();
+    std::fs::create_dir_all(outer.join("Plain")).unwrap();
+    share(&b, &[("Outer", &outer), ("Inner", &outer.join("Inner"))]);
+    allow(&b, &a);
+    let n = b.node_id();
+    let nope = "a shared folder is inside that".to_string();
+
+    // `Inner` is shared on its own: from the outer share it can't go.
+    let r = a.engine.remote_delete(&n, "Outer", "Inner", true).unwrap();
+    assert_eq!(done(&a, &r), Err(nope.clone()));
+    let r = a
+        .engine
+        .remote_rename(&n, "Outer", "Inner", "Other")
+        .unwrap();
+    assert_eq!(done(&a, &r), Err(nope.clone()));
+    let r = a
+        .engine
+        .remote_move(&n, "Outer", "Inner", "Outer", "Plain")
+        .unwrap();
+    assert_eq!(done(&a, &r), Err(nope));
+    assert!(outer.join("Inner/deep").is_dir());
+    // Other folders are fine.
+    let r = a
+        .engine
+        .remote_rename(&n, "Outer", "Plain", "Plainer")
+        .unwrap();
+    assert_eq!(done(&a, &r), Ok(()));
+    let _ = std::fs::remove_dir_all(&outer);
 }
 
 #[test]

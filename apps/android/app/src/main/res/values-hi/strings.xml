@@ -2292,4 +2292,7 @@
     <string name="rf_state_selected">चुना गया</string>
     <string name="rf_state_not_selected">नहीं चुना गया</string>
     <string name="rf_try_again">फिर से कोशिश करें</string>
+    <string name="rf_err_not_openable">%1$s दूसरे डिवाइस से भेजे गए प्रोग्राम या स्क्रिप्ट नहीं खोलता।</string>
+    <string name="rf_err_busy">%1$s अभी दूसरे बदलावों में व्यस्त है। थोड़ी देर में फिर कोशिश करें।</string>
+    <string name="rf_err_has_share">इसके अंदर %1$s का एक शेयर किया गया फ़ोल्डर है, इसलिए इसे हटाया, खिसकाया या नाम बदला नहीं जा सकता।</string>
 </resources>

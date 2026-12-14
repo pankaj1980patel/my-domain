@@ -141,4 +141,11 @@ class RemoteFilesPlanTest {
         assertNull(RemoteFilesPlan.usedPercent(5, 0))
         assertEquals(100, RemoteFilesPlan.usedPercent(-5, 10))
     }
+
+    @Test
+    fun theCoresNewRefusalsHaveTheirOwnReasons() {
+        assertEquals(RemoteFilesPlan.Reason.NotOpenable, RemoteFilesPlan.reasonOf("not_openable"))
+        assertEquals(RemoteFilesPlan.Reason.Busy, RemoteFilesPlan.reasonOf("busy"))
+        assertEquals(RemoteFilesPlan.Reason.HasShare, RemoteFilesPlan.reasonOf("a shared folder is inside that"))
+    }
 }

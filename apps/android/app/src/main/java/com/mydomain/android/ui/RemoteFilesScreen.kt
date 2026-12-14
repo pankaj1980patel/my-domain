@@ -262,6 +262,9 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
             Reason.BadName -> R.string.rf_err_name
             Reason.Itself -> R.string.rf_err_itself
             Reason.Access -> R.string.rf_err_access
+            Reason.NotOpenable -> R.string.rf_err_not_openable
+            Reason.Busy -> R.string.rf_err_busy
+            Reason.HasShare -> R.string.rf_err_has_share
             Reason.Other -> R.string.rf_err_other
         },
         name,

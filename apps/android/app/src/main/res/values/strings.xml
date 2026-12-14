@@ -2295,4 +2295,7 @@
     <string name="rf_state_selected">Selected</string>
     <string name="rf_state_not_selected">Not selected</string>
     <string name="rf_try_again">Try again</string>
+    <string name="rf_err_not_openable">%1$s won’t open programs or scripts sent from another device.</string>
+    <string name="rf_err_busy">%1$s is busy with other changes. Try again in a moment.</string>
+    <string name="rf_err_has_share">A folder %1$s shares is inside that, so it can’t be moved, renamed or deleted.</string>
 </resources>
