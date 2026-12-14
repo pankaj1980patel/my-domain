@@ -545,14 +545,14 @@ export const commands = {
 	 */
 	phoneQuiet: () => __TAURI_INVOKE<string[]>("phone_quiet"),
 	/**  What `node_id` is allowed here. */
-	peerPermissions: (nodeId: string) => __TAURI_INVOKE<PeerPermissions>("peer_permissions", { nodeId }),
+	peerPermissions: (nodeId: string) => __TAURI_INVOKE<PeerPermissions_Serialize>("peer_permissions", { nodeId }),
 	/**  Every device allowed anything here. */
-	allPermissions: () => __TAURI_INVOKE<PeerPermissions[]>("all_permissions"),
+	allPermissions: () => __TAURI_INVOKE<PeerPermissions_Serialize[]>("all_permissions"),
 	/**
 	 *  Allow (`on`) `node_id` to do `perm` ("control", "screen", "kvm") here,
 	 *  or not. Off ends what it allowed at once.
 	 */
-	setPeerPermission: (nodeId: string, perm: string, on: boolean) => typedError<PeerPermissions, string>(__TAURI_INVOKE("set_peer_permission", { nodeId, perm, on })),
+	setPeerPermission: (nodeId: string, perm: string, on: boolean) => typedError<PeerPermissions_Serialize, string>(__TAURI_INVOKE("set_peer_permission", { nodeId, perm, on })),
 	/**  The owner's answer to `permission-ask`: "once", "always" or "deny". */
 	permissionAnswer: (nodeId: string, perm: string, answer: string) => typedError<null, string>(__TAURI_INVOKE("permission_answer", { nodeId, perm, answer })),
 	/**  After the upgrade: what was on for every device and is now off. */
@@ -3457,7 +3457,23 @@ export type PathTry = {
 export type Peer = Peer_Serialize | Peer_Deserialize;
 
 /**  What one device is allowed to do here (always, not "once"). */
-export type PeerPermissions = {
+export type PeerPermissions = PeerPermissions_Serialize | PeerPermissions_Deserialize;
+
+/**  What one device is allowed to do here (always, not "once"). */
+export type PeerPermissions_Deserialize = {
+	node_id: string,
+	/**  Control this computer (remote input). */
+	control: boolean,
+	/**  See this screen. */
+	screen: boolean,
+	/**  Take over this computer's mouse and keyboard. */
+	kvm: boolean,
+	/**  Change files in the shared folders. */
+	files?: boolean,
+};
+
+/**  What one device is allowed to do here (always, not "once"). */
+export type PeerPermissions_Serialize = {
 	node_id: string,
 	/**  Control this computer (remote input). */
 	control: boolean,
