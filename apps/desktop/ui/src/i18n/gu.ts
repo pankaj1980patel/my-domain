@@ -355,7 +355,7 @@ export const gu: Partial<Messages> = {
   "camera.photoSaved": "{device}નો ફોટો ડાઉનલોડ્સમાં સચવાયો",
   "camera.declined": "{name}એ તેનો કૅમેરા બતાવવાની ના પાડી",
   "camera.stopped": "{name}એ તેનો કૅમેરા બંધ કર્યો",
-  "camera.locked": "{name} લૉક થયું, તેથી તેનો કૅમેરા બંધ થયો",
+  "camera.locked": "{name} લૉક થયું, તેથી તેનો કૅમેરા બંધ થયો. લૉક હોય ત્યારે પણ ચાલુ રાખવા, {name} પર my-domain ના Settings માં “લૉક હોય ત્યારે પણ સ્ટ્રીમિંગ ચાલુ રાખો” ચાલુ કરો.",
   "camera.noPermission": "{name}ને કૅમેરાની પરવાનગી જોઈએ: ફોન પર મંજૂરી આપો, પછી ફરી પૂછો",
   "camera.busy": "{name}નો કૅમેરા બીજી ઍપમાં વ્યસ્ત છે",
   "camera.error": "{name} તેનો કૅમેરા શરૂ કરી શક્યું નહીં",

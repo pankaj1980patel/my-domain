@@ -356,7 +356,7 @@ export const hi: Partial<Messages> = {
   "camera.photoSaved": "{device} की फ़ोटो डाउनलोड्स में सहेजी गई",
   "camera.declined": "{name} ने अपना कैमरा दिखाने से मना किया",
   "camera.stopped": "{name} ने अपना कैमरा बंद किया",
-  "camera.locked": "{name} लॉक हो गया, इसलिए उसका कैमरा रुक गया",
+  "camera.locked": "{name} लॉक हो गया, इसलिए उसका कैमरा रुक गया। लॉक होने पर भी चालू रखने के लिए, {name} पर my-domain की Settings में “लॉक होने पर भी चलता रहे” चालू करें।",
   "camera.noPermission": "{name} को कैमरा की अनुमति चाहिए: फ़ोन पर अनुमति दें, फिर से पूछें",
   "camera.busy": "{name} का कैमरा किसी दूसरे ऐप में चल रहा है",
   "camera.error": "{name} अपना कैमरा शुरू नहीं कर सका",

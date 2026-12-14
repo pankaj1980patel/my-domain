@@ -354,7 +354,7 @@ export const en = {
   "camera.photoSaved": "Photo from {device} saved in Downloads",
   "camera.declined": "{name} said no to showing its camera",
   "camera.stopped": "{name} turned its camera off",
-  "camera.locked": "{name} locked, so its camera stopped",
+  "camera.locked": "{name} locked, so its camera stopped. To keep it going while locked, turn on “Keep streaming while locked” in my-domain’s Settings on {name}.",
   "camera.noPermission": "{name} needs camera permission: allow it on the phone, then ask again",
   "camera.busy": "{name}’s camera is busy in another app",
   "camera.error": "{name} couldn’t start its camera",

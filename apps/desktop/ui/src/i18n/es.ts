@@ -354,7 +354,7 @@ export const es: Partial<Messages> = {
   "camera.photoSaved": "Foto de {device} guardada en Descargas",
   "camera.declined": "{name} no ha permitido mostrar su cámara",
   "camera.stopped": "{name} ha apagado su cámara",
-  "camera.locked": "{name} se ha bloqueado, así que su cámara se ha detenido",
+  "camera.locked": "{name} se ha bloqueado, así que su cámara se ha detenido. Para que siga con el teléfono bloqueado, activa «Seguir transmitiendo con el teléfono bloqueado» en los Ajustes de my-domain en {name}.",
   "camera.noPermission": "{name} necesita permiso de cámara: concédelo en el teléfono y vuelve a pedirlo",
   "camera.busy": "La cámara de {name} está ocupada en otra app",
   "camera.error": "{name} no ha podido iniciar su cámara",
