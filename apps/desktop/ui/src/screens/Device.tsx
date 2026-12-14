@@ -1499,7 +1499,42 @@ function ScreenTile(props: { node: string }) {
       { kind: "click", button },
     ]);
   };
+  // A phone has no wheel: a burst of wheel or trackpad movement becomes one
+  // swipe from under the pointer, the other way (scrolling down drags the
+  // page up), sent once it pauses.
+  let wheelAcc = { dx: 0, dy: 0, x: 5000, y: 5000 };
+  let wheelTimer: ReturnType<typeof setTimeout> | undefined;
+  const flushWheel = () => {
+    wheelTimer = undefined;
+    const { dx, dy, x, y } = wheelAcc;
+    wheelAcc = { dx: 0, dy: 0, x, y };
+    if (!canvas || !phoneControl()) return;
+    const along = (v: number, size: number) => (v / Math.max(1, size)) * 10000 * 1.2;
+    const clamp = (v: number) => Math.max(0, Math.min(10000, Math.round(v)));
+    const toX = clamp(x - along(dx, canvas.clientWidth));
+    const toY = clamp(y - along(dy, canvas.clientHeight));
+    // Past the phone's tap slop (PRESS_SLOP), so it lands as a swipe.
+    if (Math.abs(toX - x) <= 200 && Math.abs(toY - y) <= 200) return;
+    commands.phoneTouch(props.node, x, y, toX, toY, 250).then((r) => {
+      if (r.status === "error") toast(friendlyError(r.error), "error");
+    });
+  };
   const wheel = (e: WheelEvent) => {
+    if (phoneControl()) {
+      e.preventDefault();
+      const el = e.currentTarget as HTMLCanvasElement;
+      // Lines (a mouse wheel on some systems) count as about 40 pixels.
+      const unit = e.deltaMode === 1 ? 40 : 1;
+      if (!wheelTimer) {
+        wheelAcc.x = spot(e.offsetX, el.clientWidth);
+        wheelAcc.y = spot(e.offsetY, el.clientHeight);
+      }
+      wheelAcc.dx += e.deltaX * unit;
+      wheelAcc.dy += e.deltaY * unit;
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(flushWheel, 90);
+      return;
+    }
     if (!controls()) return;
     e.preventDefault();
     send([{ kind: "scroll", dx: Math.round(e.deltaX), dy: Math.round(e.deltaY) }]);
@@ -1678,14 +1713,29 @@ function ScreenTile(props: { node: string }) {
           />
           <Show when={phoneControl()}>
             <div class="row screen-keys">
-              <button class="btn btn-ghost btn-sm" onClick={() => phoneKey("back")}>
-                {t("phoneScreen.back")}
+              <button
+                class="btn btn-ghost btn-sm btn-icon"
+                aria-label={t("phoneScreen.back")}
+                title={t("phoneScreen.back")}
+                onClick={() => phoneKey("back")}
+              >
+                <Icon name="arrow-left" size={18} />
               </button>
-              <button class="btn btn-ghost btn-sm" onClick={() => phoneKey("home")}>
-                {t("phoneScreen.home")}
+              <button
+                class="btn btn-ghost btn-sm btn-icon"
+                aria-label={t("phoneScreen.home")}
+                title={t("phoneScreen.home")}
+                onClick={() => phoneKey("home")}
+              >
+                <Icon name="circle-dot" size={18} />
               </button>
-              <button class="btn btn-ghost btn-sm" onClick={() => phoneKey("recents")}>
-                {t("phoneScreen.recents")}
+              <button
+                class="btn btn-ghost btn-sm btn-icon"
+                aria-label={t("phoneScreen.recents")}
+                title={t("phoneScreen.recents")}
+                onClick={() => phoneKey("recents")}
+              >
+                <Icon name="square" size={18} />
               </button>
             </div>
           </Show>
@@ -2367,12 +2417,12 @@ function KeyRow(props: { node: string; st: DeviceStatus }) {
         ? t("control.keysOff", { name: peerName(props.node) })
         : undefined;
   const keys = [
-    ["back", "control.key.back"],
-    ["home", "control.key.home"],
-    ["recents", "control.key.recents"],
-    ["notifications", "control.key.notifications"],
-    ["quick_settings", "control.key.quickSettings"],
-    ["lock", "control.key.lock"],
+    ["back", "control.key.back", "arrow-left"],
+    ["home", "control.key.home", "circle-dot"],
+    ["recents", "control.key.recents", "square"],
+    ["notifications", "control.key.notifications", "notifications"],
+    ["quick_settings", "control.key.quickSettings", "control"],
+    ["lock", "control.key.lock", "lock"],
   ] as const;
   const press = (key: string) => () =>
     runAction(props.node, "key", { key }).catch((e) => toast(friendlyError(e), "error"));
@@ -2380,10 +2430,18 @@ function KeyRow(props: { node: string; st: DeviceStatus }) {
     <>
       <div class="row" role="group" aria-label={t("control.keyLabel")}>
         <For each={keys}>
-          {([key, label]) => (
+          {([key, label, icon]) => (
             <Gate reason={off()}>
-              <button class="btn btn-ghost btn-sm" disabled={!!off()} onClick={press(key)}>
-                {t(label)}
+              {/* The phone's own navigation symbols; the name on hover and
+                  for screen readers. */}
+              <button
+                class="btn btn-ghost btn-sm btn-icon"
+                aria-label={t(label)}
+                title={t(label)}
+                disabled={!!off()}
+                onClick={press(key)}
+              >
+                <Icon name={icon} size={18} />
               </button>
             </Gate>
           )}
