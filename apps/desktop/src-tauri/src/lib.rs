@@ -50,6 +50,8 @@ mod nearby;
 mod note_reminders;
 mod notes;
 mod notif_history;
+#[cfg(target_os = "macos")]
+mod mac_notify;
 mod notif_popup;
 mod notify;
 mod otp_codes;

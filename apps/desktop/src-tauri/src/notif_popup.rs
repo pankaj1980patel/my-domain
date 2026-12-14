@@ -316,6 +316,11 @@ pub fn withdraw(from: &str, key: &str) {
 
 #[cfg(target_os = "macos")]
 fn interactive(app: &AppHandle, p: PopUp) -> bool {
+    // macOS 27 drops the old pop-ups with buttons and a reply field: a plain
+    // one (the phone app's name as its subtitle) instead.
+    if !crate::mac_notify::legacy_works() {
+        return crate::mac_notify::post(&p.title, Some(&p.app_name), &p.body);
+    }
     use mac_notification_sys::{MainButton, Notification, NotificationResponse};
     use std::sync::atomic::{AtomicUsize, Ordering};
     static WAITING: AtomicUsize = AtomicUsize::new(0);

@@ -240,6 +240,11 @@ pub fn on_code(app: &AppHandle, c: &VerificationCode) {
 
 #[cfg(target_os = "macos")]
 fn interactive(app: &AppHandle, c: &VerificationCode, title: &str, body: &str) -> bool {
+    // macOS 27 drops the old pop-ups with a button: the caller shows a
+    // plain one.
+    if !crate::mac_notify::legacy_works() {
+        return false;
+    }
     use mac_notification_sys::{MainButton, Notification, NotificationResponse};
     let bundle = if tauri::is_dev() {
         "com.apple.Terminal".to_string()

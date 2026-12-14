@@ -148,6 +148,10 @@ pub fn may_show(app: &AppHandle, kind: Kind, title: &str) -> bool {
 
 /// Show one through the plugin, no questions asked.
 pub fn show_plain(app: &AppHandle, title: &str, body: &str) {
+    #[cfg(target_os = "macos")]
+    if crate::mac_notify::post(title, None, body) {
+        return;
+    }
     if let Err(e) = app.notification().builder().title(title).body(body).show() {
         eprintln!("[notify] couldn't show a notification: {e}");
     }
