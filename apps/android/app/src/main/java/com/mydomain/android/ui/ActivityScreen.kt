@@ -417,6 +417,7 @@ fun activityText(ctx: Context, a: ActivityRow, device: String): String {
         }
         "ring" -> str(R.string.act_ring, device)
         "open_url" -> str(R.string.act_link, device, s)
+        "browse_denied" -> str(R.string.act_browse_denied, device)
         "screen_watch" -> str(if (on) R.string.activity_row_screen_watch_on else R.string.activity_row_screen_watch_off, device)
         "screen_offer" -> str(if (on) R.string.activity_row_screen_offer_on else R.string.activity_row_screen_offer_off, device)
         "camera_watch" -> str(if (on) R.string.activity_row_camera_watch_on else R.string.activity_row_camera_watch_off, device)

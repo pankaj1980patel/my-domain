@@ -150,12 +150,13 @@ object RemoteFilesPlan {
      *  of it ([storageTop], null while unknown): a shortcut whose folder
      *  isn't there is left out. */
     fun shortcuts(roots: Set<String>, storageTop: Set<String>?): List<Shortcut> {
+        val whole = wholeRoot(roots)
         fun find(vararg names: String): Pair<String, String>? {
             for (n in names) if (n in roots) return n to ""
-            if ("Storage" in roots && storageTop != null) {
+            if (whole != null && storageTop != null) {
                 for (n in names) {
                     val hit = storageTop.firstOrNull { it.equals(n, ignoreCase = true) }
-                    if (hit != null) return "Storage" to hit
+                    if (hit != null) return whole to hit
                 }
             }
             return null
@@ -168,6 +169,11 @@ object RemoteFilesPlan {
             find("Documents")?.let { Shortcut(Category.Documents, it.first, it.second) },
         )
     }
+
+    /** The shared folder that is a device's whole storage: a phone's
+     *  "Storage" (all files access) or a computer's "Home" (its user
+     *  folder); null if it shares neither. */
+    fun wholeRoot(roots: Set<String>): String? = listOf("Storage", "Home").firstOrNull { it in roots }
 
     /** Percent of [total] used, given [free] (null: not known). */
     fun usedPercent(free: Long?, total: Long?): Int? {

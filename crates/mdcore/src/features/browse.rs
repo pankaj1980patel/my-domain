@@ -161,17 +161,28 @@ fn me<P: Platform>(ctx: &NetCtx<P>) -> String {
 fn on_list<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
     let (root, path) = (msg.str("root"), msg.str("path"));
     let offset = msg.json("offset").as_u64().unwrap_or(0) as usize;
+    // The folder is there but this app may not read it (no storage access):
+    // its owner is told, with a way to allow it (BrowseDenied).
+    let mut denied = false;
     let listed = if root.is_empty() {
         Ok(roots(ctx))
     } else {
         resolve(ctx, &root, &path).and_then(|dir| {
             if dir.is_dir() {
-                read_folder(&dir)
+                read_folder(&dir).inspect_err(|_| {
+                    denied = matches!(std::fs::read_dir(&dir), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
+                })
             } else {
                 Err("not a folder".into())
             }
         })
     };
+    if denied {
+        ctx.sink.emit(CoreEvent::BrowseDenied {
+            from: from.to_string(),
+            root: root.clone(),
+        });
+    }
     let mut reply = json!({
         "type": "fs_listing", "from": me(ctx), "req": msg.str("req"),
         "root": root, "path": path,

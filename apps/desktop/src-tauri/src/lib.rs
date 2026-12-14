@@ -496,6 +496,36 @@ impl EventSink for TauriSink {
                     }
                 });
             }
+            // A device couldn't open a folder here: macOS keeps this app out
+            // of it (Desktop, Documents, …). Say how to allow it, at most
+            // once in 10 minutes per device (browsing retries).
+            CoreEvent::BrowseDenied { from, .. } => {
+                static LAST: std::sync::Mutex<
+                    Option<std::collections::HashMap<String, std::time::Instant>>,
+                > = std::sync::Mutex::new(None);
+                let fresh = LAST.lock().is_ok_and(|mut g| {
+                    let m = g.get_or_insert_with(Default::default);
+                    let recent = m
+                        .get(from)
+                        .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(600));
+                    if !recent {
+                        m.insert(from.clone(), std::time::Instant::now());
+                    }
+                    !recent
+                });
+                if fresh {
+                    let name = notify::device_name(&self.app, from);
+                    notify::post_always(
+                        &self.app,
+                        &format!("{name} couldn't open your files"),
+                        if cfg!(target_os = "macos") {
+                            "Allow my-domain in System Settings → Privacy & Security → Full Disk Access (or Files and Folders), then try again there."
+                        } else {
+                            "my-domain isn't allowed to read that folder here. Allow it, then try again there."
+                        },
+                    );
+                }
+            }
             // A phone shares its screen with this computer: bring its page up.
             CoreEvent::ScreenOffer { from, on } => {
                 let (app, from, on) = (self.app.clone(), from.clone(), *on);
@@ -2161,13 +2191,23 @@ pub fn run() {
                     let dir = download_dir(&handle);
                     if let Some(dir) = &dir {
                         engine.set_download_dir(&dir.to_string_lossy());
-                        // Your other devices may browse and fetch from it.
-                        let downloads = mdcore::model::SharedFolder {
+                        // Your other devices may browse and fetch from it,
+                        // and from your whole home folder ("Home", like a
+                        // phone's "Storage"; hidden files stay hidden).
+                        // Changing anything still needs the per-device
+                        // "files" permission.
+                        let mut shared = vec![mdcore::model::SharedFolder {
                             name: "Downloads".into(),
                             path: dir.to_string_lossy().into_owned(),
-                        };
-                        if let Err(e) = engine.set_shared_folders(&[downloads]) {
-                            eprintln!("[files] can't share Downloads: {e}");
+                        }];
+                        if let Ok(home) = handle.path().home_dir() {
+                            shared.push(mdcore::model::SharedFolder {
+                                name: "Home".into(),
+                                path: home.to_string_lossy().into_owned(),
+                            });
+                        }
+                        if let Err(e) = engine.set_shared_folders(&shared) {
+                            eprintln!("[files] can't share folders: {e}");
                         }
                     }
                     app.manage(DownloadDir(dir.unwrap_or_default()));

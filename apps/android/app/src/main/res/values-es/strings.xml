@@ -2298,4 +2298,7 @@
     <string name="rf_err_busy">%1$s está ocupado con otros cambios. Inténtalo de nuevo en un momento.</string>
     <string name="rf_err_has_share">Dentro hay una carpeta que %1$s comparte, así que no se puede mover, renombrar ni eliminar.</string>
     <string name="frequent_title">Usados con frecuencia</string>
+    <string name="act_browse_denied">%1$s no pudo abrir tus archivos. Toca para permitir el acceso.</string>
+    <string name="browse_denied_title">%1$s no pudo abrir tus archivos</string>
+    <string name="browse_denied_body">Toca para dejar que my-domain lea tus archivos y vuelve a intentarlo en ese dispositivo.</string>
 </resources>

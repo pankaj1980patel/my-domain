@@ -254,6 +254,7 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
         }
     }
     // An Activity row opens where it lives: the found-item ways Search uses.
+    val actCtx = LocalContext.current
     val openActivity: (ActivityRow) -> Unit = { a ->
         when {
             a.kind == "files" -> openTransfers(a.target)
@@ -262,6 +263,8 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
             a.action == "note" -> openNotes(a.target)
             a.action == "read_later" -> push(Dest(Dest.Kind.ReadLater, a.target))
             a.action == "timer" -> push(Dest(Dest.Kind.Timers))
+            // Another device couldn't open your files: straight to the setting that allows it.
+            a.action == "browse_denied" -> com.mydomain.android.FileActions.openAccessPage(actCtx)
             a.node != null -> openDevice(a.node!!, null)
         }
     }

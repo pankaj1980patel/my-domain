@@ -72,6 +72,8 @@ object ActivityLog {
             "call_notification" -> record("call", from, o.optString("caller"), o.optString("state"))
             "ring" -> record("ring", from)
             "open_url" -> record("open_url", from, o.optString("url"))
+            // Another device couldn't open a folder here (no file access): tap allows it.
+            "browse_denied" -> record("browse_denied", from, o.optString("root"))
             "key_changed" -> record("key_changed", node, o.optString("name"))
             "screen_watch" -> record("screen_watch", from, detail = onOff)
             "screen_offer" -> record("screen_offer", from, detail = onOff)

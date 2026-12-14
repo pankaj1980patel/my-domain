@@ -136,6 +136,47 @@ object FileActions {
         return true
     }
 
+    /** The settings page that lets this app read your files: "All files
+     *  access" (Android 11+), else the app's own page (its Storage
+     *  permission). */
+    private fun accessPage(app: Context): Intent =
+        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${app.packageName}"))
+        } else {
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+        }).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Open [accessPage] (an Activity row's tap). */
+    fun openAccessPage(ctx: Context) {
+        runCatching { ctx.startActivity(accessPage(ctx.applicationContext)) }
+            .onFailure { Log.w(TAG, "can't open the file access page: $it") }
+    }
+
+    private val deniedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Device [from] couldn't open a folder here: this app may not read it.
+     *  A notification says so, and its tap opens [accessPage] (the Activity
+     *  row does too). Once in 10 minutes per device: browsing tries again
+     *  and again. Nothing is turned on by itself. */
+    fun browseDenied(ctx: Context, from: String) {
+        val now = System.currentTimeMillis()
+        val last = deniedAt[from]
+        if (last != null && now - last < 10 * 60_000L) return
+        deniedAt[from] = now
+        val app = ctx.applicationContext
+        val pi = PendingIntent.getActivity(app, notifId("browse-denied"), accessPage(app), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(app, CH_FILES)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle(app.getString(R.string.browse_denied_title, Core.peerName(from)))
+            .setContentText(app.getString(R.string.browse_denied_body))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(app.getString(R.string.browse_denied_body)))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        runCatching { nm(app)?.notify(notifId("browse-denied"), n) }
+    }
+
     private fun canReadMedia(ctx: Context): Boolean {
         val granted = { p: String -> ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED }
         return if (Sdk.rules(Build.VERSION_CODES.TIRAMISU)) {

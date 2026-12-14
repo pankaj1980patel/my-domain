@@ -682,7 +682,7 @@ export const es: Partial<Messages> = {
   "browse.error.notShared": "{name} ya no comparte esta carpeta.",
   "browse.error.missing": "Esta carpeta ya no está en {name}.",
   "browse.error.notFound": "Ya no está ahí. Puede que se haya movido o eliminado.",
-  "browse.error.cantRead": "{name} no ha podido abrir esta carpeta. Permite el acceso a archivos para my-domain en el teléfono y vuelve a intentarlo.",
+  "browse.error.cantRead": "{name} no ha podido abrir esta carpeta: my-domain no tiene permiso para leerla allí. {name} muestra ahora un aviso para permitir el acceso a archivos; tócalo allí y vuelve a intentarlo.",
   "browse.error.other": "{name} no ha podido mostrar esta carpeta: {reason}",
   "size.b": "{n} B",
   "size.kb": "{n} KB",

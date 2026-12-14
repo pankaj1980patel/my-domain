@@ -2269,4 +2269,7 @@
     <string name="rf_err_busy">%1$s வேறு மாற்றங்களில் மும்முரமாக உள்ளது. சிறிது நேரத்தில் மீண்டும் முயலவும்.</string>
     <string name="rf_err_has_share">இதற்குள் %1$s பகிரும் ஒரு கோப்புறை உள்ளது, எனவே இதை நகர்த்தவோ, பெயர் மாற்றவோ, நீக்கவோ முடியாது.</string>
     <string name="frequent_title">அடிக்கடி பயன்படுத்தியவை</string>
+    <string name="act_browse_denied">%1$s உங்கள் கோப்புகளைத் திறக்க முடியவில்லை. கோப்பு அணுகலை அனுமதிக்கத் தட்டவும்.</string>
+    <string name="browse_denied_title">%1$s உங்கள் கோப்புகளைத் திறக்க முடியவில்லை</string>
+    <string name="browse_denied_body">my-domain உங்கள் கோப்புகளைப் படிக்க அனுமதிக்கத் தட்டவும், பிறகு அந்தச் சாதனத்தில் மீண்டும் முயலவும்.</string>
 </resources>

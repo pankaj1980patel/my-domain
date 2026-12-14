@@ -683,7 +683,7 @@ export const gu: Partial<Messages> = {
   "browse.error.notShared": "{name} હવે આ ફોલ્ડર શેર કરતું નથી.",
   "browse.error.missing": "આ ફોલ્ડર હવે {name} પર નથી.",
   "browse.error.notFound": "તે હવે ત્યાં નથી. કદાચ ખસેડાયું કે ડિલીટ થયું હશે.",
-  "browse.error.cantRead": "{name} આ ફોલ્ડર ખોલી શક્યું નહીં. ફોન પર my-domain માટે ફાઇલ ઍક્સેસની મંજૂરી આપો, પછી ફરી પ્રયાસ કરો.",
+  "browse.error.cantRead": "{name} આ ફોલ્ડર ખોલી શક્યું નહીં: ત્યાં my-domain ને તે વાંચવાની મંજૂરી નથી. {name} પર હવે ફાઇલ ઍક્સેસ આપવાની સૂચના દેખાય છે; ત્યાં તેને ટૅપ કરો, પછી ફરી પ્રયાસ કરો.",
   "browse.error.other": "{name} આ ફોલ્ડર બતાવી શક્યું નહીં: {reason}",
   "size.b": "{n} B",
   "size.kb": "{n} KB",

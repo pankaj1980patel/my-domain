@@ -474,3 +474,30 @@ fn a_password_sent_marked_sensitive_lands_but_stays_out_of_the_history() {
     assert!(!sensitive);
     assert_eq!(b.engine.clipboard_history()[0].text, "not secret");
 }
+
+/// A shared folder this app may not read: the asker gets "can't read", and
+/// the device's owner is told who tried (to allow it in one tap there).
+#[cfg(unix)]
+#[test]
+fn a_folder_this_app_cant_read_tells_its_owner() {
+    use std::os::unix::fs::PermissionsExt;
+    let (a, b) = pair("browse-denied");
+    let dir = temp_dir("denied");
+    std::fs::create_dir_all(dir.join("inside")).unwrap();
+    std::fs::set_permissions(dir.join("inside"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    share(&b, &[("Docs", &dir)]);
+    let l = list(&a, &b, "Docs", "inside", 0);
+    std::fs::set_permissions(dir.join("inside"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Running as root reads anything: nothing to check then.
+    if l.error.is_none() {
+        return;
+    }
+    let who = b
+        .sink
+        .wait_until(WAIT, |e| match e {
+            CoreEvent::BrowseDenied { from, root } => Some((from.clone(), root.clone())),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(who, (a.node_id(), "Docs".to_string()));
+}

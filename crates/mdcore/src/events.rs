@@ -236,6 +236,11 @@ pub enum CoreEvent {
         ok: bool,
         error: Option<String>,
     },
+    /// Device `from` tried to look in this device's shared folder `root`
+    /// and couldn't: this app isn't allowed to read it (Android without
+    /// storage access, say). The host offers its owner a one-tap way to
+    /// allow it (`features::browse`).
+    BrowseDenied { from: String, root: String },
     /// Device `from` asked this one to open the file at `path` (its own,
     /// in a shared folder; it is allowed to): open it with the default app
     /// for it, as if it had been tapped here (a video plays, a picture
@@ -673,6 +678,7 @@ impl CoreEvent {
             CoreEvent::FolderListing { .. } => "folder-listing",
             CoreEvent::FolderOpDone { .. } => "folder-op-done",
             CoreEvent::OpenFile { .. } => "open-file",
+            CoreEvent::BrowseDenied { .. } => "browse-denied",
             CoreEvent::TextShared { .. } => "text-shared",
             CoreEvent::NowPlaying { .. } => "now-playing",
             CoreEvent::MediaCommand { .. } => "media-command",

@@ -494,6 +494,7 @@ class NetService : Service() {
                         "file_progress" -> FileActions.onProgress(this@NetService, o)
                         // A device that may change files here asks to open one
                         // (checked by the core).
+                        "browse_denied" -> FileActions.browseDenied(this@NetService, o.optString("from"))
                         "open_file" -> FileActions.openHere(this@NetService, o.optString("from"), o.optString("name"), o.optString("path"))
                         // A computer plays, pauses, skips, seeks or sets the
                         // volume of what plays here (checked by the core).

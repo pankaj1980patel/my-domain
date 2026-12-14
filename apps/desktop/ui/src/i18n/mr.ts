@@ -682,7 +682,7 @@ export const mr: Partial<Messages> = {
   "browse.error.notShared": "{name} आता हे फोल्डर शेअर करत नाही.",
   "browse.error.missing": "हे फोल्डर आता {name} वर नाही.",
   "browse.error.notFound": "ते आता तिथे नाही. ते हलवले किंवा हटवले गेले असेल.",
-  "browse.error.cantRead": "{name} हे फोल्डर उघडू शकला नाही. फोनवर my-domain ला फाइल ॲक्सेसची परवानगी द्या, मग पुन्हा प्रयत्न करा.",
+  "browse.error.cantRead": "{name} हे फोल्डर उघडू शकला नाही: तिथे my-domain ला ते वाचण्याची परवानगी नाही. {name} वर आता फाइल ॲक्सेस देण्याची सूचना दिसते; तिथे ती टॅप करा, मग पुन्हा प्रयत्न करा.",
   "browse.error.other": "{name} हे फोल्डर दाखवू शकला नाही: {reason}",
   "size.b": "{n} B",
   "size.kb": "{n} KB",

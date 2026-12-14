@@ -227,8 +227,9 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
     }
     // If it shares its whole storage, what's at the top of it (for the shortcuts).
     val roots = lister.entries.takeIf { lister.root.isEmpty() }?.map { it.name }?.toSet().orEmpty()
-    LaunchedEffect("Storage" in roots) { if ("Storage" in roots) probe.load(this, "Storage", "") }
-    val storageTop = if (probe.loaded > 0 && probe.root == "Storage") probe.entries.filter { it.dir }.map { it.name }.toSet() else null
+    val whole = RemoteFilesPlan.wholeRoot(roots)
+    LaunchedEffect(whole) { if (whole != null) probe.load(this, whole, "") }
+    val storageTop = if (probe.loaded > 0 && whole != null && probe.root == whole) probe.entries.filter { it.dir }.map { it.name }.toSet() else null
 
     fun go(r: String, p: String) {
         selected = emptySet()

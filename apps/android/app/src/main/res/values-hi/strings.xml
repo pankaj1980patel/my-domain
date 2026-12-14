@@ -2267,4 +2267,7 @@
     <string name="rf_err_busy">%1$s अभी दूसरे बदलावों में व्यस्त है। थोड़ी देर में फिर कोशिश करें।</string>
     <string name="rf_err_has_share">इसके अंदर %1$s का एक शेयर किया गया फ़ोल्डर है, इसलिए इसे हटाया, खिसकाया या नाम बदला नहीं जा सकता।</string>
     <string name="frequent_title">अक्सर इस्तेमाल किए गए</string>
+    <string name="act_browse_denied">%1$s आपकी फ़ाइलें नहीं खोल सका। फ़ाइल एक्सेस देने के लिए टैप करें।</string>
+    <string name="browse_denied_title">%1$s आपकी फ़ाइलें नहीं खोल सका</string>
+    <string name="browse_denied_body">my-domain को आपकी फ़ाइलें पढ़ने देने के लिए टैप करें, फिर उस डिवाइस पर दोबारा कोशिश करें।</string>
 </resources>

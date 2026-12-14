@@ -682,7 +682,7 @@ export const en = {
   "browse.error.notShared": "{name} doesn't share this folder any more.",
   "browse.error.missing": "This folder isn't on {name} any more.",
   "browse.error.notFound": "That isn't there any more. It may have been moved or deleted.",
-  "browse.error.cantRead": "{name} couldn't open this folder. Allow file access for my-domain on the phone, then try again.",
+  "browse.error.cantRead": "{name} couldn't open this folder: my-domain there isn't allowed to read it. {name} now shows a notice to allow file access; tap it there, then try again.",
   "browse.error.other": "{name} couldn't show this folder: {reason}",
   "size.b": "{n} B",
   "size.kb": "{n} KB",

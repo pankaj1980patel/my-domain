@@ -148,4 +148,12 @@ class RemoteFilesPlanTest {
         assertEquals(RemoteFilesPlan.Reason.Busy, RemoteFilesPlan.reasonOf("busy"))
         assertEquals(RemoteFilesPlan.Reason.HasShare, RemoteFilesPlan.reasonOf("a shared folder is inside that"))
     }
+
+    @Test
+    fun aComputersHomeGivesTheSameShortcutsAsAPhonesStorage() {
+        val s = RemoteFilesPlan.shortcuts(setOf("Downloads", "Home"), setOf("Documents", "Pictures", "Movies", "Music", "Library"))
+        assertEquals(listOf("Downloads" to "", "Home" to "Pictures", "Home" to "Movies", "Home" to "Music", "Home" to "Documents"), s.map { it.root to it.path })
+        assertEquals("Home", RemoteFilesPlan.wholeRoot(setOf("Downloads", "Home")))
+        assertEquals(null, RemoteFilesPlan.wholeRoot(setOf("Downloads")))
+    }
 }

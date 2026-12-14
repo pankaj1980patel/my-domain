@@ -2269,4 +2269,7 @@
     <string name="rf_err_busy">%1$s બીજા ફેરફારોમાં વ્યસ્ત છે. થોડી વારમાં ફરી પ્રયાસ કરો.</string>
     <string name="rf_err_has_share">આની અંદર %1$s નું એક શેર કરેલું ફોલ્ડર છે, તેથી તેને ખસેડી, નામ બદલી કે કાઢી શકાતું નથી.</string>
     <string name="frequent_title">વારંવાર વપરાયેલું</string>
+    <string name="act_browse_denied">%1$s તમારી ફાઇલો ખોલી શક્યું નહીં. ફાઇલ ઍક્સેસ આપવા ટૅપ કરો.</string>
+    <string name="browse_denied_title">%1$s તમારી ફાઇલો ખોલી શક્યું નહીં</string>
+    <string name="browse_denied_body">my-domain ને તમારી ફાઇલો વાંચવા દેવા ટૅપ કરો, પછી તે ડિવાઇસ પર ફરી પ્રયાસ કરો.</string>
 </resources>

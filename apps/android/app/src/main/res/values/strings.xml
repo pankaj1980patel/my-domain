@@ -2269,4 +2269,7 @@
     <string name="rf_err_busy">%1$s is busy with other changes. Try again in a moment.</string>
     <string name="rf_err_has_share">A folder %1$s shares is inside that, so it can’t be moved, renamed or deleted.</string>
     <string name="frequent_title">Frequently used</string>
+    <string name="act_browse_denied">%1$s couldn’t open your files. Tap to allow file access.</string>
+    <string name="browse_denied_title">%1$s couldn’t open your files</string>
+    <string name="browse_denied_body">Tap to let my-domain read your files, then try again on that device.</string>
 </resources>

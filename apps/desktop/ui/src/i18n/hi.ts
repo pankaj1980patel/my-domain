@@ -684,7 +684,7 @@ export const hi: Partial<Messages> = {
   "browse.error.notShared": "{name} अब यह फ़ोल्डर शेयर नहीं करता।",
   "browse.error.missing": "यह फ़ोल्डर अब {name} पर नहीं है।",
   "browse.error.notFound": "वह अब वहाँ नहीं है। शायद उसे हटा दिया गया है या कहीं और ले जाया गया है।",
-  "browse.error.cantRead": "{name} यह फ़ोल्डर नहीं खोल सका। फ़ोन पर my-domain को फ़ाइलों की अनुमति दें, फिर से कोशिश करें।",
+  "browse.error.cantRead": "{name} यह फ़ोल्डर नहीं खोल सका: वहाँ my-domain को इसे पढ़ने की अनुमति नहीं है। {name} पर अब फ़ाइल एक्सेस देने की सूचना दिख रही है; वहाँ उसे टैप करें, फिर से कोशिश करें।",
   "browse.error.other": "{name} यह फ़ोल्डर नहीं दिखा सका: {reason}",
   "size.b": "{n} B",
   "size.kb": "{n} KB",
