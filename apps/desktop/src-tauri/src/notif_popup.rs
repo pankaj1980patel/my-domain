@@ -319,7 +319,8 @@ fn interactive(app: &AppHandle, p: PopUp) -> bool {
     // macOS 27 drops the old pop-ups with buttons and a reply field: a plain
     // one (the phone app's name as its subtitle) instead.
     if !crate::mac_notify::legacy_works() {
-        return crate::mac_notify::post(&p.title, Some(&p.app_name), &p.body);
+        let open = crate::mac_notify::Open::Device(p.from.clone());
+        return crate::mac_notify::post(&p.title, Some(&p.app_name), &p.body, &open);
     }
     use mac_notification_sys::{MainButton, Notification, NotificationResponse};
     use std::sync::atomic::{AtomicUsize, Ordering};

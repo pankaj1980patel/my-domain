@@ -9,28 +9,125 @@
 //!
 //! Only inside an .app bundle: outside one, macOS's notification center
 //! throws (`tauri dev`), and the caller falls back to the plugin.
+//!
+//! A click opens the window, at what the pop-up was about when it says
+//! ([`Open`]): kept in the request's identifier, so a pop-up left in
+//! Notification Center from before a restart still opens the right place.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use objc2_foundation::NSString;
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2::{AllocAnyThread, define_class, msg_send};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
 use objc2_user_notifications::{
-    UNMutableNotificationContent, UNNotificationRequest, UNNotificationSound,
-    UNUserNotificationCenter,
+    UNMutableNotificationContent, UNNotificationRequest, UNNotificationResponse,
+    UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
+use tauri::{AppHandle, Emitter};
 
-/// Post `title` / `body` now. False when it can't be used here (not in an
-/// .app bundle), for the caller to fall back.
-pub fn post(title: &str, subtitle: Option<&str>, body: &str) -> bool {
+/// Where a click on a pop-up takes you.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Open {
+    /// The window, as it was.
+    Window,
+    /// A device's chat.
+    Chat(String),
+    /// A device's page.
+    Device(String),
+}
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// At launch, before anything posts: clicks come to this app (one that
+/// started the app included).
+pub fn init(app: &AppHandle) {
+    if !in_bundle() || APP.set(app.clone()).is_err() {
+        return;
+    }
+    let delegate = Delegate::new();
+    let center = UNUserNotificationCenter::currentNotificationCenter();
+    center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    // The center holds its delegate weakly: kept for the app's life.
+    std::mem::forget(delegate);
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements; no Drop.
+    #[unsafe(super(NSObject))]
+    #[name = "MdNotificationDelegate"]
+    struct Delegate;
+
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    unsafe impl UNUserNotificationCenterDelegate for Delegate {
+        #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+        fn did_receive(
+            &self,
+            _center: &UNUserNotificationCenter,
+            response: &UNNotificationResponse,
+            done: &block2::DynBlock<dyn Fn()>,
+        ) {
+            let id = response.notification().request().identifier().to_string();
+            if let Some(app) = APP.get() {
+                clicked(app, parse_open(&id));
+            }
+            done.call(());
+        }
+    }
+);
+
+impl Delegate {
+    fn new() -> Retained<Self> {
+        let this = Self::alloc().set_ivars(());
+        // SAFETY: NSObject's plain init.
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+fn clicked(app: &AppHandle, open: Open) {
+    crate::tray::show_window(app);
+    let (node, tab, tile) = match open {
+        Open::Window => return,
+        Open::Chat(node) => (node, Some("messages"), Some("chat")),
+        Open::Device(node) => (node, None, None),
+    };
+    let _ = app.emit(
+        "open-device",
+        serde_json::json!({ "node_id": node, "tab": tab, "tile": tile }),
+    );
+}
+
+/// The request identifier: unique, with where a click goes after `#`.
+fn request_id(n: u64, open: &Open) -> String {
+    let base = format!("md-{}-{n}", std::process::id());
+    match open {
+        Open::Window => base,
+        Open::Chat(node) => format!("{base}#chat:{node}"),
+        Open::Device(node) => format!("{base}#device:{node}"),
+    }
+}
+
+fn parse_open(id: &str) -> Open {
+    let Some((_, to)) = id.split_once('#') else {
+        return Open::Window;
+    };
+    match to.split_once(':') {
+        Some(("chat", node)) if !node.is_empty() => Open::Chat(node.to_string()),
+        Some(("device", node)) if !node.is_empty() => Open::Device(node.to_string()),
+        _ => Open::Window,
+    }
+}
+
+/// Post `title` / `body` now; a click opens `open`. False when it can't be
+/// used here (not in an .app bundle), for the caller to fall back.
+pub fn post(title: &str, subtitle: Option<&str>, body: &str, open: &Open) -> bool {
     if !in_bundle() {
         return false;
     }
     static NEXT: AtomicU64 = AtomicU64::new(1);
-    let id = format!(
-        "md-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    );
+    let id = request_id(NEXT.fetch_add(1, Ordering::Relaxed), open);
     let content = UNMutableNotificationContent::new();
     content.setTitle(&NSString::from_str(title));
     if let Some(s) = subtitle.filter(|s| !s.is_empty()) {
@@ -79,7 +176,20 @@ fn in_bundle() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_major;
+    use super::{Open, parse_major, parse_open, request_id};
+
+    #[test]
+    fn a_click_goes_where_the_pop_up_was_about() {
+        for open in [
+            Open::Window,
+            Open::Chat("63f8dad38a6103e2".into()),
+            Open::Device("abc".into()),
+        ] {
+            assert_eq!(parse_open(&request_id(7, &open)), open);
+        }
+        assert_eq!(parse_open("md-1-2#chat:"), Open::Window);
+        assert_eq!(parse_open("md-1-2#what:x"), Open::Window);
+    }
 
     #[test]
     fn the_major_version_is_read_from_sw_vers() {

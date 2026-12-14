@@ -149,7 +149,7 @@ pub fn may_show(app: &AppHandle, kind: Kind, title: &str) -> bool {
 /// Show one through the plugin, no questions asked.
 pub fn show_plain(app: &AppHandle, title: &str, body: &str) {
     #[cfg(target_os = "macos")]
-    if crate::mac_notify::post(title, None, body) {
+    if crate::mac_notify::post(title, None, body, &crate::mac_notify::Open::Window) {
         return;
     }
     if let Err(e) = app.notification().builder().title(title).body(body).show() {
@@ -207,6 +207,23 @@ pub fn post_if_away(app: &AppHandle, title: &str, body: &str) {
     if away(app) {
         post(app, title, body);
     }
+}
+
+/// A chat message from `node`, while the window isn't focused: a click
+/// opens that chat (on macOS; elsewhere the window, as before).
+pub fn post_chat_if_away(app: &AppHandle, node: Option<&str>, title: &str, body: &str) {
+    if !away(app) || !may_show(app, Kind::Everyday, title) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(node) = node {
+        let open = crate::mac_notify::Open::Chat(node.to_string());
+        if crate::mac_notify::post(title, None, body, &open) {
+            return;
+        }
+    }
+    let _ = node;
+    show_plain(app, title, body);
 }
 
 /// The main window isn't focused.

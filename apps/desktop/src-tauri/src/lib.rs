@@ -583,7 +583,7 @@ impl EventSink for TauriSink {
                         Some(node) => notify::device_name(&app, node),
                         None => from,
                     };
-                    notify::post_if_away(&app, &title, &text);
+                    notify::post_chat_if_away(&app, node.as_deref(), &title, &text);
                 });
             }
             CoreEvent::MessageDelivered { id, .. } => chat_history::on_delivered(&self.app, id),
@@ -2134,6 +2134,8 @@ pub fn run() {
             let handle = app.handle().clone();
             // Before the Engine: its first events may already notify.
             app.manage(notify::Prefs::load(&handle));
+            #[cfg(target_os = "macos")]
+            mac_notify::init(&handle);
             app.manage(quiet::Quiet::default());
             app.manage(activity::ActivityLog::load(&handle));
             app.manage(notif_history::NotifHistory::load(&handle));

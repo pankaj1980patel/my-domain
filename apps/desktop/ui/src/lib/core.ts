@@ -1372,10 +1372,13 @@ export async function openFile(path: string) {
 }
 
 /** Silence this device's ring. */
-/** The tray's "Open" on a device: call `cb` with its node id. Resolves to an
- *  unsubscribe function. */
-export function onOpenDevice(cb: (node: string) => void): Promise<() => void> {
-  return listen<{ node_id: string }>("open-device", (e) => cb(e.payload.node_id));
+/** The tray's "Open" on a device, or a click on a pop-up about one: call
+ *  `cb` with its node id, and the tab and tile to show when it says (a chat
+ *  message's opens "messages" / "chat"). Resolves to an unsubscribe function. */
+export function onOpenDevice(cb: (node: string, tab?: string, tile?: string) => void): Promise<() => void> {
+  return listen<{ node_id: string; tab?: string | null; tile?: string | null }>("open-device", (e) =>
+    cb(e.payload.node_id, e.payload.tab ?? undefined, e.payload.tile ?? undefined),
+  );
 }
 
 /** The quick panel's footer opened this window at a place: "home",

@@ -264,7 +264,7 @@ export default function App() {
   setHelpOpener((topic) => go({ name: "help", topic }));
   // The tray's "Open" on a device jumps to that device's page.
   onMount(() => {
-    const off = onOpenDevice((node) => go({ name: "device", node }));
+    const off = onOpenDevice((node, tab, tile) => openDevice(node, tab, tile));
     onCleanup(() => off.then((f) => f()));
   });
   // Links downloaded on a device (either way), and the "Download on…" picker.

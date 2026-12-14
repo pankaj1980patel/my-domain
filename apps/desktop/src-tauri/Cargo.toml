@@ -134,7 +134,7 @@ mac-notification-sys = "0.6"
 # app may notify and show macOS's own prompt. The version Tauri's stack
 # already pulls in; its block2 feature for the completion handlers. Also
 # posts the pop-ups (`mac_notify.rs`): macOS 27 drops the old API's.
-objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotificationSettings", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger"] }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotificationSettings", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger", "UNNotification", "UNNotificationResponse"] }
 
 # Share mouse and keyboard on Linux (`kvm_os.rs`): X11 pointer and keyboard
 # grabs. The x11rb enigo already uses (core protocol only).
