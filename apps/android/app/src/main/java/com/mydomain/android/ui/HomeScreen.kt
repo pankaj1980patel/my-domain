@@ -134,6 +134,8 @@ fun HomeScreen(
                 item(key = "hero") { HeroCard(hero, onOpen = { onOpen(hero) }, onRename = { onRename(hero) }) }
                 item(key = "quick") { HomeQuickActions(hero, send, onOpenFocus) }
             }
+            // What you open most, one tap away (nothing until learnt).
+            item(key = "frequent") { FrequentShortcuts(onOpenFocus) }
             if (hero != null) item(key = "stats") { StatRow(hero) { onOpen(hero) } }
             if (devices.isNotEmpty()) {
                 item {

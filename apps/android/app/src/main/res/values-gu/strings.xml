@@ -2268,4 +2268,5 @@
     <string name="rf_err_not_openable">%1$s બીજા ડિવાઇસથી મોકલેલા પ્રોગ્રામ કે સ્ક્રિપ્ટ ખોલતું નથી.</string>
     <string name="rf_err_busy">%1$s બીજા ફેરફારોમાં વ્યસ્ત છે. થોડી વારમાં ફરી પ્રયાસ કરો.</string>
     <string name="rf_err_has_share">આની અંદર %1$s નું એક શેર કરેલું ફોલ્ડર છે, તેથી તેને ખસેડી, નામ બદલી કે કાઢી શકાતું નથી.</string>
+    <string name="frequent_title">વારંવાર વપરાયેલું</string>
 </resources>

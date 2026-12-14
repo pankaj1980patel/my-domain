@@ -45,6 +45,7 @@ import com.mydomain.android.R
 import com.mydomain.android.core.Core
 import com.mydomain.android.core.DeviceFeature
 import com.mydomain.android.core.DeviceFeatures
+import com.mydomain.android.core.FrequentUse
 import com.mydomain.android.core.DeviceIconShapes
 import com.mydomain.android.core.DeviceKinds
 import com.mydomain.android.core.DeviceLabels
@@ -121,9 +122,15 @@ fun DeviceScreen(
         val st = Core.deviceStatus[node]
         val available = tiles.filter { it.available(st) }.map { it.id }.toSet()
         val features = DeviceFeatures.visible(available)
+        // What you open most on this device, on top (learnt as you go).
+        val frequent = remember(FrequentUse.version, features) {
+            FrequentUse.top(ctx, if (tv) 3 else 2) { u -> u.node == node && DeviceFeature.of(u.feature) in features }
+                .mapNotNull { DeviceFeature.of(it.feature) }
+        }
         // Another phone's or TV's Screen opens its screen at once: a page
         // with only a "View screen" button on it would be a second tap.
         val openFeature: (DeviceFeature, String?) -> Unit = { f, focus ->
+            FrequentUse.opened(ctx, node, f)
             if (f == DeviceFeature.Screen && DeviceFeatures.tilesOf(f, available) == listOf("phone-screen")) {
                 PhoneScreenActivity.open(ctx, node)
             } else {
@@ -183,7 +190,7 @@ fun DeviceScreen(
                     Modifier.weight(1f).fillMaxSize(),
                     contentPadding = PaddingValues(end = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) { featureRows(node, name, st, features, available, openFeature, grid = !tv) }
+                ) { featureRows(node, name, st, features, available, openFeature, grid = !tv, frequent = frequent) }
             }
         } else {
             LazyColumn(
@@ -194,7 +201,7 @@ fun DeviceScreen(
             ) {
                 item(key = "hero") { heroBlock() }
                 item(key = "cards") { QuickActions(node, name, st, available, send, openFeature) }
-                featureRows(node, name, st, features, available, openFeature, grid = !tv)
+                featureRows(node, name, st, features, available, openFeature, grid = !tv, frequent = frequent)
             }
         }
     }
@@ -210,8 +217,43 @@ private fun LazyListScope.featureRows(
     available: Set<String>,
     open: (DeviceFeature, String?) -> Unit,
     grid: Boolean = false,
+    frequent: List<DeviceFeature> = emptyList(),
 ) {
     var first = true
+    if (frequent.isNotEmpty()) {
+        item(key = "section:frequent") {
+            Text(
+                stringResource(R.string.frequent_title), Modifier.padding(top = 10.dp, start = 4.dp).semantics { heading() },
+                style = MaterialTheme.typography.labelLarge, color = T.text2,
+            )
+        }
+        if (grid) {
+            item(key = "frequent") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (f in frequent) {
+                        FeatureCard(
+                            icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
+                            subtitle = featureSummary(f, node, name, st, available), badge = 0,
+                            modifier = Modifier.weight(1f),
+                        ) { open(f, null) }
+                    }
+                    if (frequent.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else {
+            for (f in frequent) {
+                val focusFirst = first
+                first = false
+                item(key = "frequent:${f.key}") {
+                    FeatureRow(
+                        icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
+                        subtitle = featureSummary(f, node, name, st, available), badge = 0,
+                        modifier = Modifier.tvInitialFocus(focusFirst),
+                    ) { open(f, null) }
+                }
+            }
+        }
+    }
     for (section in DeviceFeature.Section.entries) {
         val here = features.filter { it.section == section }
         if (here.isEmpty()) continue
@@ -340,7 +382,7 @@ internal fun featureTitle(f: DeviceFeature): Int = when (f) {
     DeviceFeature.Settings -> R.string.settings_title
 }
 
-private fun featureIcon(f: DeviceFeature): Int = when (f) {
+internal fun featureIcon(f: DeviceFeature): Int = when (f) {
     DeviceFeature.Messages -> R.drawable.ic_lucide_message_circle
     DeviceFeature.Files -> R.drawable.ic_lucide_folder
     DeviceFeature.Clipboard -> R.drawable.ic_lucide_clipboard
@@ -357,7 +399,7 @@ private fun featureIcon(f: DeviceFeature): Int = when (f) {
     DeviceFeature.Settings -> R.drawable.ic_lucide_settings
 }
 
-private fun featureHue(f: DeviceFeature): Hue = when (f) {
+internal fun featureHue(f: DeviceFeature): Hue = when (f) {
     DeviceFeature.Messages -> Hues.messages
     DeviceFeature.Files, DeviceFeature.Clipboard -> Hues.files
     DeviceFeature.Notifications, DeviceFeature.Find -> Hues.alerts
