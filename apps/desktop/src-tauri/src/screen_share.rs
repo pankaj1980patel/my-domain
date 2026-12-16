@@ -151,7 +151,9 @@ fn snapshot() -> Option<Vec<u8>> {
         let dir = std::env::temp_dir();
         let (full, small) = (dir.join("md-screen.jpg"), dir.join("md-screen-small.jpg"));
         let ok = Command::new("screencapture")
-            .args(["-x", "-m", "-t", "jpg"])
+            // -C: with the pointer, so a viewer (a phone used as its
+            // touchpad) sees where it is.
+            .args(["-x", "-m", "-C", "-t", "jpg"])
             .arg(&full)
             .status()
             .is_ok_and(|s| s.success());

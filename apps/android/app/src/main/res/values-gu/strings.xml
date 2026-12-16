@@ -595,7 +595,9 @@
     <string name="screen_share_needs_helper">%1$sને અહીં ટૅપ અને સ્વાઇપ કરવા દેવા, Settings &gt; Accessibility માં my-domain નું હેલ્પર ચાલુ કરો.</string>
     <string name="screen_stop">બંધ કરો</string>
     <string name="touchpad_point_off">પૉઇન્ટ અને ક્લિક: બંધ (ત્યાં ક્લિક કરવા ચિત્ર પર ટૅપ કરો)</string>
-    <string name="touchpad_point_on">પૉઇન્ટ અને ક્લિક: ચાલુ (જ્યાં ટૅપ કરો ત્યાં ક્લિક થાય)</string>
+    <string name="touchpad_zoom_in">ઝૂમ ઇન</string>
+    <string name="touchpad_zoom_out">ઝૂમ આઉટ</string>
+    <string name="touchpad_point_on">પૉઇન્ટ અને ક્લિક: ચાલુ (ટૅપ ત્યાં ક્લિક કરે છે, સ્વાઇપ સ્ક્રોલ કરે છે)</string>
     <string name="screen_needs_recording">અહીં તેની સ્ક્રીન જોવા, Mac પર System Settings &gt; Privacy &amp; Security &gt; Screen Recording હેઠળ my-domain ને મંજૂરી આપો.</string>
     <string name="screen_needs_tool">અહીં તેની સ્ક્રીન જોવા, કમ્પ્યુટર પર grim (Wayland) અથવા ImageMagick (X11) ઇન્સ્ટોલ હોવું જોઈએ.</string>
     <string name="screen_needs_other">આ કમ્પ્યુટર હજી તેની સ્ક્રીન શેર કરી શકતું નથી.</string>

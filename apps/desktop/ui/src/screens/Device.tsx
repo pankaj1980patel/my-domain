@@ -1504,6 +1504,11 @@ function ScreenTile(props: { node: string }) {
   const spot = (v: number, size: number) => Math.max(0, Math.min(10000, Math.round((v / Math.max(1, size)) * 10000)));
   const clickAt = (e: MouseEvent, button: "left" | "right") => {
     if (!controls()) return;
+    // The end of a drag that moved the picture, not a click.
+    if (panned) {
+      panned = false;
+      return;
+    }
     e.preventDefault();
     const el = e.currentTarget as HTMLCanvasElement;
     el.focus();
@@ -1554,13 +1559,22 @@ function ScreenTile(props: { node: string }) {
   createEffect(() => {
     if (!watching()) setZoom(1);
   });
-  // Zoomed in and not controlling: dragging the picture moves it.
+  // Zoomed in: dragging moves the picture. While controlling, a plain
+  // drag goes to the device, so it's a drag with Space held, or with the
+  // middle button.
   let pan: { x: number; y: number; left: number; top: number } | undefined;
+  let spaceHeld = false;
+  let panned = false;
+  const panning = (e: PointerEvent) =>
+    zoom() > 1 &&
+    (e.button === 1 || (e.button === 0 && (spaceHeld || (!controls() && !phoneControl()))));
   const panDown = (e: PointerEvent) => {
-    if (zoom() === 1 || controls() || phoneControl() || e.button !== 0 || !scroller) return;
+    panned = false;
+    if (!scroller || !panning(e)) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     pan = { x: e.clientX, y: e.clientY, left: scroller.scrollLeft, top: scroller.scrollTop };
+    panned = true;
   };
   const panMove = (e: PointerEvent) => {
     if (!pan || !scroller) return;
@@ -1585,6 +1599,15 @@ function ScreenTile(props: { node: string }) {
       e.preventDefault();
       const unit = e.deltaMode === 1 ? 40 : 1;
       zoomTo(zoom() * Math.exp((-e.deltaY * unit) / 100), { x: e.clientX, y: e.clientY });
+      return;
+    }
+    // Zoomed in, Shift + scroll moves the picture (also while controlling).
+    if (e.shiftKey && zoom() > 1 && scroller) {
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 40 : 1;
+      // Shift turns a mouse wheel's vertical scroll sideways on some systems.
+      scroller.scrollLeft += (e.deltaX || 0) * unit;
+      scroller.scrollTop += (e.deltaX ? 0 : e.deltaY) * unit;
       return;
     }
     if (phoneControl()) {
@@ -1626,7 +1649,7 @@ function ScreenTile(props: { node: string }) {
   // swipe when it comes up (the backend decides which).
   let press: { x: number; y: number; at: number } | undefined;
   const pressDown = (e: PointerEvent) => {
-    if (!phoneControl() || e.button !== 0) return;
+    if (!phoneControl() || e.button !== 0 || (spaceHeld && zoom() > 1)) return;
     e.preventDefault();
     const el = e.currentTarget as HTMLCanvasElement;
     el.setPointerCapture(e.pointerId);
@@ -1731,15 +1754,39 @@ function ScreenTile(props: { node: string }) {
     if (e.key === "Escape" && full()) exitFull();
   };
   window.addEventListener("keydown", leaveFull);
+  // Space held over a zoomed picture: drag to move it (not typed into the
+  // device; a computer being controlled gets no space while it's held).
+  const spaceDown = (e: KeyboardEvent) => {
+    // A computer being controlled types its spaces: it pans with the
+    // middle button or Shift + scroll.
+    if (e.code !== "Space" || zoom() === 1 || !watching() || controls()) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) return;
+    if (!scroller?.matches(":hover") && document.activeElement !== canvas) return;
+    e.preventDefault();
+    e.stopPropagation();
+    spaceHeld = true;
+    scroller?.classList.add("screen-space-pan");
+  };
+  const spaceUp = (e: KeyboardEvent) => {
+    if (e.code !== "Space" || !spaceHeld) return;
+    spaceHeld = false;
+    scroller?.classList.remove("screen-space-pan");
+    e.preventDefault();
+  };
+  window.addEventListener("keydown", spaceDown, true);
+  window.addEventListener("keyup", spaceUp, true);
   onCleanup(() => {
     window.removeEventListener("keydown", leaveFull);
+    window.removeEventListener("keydown", spaceDown, true);
+    window.removeEventListener("keyup", spaceUp, true);
     clearTimeout(wheelTimer);
     stop();
   });
 
   const title = () => (isPhone() ? t("phoneScreen.title") : t("screen.title"));
   return (
-    <article class="tile" classList={{ "tile-wide": watching() && landscape() }}>
+    <article class="tile" classList={{ "tile-wide": watching() && (landscape() || zoom() > 1) }}>
       <h2>{title()}</h2>
       <p class="muted small">{isPhone() ? t("phoneScreen.hint") : t("screen.hint")}</p>
       <Show when={watching()}>
@@ -1819,6 +1866,10 @@ function ScreenTile(props: { node: string }) {
             class="screen-view"
             style={zoom() > 1 && fitWidth > 0 ? { width: `${Math.round(fitWidth * zoom())}px` } : undefined}
             classList={{ "screen-control": controls() || phoneControl(), "screen-pan": zoom() > 1 && !controls() && !phoneControl() }}
+            onMouseDown={(e) => {
+              // The middle button pans here, not the browser's autoscroll.
+              if (e.button === 1 && zoom() > 1) e.preventDefault();
+            }}
             // Taking input, it passes keys through to the other computer
             // (application); otherwise it's a picture with a name.
             role={controls() ? "application" : "img"}

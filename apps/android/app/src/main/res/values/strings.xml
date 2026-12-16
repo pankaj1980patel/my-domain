@@ -593,7 +593,9 @@
     <string name="screen_share_needs_helper">To let %1$s tap and swipe here, turn on my-domain’s helper in Settings &gt; Accessibility.</string>
     <string name="screen_stop">Stop</string>
     <string name="touchpad_point_off">Point &amp; click: off (tap the picture to click there)</string>
-    <string name="touchpad_point_on">Point &amp; click: on (taps click where you tap)</string>
+    <string name="touchpad_zoom_in">Zoom in</string>
+    <string name="touchpad_zoom_out">Zoom out</string>
+    <string name="touchpad_point_on">Point &amp; click: on (a tap clicks there, a swipe scrolls)</string>
     <string name="screen_needs_recording">To see its screen here, allow my-domain on the Mac under System Settings &gt; Privacy &amp; Security &gt; Screen Recording.</string>
     <string name="screen_needs_tool">To see its screen here, the computer needs grim (Wayland) or ImageMagick (X11) installed.</string>
     <string name="screen_needs_other">This computer can\'t share its screen yet.</string>

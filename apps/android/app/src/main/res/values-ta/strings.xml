@@ -595,7 +595,9 @@
     <string name="screen_share_needs_helper">%1$s இங்கே தட்டவும் ஸ்வைப் செய்யவும், அமைப்புகள் &gt; அணுகல்தன்மை என்பதில் my-domain இன் உதவியாளரை இயக்குங்கள்.</string>
     <string name="screen_stop">நிறுத்து</string>
     <string name="touchpad_point_off">சுட்டி &amp; கிளிக்: முடக்கம் (அங்கே கிளிக் செய்யப் படத்தைத் தட்டுங்கள்)</string>
-    <string name="touchpad_point_on">சுட்டி &amp; கிளிக்: இயக்கம் (தட்டும் இடத்தில் கிளிக் ஆகும்)</string>
+    <string name="touchpad_zoom_in">பெரிதாக்கு</string>
+    <string name="touchpad_zoom_out">சிறிதாக்கு</string>
+    <string name="touchpad_point_on">சுட்டி &amp; கிளிக்: இயக்கம் (தட்டினால் அங்கே கிளிக், இழுத்தால் உருட்டல்)</string>
     <string name="screen_needs_recording">அதன் திரையை இங்கே பார்க்க, Mac இல் System Settings &gt; Privacy &amp; Security &gt; Screen Recording என்பதன் கீழ் my-domain ஐ அனுமதியுங்கள்.</string>
     <string name="screen_needs_tool">அதன் திரையை இங்கே பார்க்க, கணினியில் grim (Wayland) அல்லது ImageMagick (X11) நிறுவப்பட்டிருக்க வேண்டும்.</string>
     <string name="screen_needs_other">இந்தக் கணினியால் இன்னும் அதன் திரையைப் பகிர முடியாது.</string>

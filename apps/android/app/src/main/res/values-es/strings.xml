@@ -605,7 +605,9 @@
     <string name="screen_share_needs_helper">Para que %1$s pueda tocar y deslizar aquí, activa el asistente de my-domain en Ajustes &gt; Accesibilidad.</string>
     <string name="screen_stop">Detener</string>
     <string name="touchpad_point_off">Señalar y hacer clic: desactivado (toca la imagen para hacer clic ahí)</string>
-    <string name="touchpad_point_on">Señalar y hacer clic: activado (los toques hacen clic donde tocas)</string>
+    <string name="touchpad_zoom_in">Acercar</string>
+    <string name="touchpad_zoom_out">Alejar</string>
+    <string name="touchpad_point_on">Señalar y hacer clic: activado (un toque hace clic ahí, deslizar desplaza)</string>
     <string name="screen_needs_recording">Para ver su pantalla aquí, permite my-domain en el Mac en Ajustes del Sistema &gt; Privacidad y seguridad &gt; Grabación de pantalla.</string>
     <string name="screen_needs_tool">Para ver su pantalla aquí, el ordenador necesita tener instalado grim (Wayland) o ImageMagick (X11).</string>
     <string name="screen_needs_other">Este ordenador aún no puede compartir su pantalla.</string>

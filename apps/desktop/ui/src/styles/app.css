@@ -8556,3 +8556,11 @@ html.kvm-window body {
   min-width: 0;
   flex: 1 1 auto;
 }
+
+/* Space held over a zoomed screen picture: drag moves it. */
+.screen-space-pan .screen-view {
+  cursor: grab;
+}
+.screen-space-pan .screen-view:active {
+  cursor: grabbing;
+}

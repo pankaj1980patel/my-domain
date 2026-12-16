@@ -45,6 +45,15 @@ import com.mydomain.android.core.DeviceStatus
 import com.mydomain.android.core.friendlyError
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.hypot
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import com.mydomain.android.core.PicZoom
 
 /** Pointer pixels on the computer per finger pixel on the pad. */
 private const val SPEED = 1.6f
@@ -61,6 +70,8 @@ private const val POINT_SCALE = 10_000
 private const val RENEW_MS = 10_000L
 /** How far three or four fingers must travel (on average) to be a swipe. */
 private const val SWIPE_PX = 120f
+/** Two fingers spreading (or moving together) this far decide pinch or scroll. */
+private const val PINCH_PX = 36f
 
 /**
  * The phone as a touchpad and keyboard for a computer that lists "input"
@@ -172,9 +183,28 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
         }
         var pointMode by remember { mutableStateOf(false) }
         val shown = Core.screens[node]
-        Pad(node, click, Modifier.fillMaxWidth().weight(1f), shown, pointMode)
+        // The picture's zoom; back to fitting when its shape changes.
+        var zoom by remember { mutableStateOf(PicZoom()) }
+        var padSize by remember { mutableStateOf(0f to 0f) }
+        val shape = shown?.let { it.width to it.height }
+        LaunchedEffect(shape) { zoom = PicZoom() }
+        Pad(
+            node, click, Modifier.fillMaxWidth().weight(1f), shown, pointMode,
+            zoom = zoom, onZoom = { zoom = it }, onSize = { padSize = it },
+        )
         if (shown != null) {
             NearbyMediaBadge(node)
+            // Zoom out, back to fitting (the level), zoom in; pinching the pad does it too.
+            val (bw, bh) = padSize
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ zoom = zoom.zoomTo(zoom.scale / PicZoom.STEP, bw / 2, bh / 2, bw, bh) }, enabled = zoom.scale > 1f) {
+                    LIcon(R.drawable.ic_lucide_minus, tint = if (zoom.scale > 1f) T.text else T.text3, size = 22.dp, description = stringResource(R.string.touchpad_zoom_out))
+                }
+                GhostButton("${(zoom.scale * 100).toInt()}%", { zoom = PicZoom() }, small = true)
+                IconButton({ zoom = zoom.zoomTo(zoom.scale * PicZoom.STEP, bw / 2, bh / 2, bw, bh) }, enabled = zoom.scale < PicZoom.MAX) {
+                    LIcon(R.drawable.ic_lucide_plus, tint = if (zoom.scale < PicZoom.MAX) T.text else T.text3, size = 22.dp, description = stringResource(R.string.touchpad_zoom_in))
+                }
+            }
             GhostButton(
                 stringResource(if (pointMode) R.string.touchpad_point_on else R.string.touchpad_point_off),
                 { pointMode = !pointMode }, Modifier.fillMaxWidth(), small = true,
@@ -220,12 +250,17 @@ private fun Pad(
     modifier: Modifier,
     screen: ImageBitmap? = null,
     pointMode: Boolean = false,
+    zoom: PicZoom = PicZoom(),
+    onZoom: (PicZoom) -> Unit = {},
+    onSize: (Pair<Float, Float>) -> Unit = {},
 ) {
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     // Read inside the touch handler, which isn't restarted when they change.
     val pointing by rememberUpdatedState(pointMode && screen != null)
     val shot by rememberUpdatedState(screen?.let { it.width to it.height })
+    val zoomNow by rememberUpdatedState(zoom)
+    val setZoom by rememberUpdatedState(onZoom)
     // TalkBack: one stop that says what this is (and the computer's screen
     // when it shows) and points to the buttons, which do the same things.
     val padDesc = stringResource(R.string.a11y_touchpad)
@@ -235,6 +270,8 @@ private fun Pad(
             .background(T.surface2, MaterialTheme.shapes.small)
             .border(1.dp, T.border, MaterialTheme.shapes.small)
             .clearAndSetSemantics { contentDescription = if (screen != null) "$screenDesc. $padDesc" else padDesc }
+            .clipToBounds()
+            .onSizeChanged { onSize(it.width.toFloat() to it.height.toFloat()) }
             .pointerInput(node) {
                 awaitEachGesture {
                     val at = awaitFirstDown(requireUnconsumed = false).position
@@ -248,6 +285,15 @@ private fun Pad(
                     var restX = 0f
                     var restY = 0f
                     var warned = false
+                    // Two fingers: a pinch (they spread or close: the picture
+                    // zooms and follows them) or a scroll (they move together),
+                    // decided once they've done one or the other far enough.
+                    var spread0 = -1f
+                    var lastSpread = 0f
+                    var lastMid: androidx.compose.ui.geometry.Offset? = null
+                    var pinch: Boolean? = null
+                    var heldX = 0f
+                    var heldY = 0f
                     while (true) {
                         val event = awaitPointerEvent()
                         val down = event.changes.filter { it.pressed }
@@ -266,15 +312,57 @@ private fun Pad(
                             continue
                         }
                         val two = down.size >= 2
-                        // Two fingers up scrolls down, as on a laptop's touchpad.
-                        restX += if (two) -dx else dx * SPEED
-                        restY += if (two) -dy else dy * SPEED
+                        if (two && shot != null && pinch != false) {
+                            val a = down[0].position
+                            val b = down[1].position
+                            val spread = hypot(a.x - b.x, a.y - b.y)
+                            val mid = androidx.compose.ui.geometry.Offset((a.x + b.x) / 2, (a.y + b.y) / 2)
+                            if (spread0 < 0f) {
+                                spread0 = spread
+                                lastSpread = spread
+                                lastMid = mid
+                            }
+                            if (pinch == null) {
+                                heldX += dx
+                                heldY += dy
+                                when {
+                                    abs(spread - spread0) > PINCH_PX -> pinch = true
+                                    abs(heldX) + abs(heldY) > PINCH_PX -> {
+                                        // A scroll: send what was held back, then go on.
+                                        pinch = false
+                                        restX -= heldX
+                                        restY -= heldY
+                                        dx = 0f
+                                        dy = 0f
+                                    }
+                                    else -> continue
+                                }
+                            }
+                            if (pinch == true) {
+                                val w = size.width.toFloat()
+                                val h = size.height.toFloat()
+                                var z = zoomNow
+                                if (lastSpread > 0f) z = z.zoomTo(z.scale * spread / lastSpread, mid.x, mid.y, w, h)
+                                lastMid?.let { z = z.movedBy(mid.x - it.x, mid.y - it.y, w, h) }
+                                setZoom(z)
+                                lastSpread = spread
+                                lastMid = mid
+                                travelled += PINCH_PX // never a click
+                                continue
+                            }
+                        }
+                        // Two fingers up scrolls down, as on a laptop's touchpad;
+                        // pointing at the picture, one finger swipes it the
+                        // same way (a touch screen: a tap clicks, a swipe scrolls).
+                        val scrolls = two || pointing
+                        restX += if (scrolls) -dx else dx * SPEED
+                        restY += if (scrolls) -dy else dy * SPEED
                         val ix = restX.toInt()
                         val iy = restY.toInt()
                         if (ix == 0 && iy == 0) continue
                         restX -= ix
                         restY -= iy
-                        val err = if (two) Core.inputScroll(node, ix, iy) else Core.inputMove(node, ix, iy)
+                        val err = if (scrolls) Core.inputScroll(node, ix, iy) else Core.inputMove(node, ix, iy)
                         if (err != null && !warned) {
                             warned = true
                             toast(friendlyError(err))
@@ -284,7 +372,10 @@ private fun Pad(
                     val swipe = swipeDir(swipeX, swipeY)
                     // Point & click: a tap puts the pointer where it landed on
                     // the picture, then clicks there.
-                    val spot = if (pointing) shot?.let { (w, h) -> spotOnPicture(at, size.width, size.height, w, h) } else null
+                    val spot = if (pointing) shot?.let { (w, h) ->
+                        val (ux, uy) = zoomNow.toUnzoomed(at.x, at.y)
+                        spotOnPicture(androidx.compose.ui.geometry.Offset(ux, uy), size.width, size.height, w, h)
+                    } else null
                     when {
                         spot != null && fingers == 1 && quick && travelled < TAP_SLOP_PX -> scope.launch {
                             try {
@@ -304,7 +395,17 @@ private fun Pad(
         contentAlignment = Alignment.Center,
     ) {
         if (screen != null) {
-            Image(screen, screenDesc, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            Image(
+                screen, screenDesc,
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = zoom.scale
+                    scaleY = zoom.scale
+                    translationX = zoom.x
+                    translationY = zoom.y
+                    transformOrigin = TransformOrigin(0f, 0f)
+                },
+                contentScale = ContentScale.Fit,
+            )
         } else {
             Muted(stringResource(R.string.touchpad_pad_hint), center = true)
         }
