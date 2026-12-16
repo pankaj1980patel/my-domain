@@ -4,11 +4,13 @@
 # The server takes the real client IP from X-Forwarded-For, trusted only
 # from loopback (see client_ip in src/devices.rs).
 #
-# mydomain.work.gd is the server's name; mydomain.servehttp.com is a second
+# panther1980.dpdns.org is the server's main name (since 2026-12-16;
+# a network whose web filter blocked sslip.io and work.gd);
+# mydomain.work.gd is another; mydomain.servehttp.com is a second
 # one (both A records point at 152.67.7.50), so a network that filters one
 # free-DNS name can use the other. The old sslip.io name stays for installs
 # that still use it; some company web filters block sslip.io names.
-mydomain.work.gd, mydomain.servehttp.com, 152-67-7-50.sslip.io {
+panther1980.dpdns.org, mydomain.work.gd, mydomain.servehttp.com, 152-67-7-50.sslip.io {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:6969
 }
