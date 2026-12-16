@@ -65,6 +65,13 @@ rustls-native-certs = "0.8"
 # only (no aws-lc/openssl) so it cross-compiles cleanly (incl. android NDK).
 str0m = { version = "0.21", default-features = false, features = ["rust-crypto"], optional = true }
 
+# TURN client (`nat::turn`): long-term-credential STUN messages (RFC 8489).
+# Same versions the WebRTC stack already compiles in.
+hmac = "0.12"
+sha1 = "0.10"
+md-5 = "0.11"
+crc32fast = "1.5"
+
 # Opus audio (`features::opus_audio`): libopus itself (BSD-3-Clause),
 # bundled and built with cmake by opusic-sys, statically linked on every
 # platform (Android's NDK toolchain included). The one C dependency the core

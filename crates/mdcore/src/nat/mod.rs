@@ -8,6 +8,8 @@
 pub mod portmap;
 pub mod punch;
 pub mod stun;
+pub mod stunmsg;
+pub mod turn;
 
 use std::net::{SocketAddr, UdpSocket};
 

@@ -24,4 +24,6 @@ pub struct AppState {
     pub pair: crate::pair::PairState,
     /// `ADMIN_TOKEN`; the `/admin/*` routes don't exist without it.
     pub admin_token: Option<Arc<str>>,
+    /// `None` unless Cloudflare TURN is configured (see `turn.rs`).
+    pub turn: Option<Arc<crate::turn::Turn>>,
 }

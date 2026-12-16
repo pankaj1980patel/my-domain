@@ -19,6 +19,7 @@ use str0m::{Candidate, Event, Input, Output, Rtc};
 use crate::engine::NetCtx;
 use crate::model::WsFrame;
 use crate::nat::stun::stun_binding;
+use crate::nat::turn::{self, TurnClient, TurnCredentials};
 use crate::platform::Platform;
 
 use super::{drop_live, handle_incoming, mark_live, TransportKind};
@@ -32,9 +33,35 @@ fn ensure_crypto() {
     });
 }
 
+/// The connection's UDP socket and, when a TURN relay was set up for it, the
+/// allocation that shares the socket.
+pub struct RtcIo {
+    socket: UdpSocket,
+    turn: Option<TurnClient>,
+}
+
+/// Relay credentials for this connection, if there are any to use: fixed
+/// ones from the config, else the server's (`GET /turn/credentials`, which
+/// has none unless Cloudflare TURN is set up there and under budget).
+/// Called only when the WebRTC rung runs, after the direct rungs.
+pub fn turn_credentials<P: Platform>(ctx: &NetCtx<P>) -> Option<TurnCredentials> {
+    if !ctx.config.turn {
+        return None;
+    }
+    if let Some(c) = &ctx.config.turn_credentials {
+        return Some(c.clone());
+    }
+    let url = ctx.server_url.lock().clone()?;
+    let token = ctx.token.lock().clone()?;
+    let node_id = ctx.identity.lock().node_id.clone();
+    crate::registry::turn_credentials_cached(&url, &token, &node_id)
+}
+
 /// Bind a UDP socket on our LAN IP and build an `Rtc` with host + reflexive
 /// candidates already added (so the generated SDP carries them — no trickle).
-fn new_rtc<P: Platform>(ctx: &NetCtx<P>) -> Option<(Rtc, UdpSocket)> {
+/// With TURN credentials, also allocate a relay on the same socket and add
+/// it as a relayed candidate (the lowest priority: a direct path wins).
+fn new_rtc<P: Platform>(ctx: &NetCtx<P>) -> Option<(Rtc, RtcIo)> {
     ensure_crypto();
     let my_ip = ctx.identity.lock().ip.clone();
     let socket = UdpSocket::bind(format!("{my_ip}:0"))
@@ -42,24 +69,50 @@ fn new_rtc<P: Platform>(ctx: &NetCtx<P>) -> Option<(Rtc, UdpSocket)> {
         .ok()?;
     let local = socket.local_addr().ok()?;
     let mut rtc = Rtc::builder().build(Instant::now());
-    if let Ok(host) = Candidate::host(local, "udp") {
-        rtc.add_local_candidate(host);
-    }
-    if let Some(server) = ctx.config.stun_server() {
-        if let Some(refl) = stun_binding(&socket, server) {
-            if let Ok(c) = Candidate::server_reflexive(refl, local, "udp") {
-                rtc.add_local_candidate(c);
+    let only_relay = ctx.config.turn_only;
+    if !only_relay {
+        if let Ok(host) = Candidate::host(local, "udp") {
+            rtc.add_local_candidate(host);
+        }
+        if let Some(server) = ctx.config.stun_server() {
+            if let Some(refl) = stun_binding(&socket, server) {
+                if let Ok(c) = Candidate::server_reflexive(refl, local, "udp") {
+                    rtc.add_local_candidate(c);
+                }
             }
         }
     }
-    Some((rtc, socket))
+    let mut turn_client = None;
+    // Each UDP address in turn (3478, then 443 behind a firewall that only
+    // lets that through); a failed allocation leaves the direct candidates
+    // as they were.
+    for cfg in turn_credentials(ctx)
+        .map(|c| c.udp_configs())
+        .unwrap_or_default()
+    {
+        if let Some(client) = turn::allocate(&socket, cfg, Duration::from_secs(4)) {
+            if let Some(Ok(c)) = client
+                .relayed_addr()
+                .map(|r| Candidate::relayed(r, local, "udp"))
+            {
+                rtc.add_local_candidate(c);
+                turn_client = Some(client);
+                break;
+            }
+        }
+    }
+    Some((
+        rtc,
+        RtcIo {
+            socket,
+            turn: turn_client,
+        },
+    ))
 }
 
 /// Initiator: create an offer with a data channel. Returns the rtc/socket to
 /// keep, the pending state, and the serialized offer SDP to signal.
-pub fn create_offer<P: Platform>(
-    ctx: &NetCtx<P>,
-) -> Option<(Rtc, UdpSocket, SdpPendingOffer, String)> {
+pub fn create_offer<P: Platform>(ctx: &NetCtx<P>) -> Option<(Rtc, RtcIo, SdpPendingOffer, String)> {
     let (mut rtc, socket) = new_rtc(ctx)?;
     let mut api = rtc.sdp_api();
     api.add_channel("data".to_string());
@@ -72,7 +125,7 @@ pub fn create_offer<P: Platform>(
 pub fn apply_answer_and_run<P: Platform>(
     ctx: NetCtx<P>,
     mut rtc: Rtc,
-    socket: UdpSocket,
+    socket: RtcIo,
     pending: SdpPendingOffer,
     answer_sdp: &str,
     node_id: String,
@@ -107,7 +160,19 @@ pub fn accept_offer_and_run<P: Platform>(
 /// How long a WebRTC session may take to open its data channel.
 const OPEN_WITHIN: Duration = Duration::from_secs(30);
 
-fn drive<P: Platform>(ctx: NetCtx<P>, mut rtc: Rtc, socket: UdpSocket, node_id: String) {
+/// Send what the TURN client has queued to its server.
+fn flush_turn(socket: &UdpSocket, turn: &mut Option<TurnClient>) {
+    if let Some(t) = turn.as_mut() {
+        let server = t.server();
+        while let Some(p) = t.poll_transmit() {
+            let _ = socket.send_to(&p, server);
+        }
+    }
+}
+
+fn drive<P: Platform>(ctx: NetCtx<P>, mut rtc: Rtc, io: RtcIo, node_id: String) {
+    let RtcIo { socket, mut turn } = io;
+    let relayed = turn.as_ref().and_then(TurnClient::relayed_addr);
     let local = socket.local_addr().ok();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let my_conn_id = RTC_CONN_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -142,9 +207,16 @@ fn drive<P: Platform>(ctx: NetCtx<P>, mut rtc: Rtc, socket: UdpSocket, node_id: 
         let timeout = loop {
             match rtc.poll_output() {
                 Ok(Output::Timeout(t)) => break t,
-                Ok(Output::Transmit(t)) => {
-                    let _ = socket.send_to(&t.contents, t.destination);
-                }
+                Ok(Output::Transmit(t)) => match turn.as_mut() {
+                    // From the relayed candidate: through the allocation.
+                    Some(tc) if Some(t.source) == relayed => {
+                        tc.send_to_peer(Instant::now(), t.destination, &t.contents);
+                        flush_turn(&socket, &mut turn);
+                    }
+                    _ => {
+                        let _ = socket.send_to(&t.contents, t.destination);
+                    }
+                },
                 Ok(Output::Event(e)) => match e {
                     Event::ChannelOpen(id, _) => {
                         cid = Some(id);
@@ -175,6 +247,7 @@ fn drive<P: Platform>(ctx: NetCtx<P>, mut rtc: Rtc, socket: UdpSocket, node_id: 
                     _ => {}
                 },
                 Err(_) => {
+                    release_turn(&socket, &mut turn);
                     cleanup(&ctx, &node_id, my_conn_id, registered);
                     return;
                 }
@@ -201,6 +274,10 @@ fn drive<P: Platform>(ctx: NetCtx<P>, mut rtc: Rtc, socket: UdpSocket, node_id: 
 
         // Read one datagram (bounded so we revisit outgoing/eviction promptly).
         let now = Instant::now();
+        let timeout = match turn.as_ref().and_then(TurnClient::poll_timeout) {
+            Some(t) => timeout.min(t),
+            None => timeout,
+        };
         let dur = if timeout <= now {
             Duration::from_millis(1)
         } else {
@@ -209,6 +286,27 @@ fn drive<P: Platform>(ctx: NetCtx<P>, mut rtc: Rtc, socket: UdpSocket, node_id: 
         let _ = socket.set_read_timeout(Some(dur));
         buf.resize(2000, 0);
         match socket.recv_from(&mut buf) {
+            Ok((n, source)) if turn.as_ref().is_some_and(|t| t.server() == source) => {
+                // From the TURN server: its own replies, or a peer's packet
+                // relayed to our allocation (which is where it was sent).
+                let got = turn
+                    .as_mut()
+                    .and_then(|t| t.handle_packet(Instant::now(), &buf[..n]));
+                flush_turn(&socket, &mut turn);
+                if let (Some(r), Some(dest)) = (got, relayed) {
+                    if let Ok(contents) = r.data.as_slice().try_into() {
+                        let _ = rtc.handle_input(Input::Receive(
+                            Instant::now(),
+                            Receive {
+                                proto: Protocol::Udp,
+                                source: r.peer,
+                                destination: dest,
+                                contents,
+                            },
+                        ));
+                    }
+                }
+            }
             Ok((n, source)) => {
                 let dest = local.unwrap_or(source);
                 if let Ok(contents) = (&buf[..n]).try_into() {
@@ -227,9 +325,22 @@ fn drive<P: Platform>(ctx: NetCtx<P>, mut rtc: Rtc, socket: UdpSocket, node_id: 
                 let _ = rtc.handle_input(Input::Timeout(Instant::now()));
             }
         }
+        if let Some(t) = turn.as_mut() {
+            t.handle_timeout(Instant::now());
+            flush_turn(&socket, &mut turn);
+        }
     }
 
+    release_turn(&socket, &mut turn);
     cleanup(&ctx, &node_id, my_conn_id, registered);
+}
+
+/// Hand the relay allocation back (Refresh with lifetime 0).
+fn release_turn(socket: &UdpSocket, turn: &mut Option<TurnClient>) {
+    if let Some(t) = turn.as_mut() {
+        t.close(Instant::now());
+    }
+    flush_turn(socket, turn);
 }
 
 fn cleanup<P: Platform>(ctx: &NetCtx<P>, node_id: &str, my_conn_id: u64, registered: bool) {

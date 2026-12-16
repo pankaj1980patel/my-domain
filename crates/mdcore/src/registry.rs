@@ -387,6 +387,82 @@ pub fn probe_inbound(
         .map_err(|e| e.to_string())
 }
 
+// --- TURN relay credentials (server `GET /turn/credentials`) ---
+
+/// What the server answers: Cloudflare's ICE servers and how many seconds
+/// the credential has left.
+#[derive(Deserialize)]
+struct TurnReply {
+    #[serde(rename = "iceServers", default)]
+    ice_servers: Vec<crate::nat::turn::TurnCredentials>,
+    #[serde(default)]
+    ttl: u64,
+}
+
+/// Ask the server for relay credentials. `Ok(None)`: it has no TURN (404,
+/// 503: not set up, over its monthly budget, or an older server). The
+/// `u64` is how long the credential still has, in seconds. `node_id` is
+/// this device (the server limits requests per device).
+pub fn turn_credentials(
+    url: &str,
+    token: &str,
+    node_id: &str,
+) -> Result<Option<(crate::nat::turn::TurnCredentials, u64)>, String> {
+    let resp = crate::tls::http()
+        .get(&format!("{}/turn/credentials", base(url)))
+        .query("node_id", node_id)
+        .timeout(Duration::from_secs(8))
+        .set("Authorization", &format!("Bearer {token}"))
+        .call();
+    match resp {
+        Ok(r) => {
+            let reply: TurnReply = r.into_json().map_err(|e| e.to_string())?;
+            let Some(c) = reply
+                .ice_servers
+                .into_iter()
+                .find(|c| c.udp_config().is_some())
+            else {
+                return Ok(None);
+            };
+            Ok(Some((c, reply.ttl)))
+        }
+        Err(ureq::Error::Status(404 | 429 | 503, _)) => Ok(None),
+        Err(e) => Err(authed_err(token)(e)),
+    }
+}
+
+type TurnCache =
+    std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, TurnCacheEntry)>>;
+type TurnCacheEntry = Option<crate::nat::turn::TurnCredentials>;
+
+/// [`turn_credentials`] remembered per server for a while, so a connect
+/// that retries doesn't ask again each time: a credential for a quarter of
+/// what it has left (at most 10 minutes), "none" for 5 minutes (1 minute
+/// after an error).
+pub fn turn_credentials_cached(
+    url: &str,
+    token: &str,
+    node_id: &str,
+) -> Option<crate::nat::turn::TurnCredentials> {
+    static CACHE: std::sync::OnceLock<TurnCache> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let now = std::time::Instant::now();
+    if let Some((until, got)) = cache.lock().ok()?.get(url) {
+        if now < *until {
+            return got.clone();
+        }
+    }
+    let (got, keep) = match turn_credentials(url, token, node_id) {
+        Ok(Some((c, ttl))) => (Some(c), Duration::from_secs((ttl / 4).min(600))),
+        Ok(None) => (None, Duration::from_secs(300)),
+        Err(_) => (None, Duration::from_secs(60)),
+    };
+    if let Ok(mut g) = cache.lock() {
+        g.insert(url.to_string(), (now + keep, got.clone()));
+    }
+    got
+}
+
 /// Outbound reachability: can we reach the server at all?
 pub fn health_ok(url: &str) -> bool {
     ureq::get(&format!("{}/health", base(url)))

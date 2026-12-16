@@ -26,10 +26,12 @@ mod portmap;
 mod registry;
 mod relay;
 mod stun;
+mod turn;
 pub use portmap::FakeRouter;
 pub use registry::FakeRegistry;
 pub use relay::FakeRelay;
 pub use stun::FakeStun;
+pub use turn::{FakeTurn, TURN_PASS, TURN_USER};
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;

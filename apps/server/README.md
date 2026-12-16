@@ -36,6 +36,7 @@ cargo run                # listens on http://0.0.0.0:8080 (PORT to override)
 | POST | `/devices/register` | JWT | `{node_id,name,ip?,tcp_port,udp_port}` — upsert (also the network-change update) |
 | GET  | `/devices` | JWT | `?exclude=<node_id>` → this user's devices |
 | POST | `/devices/unregister` | JWT | `{node_id}` |
+| GET  | `/turn/credentials` | JWT | `?node_id=` → `{iceServers:[{urls,username,credential}], ttl}` (Cloudflare TURN for the WebRTC fallback); 404 not set up, 503 over the monthly cap or usage unreadable, 429 too many from one device. Clients treat any non-200 as "no TURN" |
 | GET  | `/health` | — | liveness + Mongo ping |
 
 ```bash
@@ -58,6 +59,14 @@ curl localhost:8080/devices -H "authorization: Bearer $TOKEN"
 | `REGISTRATION` | `open` (default), `invite` (sign-up needs a code from `/admin/invites`) or `closed`; an unknown value is `closed` |
 | `ADMIN_TOKEN` | Turns on `/admin/*` (at least 32 bytes, `openssl rand -hex 32`); unset or shorter: off |
 | `PORT`      | HTTP port (default 8080) |
+| `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` | Cloudflare TURN key (both set = TURN on). Server only; never in a client |
+| `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN` | Read month-to-date TURN egress (token: Account Analytics read). TURN stays **off** without them, unless `CF_TURN_MONTHLY_GB=0` (explicitly no cap) |
+| `CF_TURN_MONTHLY_GB` | Monthly egress cap (default 800; the free tier is 1000); `0` runs without a cap |
+| `CF_TURN_TTL_S` | Credential life in seconds (default 3600) |
+| `CF_TURN_PER_DEVICE_PER_HOUR` | Credential requests per device per hour (default 30) |
+| `CF_TURN_API_BASE`, `CF_GRAPHQL_URL` | Cloudflare endpoints (tests only) |
+
+Setup guide and the full flow: `docs/SIGNALING.md`, section "TURN relay".
 
 ## Sessions
 

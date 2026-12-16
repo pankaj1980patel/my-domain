@@ -18,6 +18,7 @@ mod signal;
 mod signup;
 mod state;
 mod store;
+mod turn;
 
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -87,8 +88,10 @@ fn api(state: AppState) -> Router {
         .route("/signal", post(signal::relay))
         .route("/signal/selfping", post(signal::selfping))
         .layer(DefaultBodyLimit::max(MAX_SIGNAL_BODY));
+    let turn = Router::new().route("/turn/credentials", get(turn::credentials));
     Router::new()
         .route("/health", get(health))
+        .merge(turn)
         .merge(auth)
         .merge(admin)
         .merge(devices)
@@ -234,6 +237,7 @@ async fn main() -> anyhow::Result<()> {
         signup: signup::Signup::new(signup::SignupConfig::from_env(), store),
         pair: pair_state,
         admin_token: admin::token_from_env(),
+        turn: turn::Turn::from_env(),
     };
     restore_limits(&state).await;
     tracing::info!(
@@ -284,6 +288,15 @@ mod api_tests {
         signup: signup::SignupConfig,
         admin_token: Option<&str>,
     ) -> String {
+        start_full(push, signup, admin_token, None).await
+    }
+
+    async fn start_full(
+        push: signal::PushConfig,
+        signup: signup::SignupConfig,
+        admin_token: Option<&str>,
+        turn: Option<std::sync::Arc<turn::Turn>>,
+    ) -> String {
         let client = mongodb::Client::with_uri_str(
             "mongodb://127.0.0.1:9/?serverSelectionTimeoutMS=100&connectTimeoutMS=100",
         )
@@ -301,6 +314,7 @@ mod api_tests {
             signup: signup::Signup::new(signup, store),
             pair: pair::PairState::new(sessions),
             admin_token: admin_token.map(Into::into),
+            turn,
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -710,5 +724,243 @@ mod api_tests {
         assert!(check_jwt_secret("short", false).is_ok());
         assert!(check_jwt_secret("short", true).is_err());
         assert!(check_jwt_secret(&"k".repeat(32), true).is_ok());
+    }
+
+    // --- GET /turn/credentials ---
+
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// A stand-in for Cloudflare's two APIs (TURN keys and GraphQL
+    /// analytics), counting what it is asked and answering as told.
+    #[derive(Default)]
+    struct FakeCloudflare {
+        mints: AtomicUsize,
+        usage_reads: AtomicUsize,
+        egress_bytes: AtomicU64,
+        usage_down: AtomicBool,
+        last_ttl: AtomicU64,
+        last_query: std::sync::Mutex<String>,
+    }
+
+    async fn fake_cloudflare() -> (Arc<FakeCloudflare>, String) {
+        use axum::extract::Path;
+        use axum::http::HeaderMap;
+        let cf = Arc::new(FakeCloudflare::default());
+        let app = Router::new()
+            .route(
+                "/v1/turn/keys/:id/credentials/generate-ice-servers",
+                axum::routing::post({
+                    let cf = cf.clone();
+                    move |Path(id): Path<String>, h: HeaderMap, Json(b): Json<Value>| async move {
+                        let ok = id == "key1"
+                            && h.get("authorization").and_then(|v| v.to_str().ok())
+                                == Some("Bearer api-secret");
+                        if !ok {
+                            return (StatusCode::UNAUTHORIZED, Json(json!({})));
+                        }
+                        let n = cf.mints.fetch_add(1, Ordering::Relaxed) + 1;
+                        cf.last_ttl
+                            .store(b["ttl"].as_u64().unwrap_or(0), Ordering::Relaxed);
+                        (
+                            StatusCode::CREATED,
+                            Json(json!({"iceServers": [
+                                {"urls": ["stun:stun.cloudflare.com:3478"]},
+                                {"urls": ["turn:turn.cloudflare.com:3478?transport=udp"],
+                                 "username": format!("user{n}"), "credential": "cred"}
+                            ]})),
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/graphql",
+                axum::routing::post({
+                    let cf = cf.clone();
+                    move |h: HeaderMap, Json(b): Json<Value>| async move {
+                        cf.usage_reads.fetch_add(1, Ordering::Relaxed);
+                        *cf.last_query.lock().unwrap() = b["query"].as_str().unwrap_or("").into();
+                        let ok = h.get("authorization").and_then(|v| v.to_str().ok())
+                            == Some("Bearer analytics-secret");
+                        if !ok || cf.usage_down.load(Ordering::Relaxed) {
+                            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({})));
+                        }
+                        let bytes = cf.egress_bytes.load(Ordering::Relaxed);
+                        (
+                            StatusCode::OK,
+                            Json(json!({"data": {"viewer": {"accounts": [
+                                {"callsTurnUsageAdaptiveGroups": [
+                                    {"sum": {"egressBytes": bytes / 2}},
+                                    {"sum": {"egressBytes": bytes - bytes / 2}}
+                                ]}
+                            ]}}})),
+                        )
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (cf, format!("http://{addr}"))
+    }
+
+    fn turn_cfg(cf_url: &str) -> turn::TurnConfig {
+        turn::TurnConfig {
+            key_id: "key1".into(),
+            api_token: "api-secret".into(),
+            ttl_s: 3600,
+            monthly_gb: 800.0,
+            account_id: Some("acct1".into()),
+            analytics_token: Some("analytics-secret".into()),
+            per_device_per_hour: 30,
+            api_base: cf_url.into(),
+            graphql_url: format!("{cf_url}/graphql"),
+            usage_every: std::time::Duration::from_secs(600),
+            usage_grace: std::time::Duration::from_secs(3600),
+            usage_retry: std::time::Duration::from_secs(60),
+        }
+    }
+
+    async fn start_turn(cfg: Option<turn::TurnConfig>) -> String {
+        start_full(
+            signal::PushConfig::default(),
+            signup::SignupConfig::default(),
+            None,
+            cfg.map(turn::Turn::new),
+        )
+        .await
+    }
+
+    async fn get_creds(base: &str, node: &str) -> reqwest::Response {
+        reqwest::Client::new()
+            .get(format!("{base}/turn/credentials?node_id={node}"))
+            .bearer_auth(issue_token(SECRET, "id-ann", "ann").unwrap())
+            .send()
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn turn_not_configured_is_a_404_and_needs_a_login_when_it_is() {
+        let base = start_turn(None).await;
+        let r = get_creds(&base, "n1").await;
+        assert_eq!(r.status(), 404);
+        let body: Value = r.json().await.unwrap();
+        assert_eq!(body["error"], "turn not configured");
+        // Without a token: 401 either way.
+        let r = reqwest::get(format!("{base}/turn/credentials"))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 401);
+        let (_cf, url) = fake_cloudflare().await;
+        let base = start_turn(Some(turn_cfg(&url))).await;
+        let r = reqwest::get(format!("{base}/turn/credentials"))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 401);
+    }
+
+    #[tokio::test]
+    async fn under_budget_mints_with_the_short_ttl_and_caches() {
+        let (cf, url) = fake_cloudflare().await;
+        cf.egress_bytes.store(100_000_000_000, Ordering::Relaxed); // 100 GB
+        let mut cfg = turn_cfg(&url);
+        cfg.ttl_s = 1800;
+        let base = start_turn(Some(cfg)).await;
+        let r = get_creds(&base, "n1").await;
+        assert_eq!(r.status(), 200);
+        let body: Value = r.json().await.unwrap();
+        assert_eq!(body["iceServers"][1]["username"], "user1");
+        assert!(body["ttl"].as_u64().unwrap() > 1700);
+        assert_eq!(cf.last_ttl.load(Ordering::Relaxed), 1800);
+        // The request names the analytics dataset and field from the docs.
+        let q = cf.last_query.lock().unwrap().clone();
+        assert!(q.contains("callsTurnUsageAdaptiveGroups"), "{q}");
+        assert!(q.contains("egressBytes") && q.contains("acct1"), "{q}");
+        // More requests share the minted credential and the usage reading.
+        for n in ["n2", "n3"] {
+            let b: Value = get_creds(&base, n).await.json().await.unwrap();
+            assert_eq!(b["iceServers"][1]["username"], "user1");
+        }
+        assert_eq!(cf.mints.load(Ordering::Relaxed), 1);
+        assert_eq!(cf.usage_reads.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn at_or_over_budget_refuses_and_a_lower_reading_lets_it_through_again() {
+        let (cf, url) = fake_cloudflare().await;
+        let mut cfg = turn_cfg(&url);
+        cfg.usage_every = std::time::Duration::from_millis(50);
+        cfg.monthly_gb = 800.0;
+        let base = start_turn(Some(cfg)).await;
+        cf.egress_bytes.store(800_000_000_000, Ordering::Relaxed); // exactly the cap
+        let r = get_creds(&base, "n1").await;
+        assert_eq!(r.status(), 503);
+        let body: Value = r.json().await.unwrap();
+        assert_eq!(body["error"], "turn budget reached");
+        assert_eq!(cf.mints.load(Ordering::Relaxed), 0, "nothing minted");
+        // A new month (usage resets): readings are taken again.
+        cf.egress_bytes.store(1_000_000_000, Ordering::Relaxed);
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        assert_eq!(get_creds(&base, "n1").await.status(), 200);
+        // And over again.
+        cf.egress_bytes.store(900_000_000_000, Ordering::Relaxed);
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        assert_eq!(get_creds(&base, "n1").await.status(), 503);
+    }
+
+    #[tokio::test]
+    async fn unreadable_usage_fails_closed_after_the_grace() {
+        let (cf, url) = fake_cloudflare().await;
+        let mut cfg = turn_cfg(&url);
+        cfg.usage_every = std::time::Duration::from_millis(30);
+        cfg.usage_grace = std::time::Duration::from_millis(400);
+        cfg.usage_retry = std::time::Duration::from_millis(30);
+        let base = start_turn(Some(cfg)).await;
+        // Never read and can't: refused straight away.
+        cf.usage_down.store(true, Ordering::Relaxed);
+        let r = get_creds(&base, "n1").await;
+        assert_eq!(r.status(), 503);
+        let body: Value = r.json().await.unwrap();
+        assert_eq!(body["error"], "turn unavailable");
+        // A reading, then Cloudflare goes down: the last figure holds for
+        // the grace period...
+        cf.usage_down.store(false, Ordering::Relaxed);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(get_creds(&base, "n1").await.status(), 200);
+        cf.usage_down.store(true, Ordering::Relaxed);
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        assert_eq!(get_creds(&base, "n1").await.status(), 200);
+        // ...and not after it.
+        tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+        assert_eq!(get_creds(&base, "n1").await.status(), 503);
+    }
+
+    #[tokio::test]
+    async fn a_failing_mint_is_unavailable_not_a_crash() {
+        let (cf, url) = fake_cloudflare().await;
+        cf.egress_bytes.store(0, Ordering::Relaxed);
+        let mut cfg = turn_cfg(&url);
+        cfg.api_token = "wrong".into();
+        let base = start_turn(Some(cfg)).await;
+        let r = get_creds(&base, "n1").await;
+        assert_eq!(r.status(), 503);
+        assert_eq!(cf.mints.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn one_device_cannot_hammer_it_but_another_can_ask() {
+        let (cf, url) = fake_cloudflare().await;
+        let mut cfg = turn_cfg(&url);
+        cfg.per_device_per_hour = 3;
+        let base = start_turn(Some(cfg)).await;
+        for _ in 0..3 {
+            assert_eq!(get_creds(&base, "noisy").await.status(), 200);
+        }
+        let r = get_creds(&base, "noisy").await;
+        assert_eq!(r.status(), 429);
+        assert!(r.headers().contains_key("retry-after"));
+        assert_eq!(get_creds(&base, "quiet").await.status(), 200);
+        assert_eq!(cf.mints.load(Ordering::Relaxed), 1);
     }
 }

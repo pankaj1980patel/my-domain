@@ -23,6 +23,9 @@ pub enum AppError {
     RateLimited(std::time::Duration, String),
     /// A body or field over its size cap.
     TooLarge(String),
+    /// A feature that is off right now (503): over its budget, or its
+    /// backend can't be reached.
+    Unavailable(String),
     Internal(String),
 }
 
@@ -50,6 +53,7 @@ impl IntoResponse for AppError {
                 StatusCode::TOO_MANY_REQUESTS,
                 "too many tries, wait a minute".to_string(),
             ),
+            AppError::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
             AppError::Internal(m) => {
                 // Details (database or push errors) stay in the log.
                 tracing::warn!("internal error: {m}");

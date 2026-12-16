@@ -414,10 +414,21 @@ fn ladder_once<P: Platform>(
     // side, so punching and WebRTC's direct path can only time out (~40 s).
     // Skip straight to the relay.
     let hopeless = ctx.nat.lock().hopeless_with(peer.nat);
-    if hopeless && (rungs.punch || rungs.webrtc) {
+    // A TURN relay gets WebRTC through even then (one relayed side is
+    // enough), so with credentials WebRTC is not skipped.
+    #[cfg(feature = "webrtc")]
+    let relay_helps = hopeless && rungs.webrtc && transport::rtc::turn_credentials(&ctx).is_some();
+    #[cfg(not(feature = "webrtc"))]
+    let relay_helps = false;
+    if hopeless && (rungs.punch || (rungs.webrtc && !relay_helps)) {
         emit(
             "nat_skip",
-            Some("both devices are behind symmetric NATs; skipping hole punch and WebRTC".into()),
+            Some(if relay_helps {
+                "both devices are behind symmetric NATs; skipping hole punch (WebRTC goes through the relay)"
+                    .into()
+            } else {
+                "both devices are behind symmetric NATs; skipping hole punch and WebRTC".into()
+            }),
         );
     }
 
@@ -461,7 +472,7 @@ fn ladder_once<P: Platform>(
     // Rung 5 — WebRTC data channel. Gather candidates into one SDP offer, send
     // it, and on the single answer drive ICE/DTLS/SCTP peer-to-peer (1 FCM RTT).
     #[cfg(feature = "webrtc")]
-    if rungs.webrtc && !hopeless && !unanswered {
+    if rungs.webrtc && (!hopeless || relay_helps) && !unanswered {
         emit("webrtc", None);
         if let Some((rtc, socket, pending, offer_sdp)) = transport::rtc::create_offer(&ctx) {
             let sid = uuid::Uuid::new_v4().to_string();

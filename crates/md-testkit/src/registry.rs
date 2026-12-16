@@ -22,6 +22,7 @@
 //!   GET  /auth/sessions (Bearer)       one entry per live token
 //!   GET  /health                       -> 200
 //!   POST /signal            (Bearer)   recorded (delivery is SignalHub's job)
+//!   GET  /turn/credentials (Bearer)    404 unless `set_turn` gave an answer
 //!   POST /pair/create (Bearer), POST /pair/claim, GET /pair/status (Bearer),
 //!   POST /pair/cancel (Bearer)  adding a device by QR / code (single use;
 //!                               no expiry here). `without_pairing` turns
@@ -72,6 +73,8 @@ struct State {
     pairings: HashMap<String, Pairing>,
     /// Answer /pair/* with 404 (an older server).
     no_pairing: bool,
+    /// The `GET /turn/credentials` answer; `None` = 404 (no TURN).
+    turn: Option<Value>,
 }
 
 #[derive(Clone, Default)]
@@ -172,6 +175,12 @@ impl FakeRegistry {
             .unwrap()
             .tokens
             .retain(|_, user| user != username);
+    }
+
+    /// Make `GET /turn/credentials` answer 200 with `body` (Cloudflare's
+    /// `iceServers` shape plus `ttl`); `None` = 404 again.
+    pub fn set_turn(&self, body: Option<Value>) {
+        self.state.lock().unwrap().turn = body;
     }
 
     /// Behave like a server from before `/pair/*` (404).
@@ -326,12 +335,24 @@ fn handle(state: &Arc<Mutex<State>>, mut req: tiny_http::Request) {
             drop(st);
             respond(req, 200, json!({"token": token, "username": u}))
         }
-        (_, p) if p.starts_with("/devices") || p.starts_with("/signal") => {
+        (_, p)
+            if p.starts_with("/devices")
+                || p.starts_with("/signal")
+                || p == "/turn/credentials" =>
+        {
             let Some(user) = user else {
                 drop(st);
                 return respond(req, 401, json!({"error": "missing or invalid token"}));
             };
             match (method.as_str(), p) {
+                ("GET", "/turn/credentials") => {
+                    let turn = st.turn.clone();
+                    drop(st);
+                    match turn {
+                        Some(body) => respond(req, 200, body),
+                        None => respond(req, 404, json!({"error": "turn not configured"})),
+                    }
+                }
                 ("POST", "/devices/register") => {
                     let node = s("node_id");
                     let entry = st.devices.entry((user, node)).or_insert_with(|| json!({}));

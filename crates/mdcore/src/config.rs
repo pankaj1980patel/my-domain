@@ -134,6 +134,19 @@ pub struct CoreConfig {
     /// punching and WebRTC. Empty = no STUN (LAN/host candidates only), which
     /// is what loopback tests want.
     pub stun_servers: Vec<String>,
+    /// Let the WebRTC rung use a TURN relay (Cloudflare's, through the
+    /// server's `GET /turn/credentials`) when the server has one set up.
+    /// Direct candidates stay preferred; the relay is the last resort. A
+    /// server without TURN, or any error fetching credentials, means none.
+    pub turn: bool,
+    /// Fixed relay credentials instead of asking the server (tests; also a
+    /// way to point a build at its own TURN service).
+    pub turn_credentials: Option<crate::nat::turn::TurnCredentials>,
+    /// Offer only the relayed candidate (no host or reflexive ones), so the
+    /// WebRTC link can only come up through the relay. Tests use it to prove
+    /// the relay path; it is also a privacy setting (hides addresses from
+    /// the peer).
+    pub turn_only: bool,
     pub rungs: ConnectRungs,
     /// When sending to a peer with no live link, first open a QUIC link to it
     /// (if it advertises a QUIC port) and send over that, instead of a lone
@@ -353,6 +366,9 @@ impl Default for CoreConfig {
                 "stun.l.google.com:19302".into(),
                 "stun.cloudflare.com:3478".into(),
             ],
+            turn: true,
+            turn_credentials: None,
+            turn_only: false,
             rungs: ConnectRungs::default(),
             auto_quic: true,
             relay_url: None,

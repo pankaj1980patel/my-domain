@@ -29,6 +29,85 @@ Project: `my-domain-c0c36`, sender `744722246836`. ⚠️ **You must drop the
 service-account JSON on the server** (kept out of git) — `server/src/fcm.rs`
 exchanges it for an OAuth token (cached ~55 min) and calls FCM HTTP v1.
 
+## TURN relay (Cloudflare) — the last resort of the WebRTC rung
+
+When no direct path works, the WebRTC rung can use a relayed candidate from
+Cloudflare's TURN service (anycast; screen, audio and data then flow through
+Cloudflare). str0m has no TURN of its own, so `mdcore` carries a small client.
+Direct paths (LAN QUIC, signaled QUIC, hole punch, WebRTC host/reflexive)
+stay preferred: a relayed candidate has the lowest ICE priority.
+
+### Flow
+1. The ladder reaches the WebRTC rung (all direct rungs failed). Both
+   sides do the same when they build an `Rtc` (`transport/rtc.rs::new_rtc`):
+   the initiator for its SDP offer, the responder when the `SdpOffer` signal
+   arrives.
+2. `turn_credentials(ctx)`: `CoreConfig::turn_credentials` if set (tests),
+   else `GET /turn/credentials?node_id=` on our server with the account token
+   (`registry::turn_credentials_cached`: remembered a quarter of the
+   credential's remaining life, at most 10 min; "none" for 5 min).
+3. The server (`apps/server/src/turn.rs`) checks its per-device limit, the
+   month-to-date budget, then returns Cloudflare's `iceServers` (minted with
+   `POST https://rtc.live.cloudflare.com/v1/turn/keys/$KEY/credentials/generate-ice-servers`
+   `{"ttl": 3600}`; one minted credential is shared for a quarter of its life).
+4. `nat/turn.rs` allocates a relay on the **same UDP socket** the `Rtc` uses
+   (Allocate, 401, then MESSAGE-INTEGRITY with `MD5(user:realm:pass)`), and
+   the relayed address goes into the SDP as a `typ relay` candidate.
+5. In the socket loop, datagrams from the TURN server are demuxed by source
+   address: replies feed the client, Data indications become `Receive{source:
+   peer, destination: relayed}` for str0m. str0m's `Transmit` whose source is
+   the relayed address goes out as a Send indication. A CreatePermission is
+   made for each peer IP the first time we send to it; the client refreshes
+   the allocation at half its lifetime and permissions every 4 min, retries
+   once on 438 Stale Nonce, and sends Refresh(0) when the link ends.
+6. When the server has no TURN, is over budget, or errors: no relayed
+   candidate; the ladder is exactly as before (the WebSocket relay rung is
+   independent and still works).
+
+With a relay, two devices behind symmetric NATs no longer skip WebRTC (one
+relayed side is enough for ICE), so `nat_skip` then only skips the hole punch.
+
+Relays are IPv4 UDP only (Cloudflare issues IPv4 relay addresses and ignores
+TCP allocations). The `turns:`/TCP URLs in the answer are not used.
+
+### Server env
+| Var | Default | |
+|---|---|---|
+| `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` | – | TURN key id and its API token (secret). Both = TURN on. Never in a client |
+| `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN` | – | Read usage. Token needs **Account Analytics** read. Without them TURN is **off** (fail closed; `CF_TURN_MONTHLY_GB=0` explicitly runs uncapped) |
+| `CF_TURN_MONTHLY_GB` | 800 | `0` = no cap (needs no analytics). Otherwise refuse new credentials at or over this many GB of egress this (UTC) month |
+| `CF_TURN_TTL_S` | 3600 | Credential life |
+| `CF_TURN_PER_DEVICE_PER_HOUR` | 30 | Requests per device (account + node id) per hour; over it: 429 |
+
+Usage is read from the GraphQL Analytics API (dataset
+`callsTurnUsageAdaptiveGroups`, field `sum { egressBytes }`) at most every 10
+minutes. If it can't be read, the last figure is used for up to an hour, then
+credentials are refused (503 `turn unavailable`). Only the figure and the
+decision are logged, never tokens.
+
+Cloudflare has no hard spending cap for TURN, and a credential past its TTL
+disconnects the allocation ("billing stops and the connection is
+disconnected after a short delay", Cloudflare TURN FAQ). So a relayed link
+lasts at most the TTL; the ladder then falls back, and a new connect fetches
+fresh credentials (or is refused once over budget).
+
+### Setting it up on Cloudflare
+1. Dashboard, **Realtime**, **TURN Server**, **Create** a TURN key. Copy the
+   **Turn Token ID** (`CF_TURN_KEY_ID`) and the **API token**
+   (`CF_TURN_API_TOKEN`; shown once).
+2. **My Profile, API Tokens, Create Token**, custom, permission
+   *Account, Account Analytics, Read* (`CF_ANALYTICS_TOKEN`). The account id
+   is in the dashboard URL / account home (`CF_ACCOUNT_ID`).
+3. **Notifications**: add a billing/usage alert as a backstop (the server cap
+   is the real limit; the alert is the second line).
+4. Put the five values in the server's `.env` (never in git or clients; also
+   file them under `~/Documents/Work/secrets/<project>/`), restart the
+   server. The log says `TURN on: ...` and `TURN usage X GB of 800 GB`.
+5. Verify: `curl -H "authorization: Bearer $TOKEN" https://<server>/turn/credentials`
+   returns `iceServers`. To see the relay used, force it: run two devices
+   with `CoreConfig::turn_only` (relay only) or block UDP between them, and
+   watch the TURN analytics (egress rises).
+
 ## Core (`mdcore`)
 
 - `signal.rs` — `Signal` enum (`StartWs`/`WsReady`, `PunchOffer`/`Answer`/`Ready`/
@@ -39,6 +118,7 @@ exchanges it for an OAuth token (cached ~55 min) and calls FCM HTTP v1.
   `on_signal()` (responder side: `StartWs`→open+`WsReady`, `WsReady`→dial),
   `connect()` (ladder: direct WS → FCM start-WS).
 - `nat/stun.rs` — minimal STUN binding client (reflexive address).
+- `nat/stunmsg.rs`, `nat/turn.rs` — STUN codec and the TURN client (see "TURN relay").
 - `nat/punch.rs` — UDP hole-punch primitive (simultaneous open).
 - `platform.rs` — `Platform::fcm_token()` + `platform_kind()`.
 - `wire/{frame,mux}.rs` — protocol-v2 binary frame (tested) + channel allocator.
