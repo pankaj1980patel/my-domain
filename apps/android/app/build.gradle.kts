@@ -21,8 +21,8 @@ android {
         // so newer APIs are still called (behind version checks). The cost:
         // no Play Store, which requires a recent target. See Sdk.kt.
         targetSdk = 28
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         // Firebase ids for FCM, read from the gitignored
         // google-services-android.json (see Fcm.kt). Empty = FCM off.
