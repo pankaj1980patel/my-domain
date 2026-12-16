@@ -374,6 +374,8 @@ class ScreenShareService : Service() {
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
     private var screenOff: BroadcastReceiver? = null
+    /** Follows the screen turning (the share's thread). */
+    private var turned: DisplayManager.DisplayListener? = null
     /** The computers it's shared with (node ids). */
     private val viewers = java.util.concurrent.CopyOnWriteArraySet<String>()
     /** Until then, nobody watching yet is fine (the computer is starting). */
@@ -452,24 +454,31 @@ class ScreenShareService : Service() {
                 stop()
             }
         }.also { r -> runCatching { registerReceiver(r, IntentFilter(Intent.ACTION_SCREEN_OFF)) } }
-        // The whole screen (status and navigation bars too), scaled to WIDTH.
-        val (rw, rh) = ScreenShare.realSize(this)
-        val w = WIDTH
-        val ht = (rh.toLong() * WIDTH / rw.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+        // The whole screen (status and navigation bars too), its short side
+        // scaled to WIDTH: turned sideways, the picture turns too.
+        val (w, ht, dpi) = fit()
         frameSize = w to ht
         val r = ImageReader.newInstance(w, ht, PixelFormat.RGBA_8888, 2)
         reader = r
         display = mp.createVirtualDisplay(
-            "my-domain screen", w, ht, resources.displayMetrics.densityDpi * WIDTH / rw.coerceAtLeast(1),
+            "my-domain screen", w, ht, dpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, h,
         )
+        val dm = getSystemService(DisplayManager::class.java)
+        turned = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(id: Int) {}
+            override fun onDisplayRemoved(id: Int) {}
+            override fun onDisplayChanged(id: Int) {
+                if (id == android.view.Display.DEFAULT_DISPLAY) refit()
+            }
+        }.also { l -> runCatching { dm?.registerDisplayListener(l, h) } }
         h.post(object : Runnable {
             override fun run() {
                 if (current !== this@ScreenShareService) return
                 // A failure on this thread would take the app down: a
                 // picture that can't be made is skipped, the next one tried.
                 try {
-                    tick(r)
+                    reader?.let { tick(it) }
                 } catch (e: Throwable) {
                     Log.w(TAG, "screen frame failed: $e")
                 }
@@ -478,6 +487,39 @@ class ScreenShareService : Service() {
         })
         // Viewers added before the prompt was answered hear the control state now.
         changed()
+    }
+
+    /** The picture's size and density for the screen as it's turned now. */
+    private fun fit(): Triple<Int, Int, Int> {
+        val (rw, rh) = ScreenShare.realSize(this)
+        val short = minOf(rw, rh).coerceAtLeast(1)
+        val w = (rw.toLong() * WIDTH / short).toInt().coerceAtLeast(1)
+        val ht = (rh.toLong() * WIDTH / short).toInt().coerceAtLeast(1)
+        return Triple(w, ht, resources.displayMetrics.densityDpi * WIDTH / short)
+    }
+
+    /** The screen turned (or changed size): a picture of the new shape, on
+     *  the share's thread (where the pictures are read). */
+    private fun refit() {
+        if (current !== this) return
+        val d = display ?: return
+        val (w, ht, dpi) = fit()
+        if (frameSize == w to ht) return
+        Log.i(TAG, "screen turned: ${w}x$ht")
+        val old = reader
+        val r = ImageReader.newInstance(w, ht, PixelFormat.RGBA_8888, 2)
+        runCatching {
+            d.resize(w, ht, dpi)
+            d.surface = r.surface
+        }.onFailure {
+            Log.w(TAG, "can't follow the turn: $it")
+            r.close()
+            return
+        }
+        reader = r
+        frameSize = w to ht
+        lastJpeg = null
+        runCatching { old?.close() }
     }
 
     fun isViewer(node: String) = node in viewers
@@ -601,6 +643,8 @@ class ScreenShareService : Service() {
         controlAllowed = false
         screenOff?.let { runCatching { unregisterReceiver(it) } }
         screenOff = null
+        turned?.let { l -> runCatching { getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(l) } }
+        turned = null
         val d = display
         val r = reader
         val p = projection

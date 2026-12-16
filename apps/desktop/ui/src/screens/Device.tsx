@@ -1448,12 +1448,22 @@ function ClipboardTile(props: { node: string }) {
  *  then this starts by itself). On a computer that takes input, clicks,
  *  scrolls and typing go to it; on a phone, with Control on here and
  *  "Allow control" on at the phone, presses become taps and swipes. */
+/** The most a screen picture zooms in (4×). */
+const ZOOM_MAX = 4;
+
 function ScreenTile(props: { node: string }) {
   const [watching, setWatching] = createSignal(false);
   const [hasFrame, setHasFrame] = createSignal(false);
   const [full, setFull] = createSignal(false);
   const [control, setControl] = createSignal(false);
+  // The picture's zoom (1: fits) and whether it's wider than tall (a phone
+  // turned sideways, or a computer): wide pictures take the page's width.
+  const [zoom, setZoom] = createSignal(1);
+  const [landscape, setLandscape] = createSignal(false);
   let canvas: HTMLCanvasElement | undefined;
+  let scroller: HTMLDivElement | undefined;
+  /** The picture's width at zoom 1, measured as it leaves 1. */
+  let fitWidth = 0;
   // Full screen covers the page: Tab stays inside it, the Exit button takes
   // focus, and focus goes back to "Full screen" (or Show/Stop) after.
   let stage: HTMLDivElement | undefined;
@@ -1522,7 +1532,61 @@ function ScreenTile(props: { node: string }) {
       if (r.status === "error") toast(friendlyError(r.error), "error");
     });
   };
+  // Zoom: the point under the pointer (or the middle) stays put.
+  const zoomTo = (next: number, at?: { x: number; y: number }) => {
+    const z0 = zoom();
+    const z1 = Math.max(1, Math.min(ZOOM_MAX, Math.round(next * 100) / 100));
+    if (!canvas || !scroller || z1 === z0) return;
+    if (z0 === 1) fitWidth = canvas.clientWidth;
+    const box = scroller.getBoundingClientRect();
+    const px = at ? at.x - box.left : box.width / 2;
+    const py = at ? at.y - box.top : box.height / 2;
+    const cx = scroller.scrollLeft + px;
+    const cy = scroller.scrollTop + py;
+    setZoom(z1);
+    const el = scroller;
+    requestAnimationFrame(() => {
+      el.scrollLeft = (cx * z1) / z0 - px;
+      el.scrollTop = (cy * z1) / z0 - py;
+    });
+  };
+  const zoomStep = (dir: 1 | -1) => zoomTo(dir > 0 ? zoom() * 1.25 : zoom() / 1.25);
+  createEffect(() => {
+    if (!watching()) setZoom(1);
+  });
+  // Zoomed in and not controlling: dragging the picture moves it.
+  let pan: { x: number; y: number; left: number; top: number } | undefined;
+  const panDown = (e: PointerEvent) => {
+    if (zoom() === 1 || controls() || phoneControl() || e.button !== 0 || !scroller) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    pan = { x: e.clientX, y: e.clientY, left: scroller.scrollLeft, top: scroller.scrollTop };
+  };
+  const panMove = (e: PointerEvent) => {
+    if (!pan || !scroller) return;
+    scroller.scrollLeft = pan.left - (e.clientX - pan.x);
+    scroller.scrollTop = pan.top - (e.clientY - pan.y);
+  };
+  // Turn the phone sideways, or back upright (its screen_settings action;
+  // it needs "Modify system settings", which the phone asks for).
+  const canRotate = () => isPhone() && (st()?.actions.includes("screen_settings") ?? false);
+  const rotate = () => {
+    if (st()?.writeSettings === false) toast(t("phoneScreen.rotateNeedsAllow", { name: peerName(props.node) }), "info");
+    runAction(props.node, "screen_settings", { orientation: landscape() ? "portrait" : "landscape" })
+      .then(() => requestStatus(props.node).catch(() => {}))
+      .catch((err) => {
+        if (st()?.writeSettings !== false) toast(friendlyError(err), "error");
+      });
+  };
+
   const wheel = (e: WheelEvent) => {
+    // A trackpad pinch (or Ctrl + wheel) zooms the picture.
+    if (e.ctrlKey) {
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 40 : 1;
+      zoomTo(zoom() * Math.exp((-e.deltaY * unit) / 100), { x: e.clientX, y: e.clientY });
+      return;
+    }
     if (phoneControl()) {
       e.preventDefault();
       const el = e.currentTarget as HTMLCanvasElement;
@@ -1592,8 +1656,12 @@ function ScreenTile(props: { node: string }) {
     img.onload = () => {
       if (n !== latest || !canvas) return;
       if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
+        // Turned: zoom starts again from fitting.
+        const turned = canvas.width > canvas.height !== img.naturalWidth > img.naturalHeight;
         canvas.width = img.naturalWidth;
         canvas.height = img.naturalHeight;
+        setLandscape(img.naturalWidth > img.naturalHeight);
+        if (turned) setZoom(1);
       }
       canvas.getContext("2d")?.drawImage(img, 0, 0);
       setHasFrame(true);
@@ -1671,7 +1739,7 @@ function ScreenTile(props: { node: string }) {
 
   const title = () => (isPhone() ? t("phoneScreen.title") : t("screen.title"));
   return (
-    <article class="tile">
+    <article class="tile" classList={{ "tile-wide": watching() && landscape() }}>
       <h2>{title()}</h2>
       <p class="muted small">{isPhone() ? t("phoneScreen.hint") : t("screen.hint")}</p>
       <Show when={watching()}>
@@ -1700,10 +1768,57 @@ function ScreenTile(props: { node: string }) {
           <Show when={!hasFrame()}>
             <p class="muted small">{isPhone() ? t("phoneScreen.waiting") : t("screen.waiting")}</p>
           </Show>
+          <Show when={hasFrame()}>
+            <div class="row screen-tools">
+              <button
+                class="btn btn-ghost btn-sm btn-icon"
+                aria-label={t("phoneScreen.zoomOut")}
+                title={t("phoneScreen.zoomOut")}
+                disabled={zoom() <= 1}
+                onClick={() => zoomStep(-1)}
+              >
+                <Icon name="zoom-out" size={18} />
+              </button>
+              <button
+                class="btn btn-ghost btn-sm screen-zoom-level"
+                aria-label={t("phoneScreen.zoomFit", { pct: Math.round(zoom() * 100) })}
+                title={t("phoneScreen.zoomFit", { pct: Math.round(zoom() * 100) })}
+                disabled={zoom() === 1}
+                onClick={() => zoomTo(1)}
+              >
+                {Math.round(zoom() * 100)}%
+              </button>
+              <button
+                class="btn btn-ghost btn-sm btn-icon"
+                aria-label={t("phoneScreen.zoomIn")}
+                title={t("phoneScreen.zoomIn")}
+                disabled={zoom() >= ZOOM_MAX}
+                onClick={() => zoomStep(1)}
+              >
+                <Icon name="zoom-in" size={18} />
+              </button>
+              <Show when={canRotate()}>
+                <button
+                  class="btn btn-ghost btn-sm btn-icon"
+                  aria-label={t("phoneScreen.rotate")}
+                  title={t("phoneScreen.rotateHint")}
+                  onClick={rotate}
+                >
+                  <Icon name="rotate" size={18} />
+                </button>
+              </Show>
+            </div>
+          </Show>
+          <div
+            class="screen-scroll"
+            classList={{ "screen-zoomed": zoom() > 1, "screen-hidden": !hasFrame() }}
+            ref={scroller}
+          >
           <canvas
             ref={canvas}
             class="screen-view"
-            classList={{ "screen-control": controls() || phoneControl(), "screen-hidden": !hasFrame() }}
+            style={zoom() > 1 && fitWidth > 0 ? { width: `${Math.round(fitWidth * zoom())}px` } : undefined}
+            classList={{ "screen-control": controls() || phoneControl(), "screen-pan": zoom() > 1 && !controls() && !phoneControl() }}
             // Taking input, it passes keys through to the other computer
             // (application); otherwise it's a picture with a name.
             role={controls() ? "application" : "img"}
@@ -1714,10 +1829,21 @@ function ScreenTile(props: { node: string }) {
             onContextMenu={(e) => clickAt(e, "right")}
             onWheel={wheel}
             onKeyDown={keyDown}
-            onPointerDown={pressDown}
-            onPointerUp={pressUp}
-            onPointerCancel={() => (press = undefined)}
+            onPointerDown={(e) => {
+              pressDown(e);
+              panDown(e);
+            }}
+            onPointerMove={panMove}
+            onPointerUp={(e) => {
+              pan = undefined;
+              pressUp(e);
+            }}
+            onPointerCancel={() => {
+              press = undefined;
+              pan = undefined;
+            }}
           />
+          </div>
           <Show when={phoneControl()}>
             <div class="row screen-keys">
               <button

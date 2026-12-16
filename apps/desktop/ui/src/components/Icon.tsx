@@ -9,6 +9,9 @@ import type { Component } from "solid-js";
 import type { LucideProps } from "lucide-solid";
 import ActivityIcon from "lucide-solid/icons/activity";
 import ListIcon from "lucide-solid/icons/list";
+import ZoomInIcon from "lucide-solid/icons/zoom-in";
+import ZoomOutIcon from "lucide-solid/icons/zoom-out";
+import RotateCwSquareIcon from "lucide-solid/icons/rotate-cw-square";
 import ChevronDownIcon from "lucide-solid/icons/chevron-down";
 import ChevronRightIcon from "lucide-solid/icons/chevron-right";
 import CircleCheckIcon from "lucide-solid/icons/circle-check";
@@ -237,6 +240,9 @@ const ICONS = {
   play: PlayIcon,
   pause: PauseIcon,
   file: FileIcon,
+  "zoom-in": ZoomInIcon,
+  "zoom-out": ZoomOutIcon,
+  rotate: RotateCwSquareIcon,
 } satisfies Record<string, Component<LucideProps>>;
 
 export type IconName = keyof typeof ICONS;

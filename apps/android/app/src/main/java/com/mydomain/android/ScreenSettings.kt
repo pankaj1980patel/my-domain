@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.Surface
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.mydomain.android.core.Core
@@ -21,8 +22,8 @@ import org.json.JSONObject
  *
  * In the status: `brightness`, `auto_brightness`, `screen_timeout_s`,
  * `auto_rotate`, and `write_settings` (whether this app may change them).
- * The `screen_settings {brightness?, auto_brightness?, timeout_s?, rotate?}`
- * action changes the ones it names.
+ * The `screen_settings {brightness?, auto_brightness?, timeout_s?, rotate?,
+ * orientation? (portrait | landscape | auto)}` action changes the ones it names.
  *
  * Reading these needs nothing; changing them needs "Modify system settings"
  * (WRITE_SETTINGS), which only the user can grant, on a system screen.
@@ -128,6 +129,18 @@ object ScreenSettings {
         }
         if (args.has("rotate")) {
             put(Settings.System.ACCELEROMETER_ROTATION, if (args.optBoolean("rotate")) 1 else 0)
+        }
+        // Turned from a computer: auto-rotate off, the screen held that way
+        // (apps that fix their own orientation keep it).
+        when (args.optString("orientation")) {
+            "portrait", "landscape" -> {
+                put(Settings.System.ACCELEROMETER_ROTATION, 0)
+                put(
+                    Settings.System.USER_ROTATION,
+                    if (args.optString("orientation") == "landscape") Surface.ROTATION_90 else Surface.ROTATION_0,
+                )
+            }
+            "auto" -> put(Settings.System.ACCELEROMETER_ROTATION, 1)
         }
         return ok
     }

@@ -2489,6 +2489,41 @@ input[type="checkbox"][role="switch"]:checked::after {
 .screen-keys {
   justify-content: center;
 }
+/* Zoom and rotate, over the picture. */
+.screen-tools {
+  justify-content: center;
+  gap: 4px;
+}
+.screen-zoom-level {
+  min-width: 4.5em;
+  font-variant-numeric: tabular-nums;
+}
+/* The picture's frame: zoomed in, it scrolls (or drags) inside it. */
+.screen-scroll {
+  max-width: 100%;
+  max-height: 70vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.screen-stage-full .screen-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: calc(100vh - 160px);
+}
+.screen-scroll .screen-view {
+  margin: 0;
+}
+.screen-stage .screen-zoomed .screen-view {
+  max-width: none;
+  max-height: none;
+  height: auto;
+}
+.screen-pan {
+  cursor: grab;
+}
+.screen-pan:active {
+  cursor: grabbing;
+}
 
 /* ---------------------------------------------------------------------------
    Phone audio: a phone's media audio on this computer (PhoneAudioTile).
