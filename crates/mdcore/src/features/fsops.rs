@@ -175,7 +175,7 @@ fn dir_in<P: Platform>(ctx: &NetCtx<P>, root: &str, path: &str) -> Result<PathBu
     let mut full = base.clone();
     full.extend(parts);
     let real = std::fs::canonicalize(&full).map_err(|_| "not found".to_string())?;
-    if !real.starts_with(&base) {
+    if !real.starts_with(&base) || super::browse::off_limits(&real) {
         return Err("not found".into());
     }
     if !real.is_dir() {
@@ -200,6 +200,9 @@ fn item_in<P: Platform>(ctx: &NetCtx<P>, root: &str, path: &str) -> Result<PathB
         return Err("not found".into());
     }
     let full = parent.join(last);
+    if super::browse::off_limits(&full) {
+        return Err("not found".into());
+    }
     let meta = std::fs::symlink_metadata(&full).map_err(|_| "not found".to_string())?;
     if meta.file_type().is_symlink() {
         return Err("not found".into());

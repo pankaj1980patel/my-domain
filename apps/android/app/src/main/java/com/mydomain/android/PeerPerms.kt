@@ -136,7 +136,8 @@ object PeerPerms {
     /** Computer [from] refused [perm] to this phone: say why, once in a
      *  while. */
     fun onRefused(ctx: Context, from: String, perm: String) {
-        if (!PermsPlan.known(perm) || !said.due(from, perm, System.currentTimeMillis())) return
+        // Only what a computer refuses this phone (never the camera's own).
+        if (!PermsPlan.known(perm) || perm == PermsPlan.CAMERA_LOCKED || !said.due(from, perm, System.currentTimeMillis())) return
         val name = Core.peerName(from)
         val res = when (perm) {
             PermsPlan.CONTROL -> R.string.perm_refused_control

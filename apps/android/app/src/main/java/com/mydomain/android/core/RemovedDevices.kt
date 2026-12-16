@@ -37,6 +37,8 @@ object RemovedDevices {
     suspend fun remove(node: String) {
         try {
             Core.call { e -> e.removeDevice(node) }
+            // What you opened on it no longer counts as "frequently used".
+            FrequentUse.forget(Core.app, node)
         } finally {
             runCatching { load() }
         }

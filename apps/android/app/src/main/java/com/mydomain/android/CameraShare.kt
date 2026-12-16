@@ -237,6 +237,8 @@ class CameraShareService : Service() {
     private var screenOff: BroadcastReceiver? = null
     /** The computers it's shown to (node ids). */
     private val viewers = java.util.concurrent.CopyOnWriteArraySet<String>()
+    /** When the "allow once"s of [viewers] were last kept alive. */
+    private var lastOnceKept = 0L
     /** Who asked for the photo being taken. */
     private val photoFor = java.util.concurrent.CopyOnWriteArraySet<String>()
     @Volatile private var front = false
@@ -514,6 +516,12 @@ class CameraShareService : Service() {
                 return
             }
             lastWatched = now
+            // An "allow once" to see it locked lasts while it's watched
+            // (the core lets one go after a while unused).
+            if (now - lastOnceKept > ONCE_KEEP_MS) {
+                lastOnceKept = now
+                to.forEach { PeerPerms.cameraLockedNow(it) }
+            }
             val (w, h) = image.width to image.height
             val pl = image.planes
             val nv21 = CameraFrames.toNv21(
@@ -635,6 +643,9 @@ class CameraShareService : Service() {
         /** Stop this long after the computers stopped watching (a watch that
          *  isn't renewed runs out after 25 s: a lost link ends here too). */
         private const val IDLE_MS = 5_000L
+        /** How often an "allow once" to see it locked is kept alive (the core
+         *  lets one go after 10 minutes unused). */
+        private const val ONCE_KEEP_MS = 60_000L
 
         /** The camera shown now, if any. */
         @Volatile

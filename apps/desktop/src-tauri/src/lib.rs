@@ -1954,6 +1954,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         peer_perms::all_permissions,
         peer_perms::set_peer_permission,
         peer_perms::request_peer_permission,
+        notify::take_pending_open,
         peer_perms::permission_answer,
         peer_perms::permission_notice,
         peer_perms::dismiss_permission_notice,

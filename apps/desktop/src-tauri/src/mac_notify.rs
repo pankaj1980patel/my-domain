@@ -17,12 +17,14 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
+use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
+use objc2::runtime::{Bool, ProtocolObject};
 use objc2::{define_class, msg_send, AllocAnyThread};
-use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
+use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSString};
 use objc2_user_notifications::{
-    UNMutableNotificationContent, UNNotificationRequest, UNNotificationResponse,
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
+    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
     UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use tauri::{AppHandle, Emitter};
@@ -51,6 +53,13 @@ pub fn init(app: &AppHandle) {
     center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     // The center holds its delegate weakly: kept for the app's life.
     std::mem::forget(delegate);
+    // Never asked: macOS's prompt now, as the old notifications did on
+    // their first one (once answered, this asks nothing).
+    let asked = RcBlock::new(|_granted: Bool, _err: *mut NSError| {});
+    center.requestAuthorizationWithOptions_completionHandler(
+        UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+        &asked,
+    );
 }
 
 define_class!(
@@ -75,6 +84,20 @@ define_class!(
             }
             done.call(());
         }
+
+        // Shown while this app is in front too: whoever posts decides
+        // (chat messages aren't posted while the window is focused).
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn will_present(
+            &self,
+            _center: &UNUserNotificationCenter,
+            _notification: &UNNotification,
+            done: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+        ) {
+            done.call((UNNotificationPresentationOptions::Banner
+                | UNNotificationPresentationOptions::List
+                | UNNotificationPresentationOptions::Sound,));
+        }
     }
 );
 
@@ -93,10 +116,15 @@ fn clicked(app: &AppHandle, open: Open) {
         Open::Chat(node) => (node, Some("messages"), Some("chat")),
         Open::Device(node) => (node, None, None),
     };
-    let _ = app.emit(
-        "open-device",
-        serde_json::json!({ "node_id": node, "tab": tab, "tile": tile }),
-    );
+    let open = crate::notify::PendingOpen {
+        node_id: node,
+        tab: tab.map(str::to_string),
+        tile: tile.map(str::to_string),
+    };
+    // Kept for a window that isn't listening yet (a click that started the
+    // app): it takes it once it's up (`take_pending_open`).
+    crate::notify::set_pending_open(open.clone());
+    let _ = app.emit("open-device", open);
 }
 
 /// The request identifier: unique, with where a click goes after `#`.
@@ -141,7 +169,12 @@ pub fn post(title: &str, subtitle: Option<&str>, body: &str, open: &Open) -> boo
         None,
     );
     let center = UNUserNotificationCenter::currentNotificationCenter();
-    center.addNotificationRequest_withCompletionHandler(&request, None);
+    let failed = RcBlock::new(|err: *mut NSError| {
+        if !err.is_null() {
+            eprintln!("[notify] macOS didn't take a notification");
+        }
+    });
+    center.addNotificationRequest_withCompletionHandler(&request, Some(&failed));
     true
 }
 

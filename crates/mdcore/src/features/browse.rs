@@ -66,6 +66,40 @@ pub fn path_parts(path: &str) -> Option<Vec<&str>> {
     Some(parts)
 }
 
+/// The OS's own folders in the home folder, never shown or touched from
+/// another device even when the whole home folder is shared: macOS
+/// `~/Library` (keychains, mail, messages, browser data) and Windows
+/// `AppData`.
+const SYSTEM_FOLDERS: [&str; 2] = ["Library", "AppData"];
+
+/// This user's home folder (its real path), if known.
+fn home() -> Option<&'static Path> {
+    static HOME: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let h = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+        std::fs::canonicalize(h).ok()
+    })
+    .as_deref()
+}
+
+/// `path` (a real path) is one of the OS's own folders in `home`, or
+/// inside one.
+pub fn in_system_folder(path: &Path, home: Option<&Path>) -> bool {
+    let Some(home) = home else { return false };
+    let Ok(rest) = path.strip_prefix(home) else {
+        return false;
+    };
+    rest.components().next().is_some_and(|c| {
+        let name = c.as_os_str().to_string_lossy();
+        SYSTEM_FOLDERS.iter().any(|s| s.eq_ignore_ascii_case(&name))
+    })
+}
+
+/// [`in_system_folder`] for this user's home folder.
+pub fn off_limits(path: &Path) -> bool {
+    in_system_folder(path, home())
+}
+
 /// The real path of `path` inside shared folder `root`, if it exists and is
 /// inside it (after following any links).
 fn resolve<P: Platform>(ctx: &NetCtx<P>, root: &str, path: &str) -> Result<PathBuf, String> {
@@ -84,7 +118,7 @@ fn resolve<P: Platform>(ctx: &NetCtx<P>, root: &str, path: &str) -> Result<PathB
         full.push(p);
     }
     let real = std::fs::canonicalize(&full).map_err(|_| "not found")?;
-    if !real.starts_with(&base) {
+    if !real.starts_with(&base) || off_limits(&real) {
         return Err("not found".into());
     }
     Ok(real)
@@ -121,6 +155,9 @@ fn read_folder(dir: &Path) -> Result<Vec<RemoteEntry>, String> {
         let Ok(kind) = entry.file_type() else {
             continue;
         };
+        if kind.is_dir() && off_limits(&dir.join(&name)) {
+            continue;
+        }
         if kind.is_symlink() || !(kind.is_dir() || kind.is_file()) {
             continue;
         }
@@ -276,6 +313,19 @@ impl<P: Platform> ControlHandler<P> for BrowseHandler {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_os_folders_in_home_stay_out_of_reach() {
+        let home = Path::new("/Users/me");
+        assert!(super::in_system_folder(Path::new("/Users/me/Library"), Some(home)));
+        assert!(super::in_system_folder(Path::new("/Users/me/Library/Keychains/x"), Some(home)));
+        assert!(super::in_system_folder(Path::new("/Users/me/appdata/Roaming"), Some(home)));
+        assert!(!super::in_system_folder(Path::new("/Users/me/Documents/Library"), Some(home)));
+        assert!(!super::in_system_folder(Path::new("/Users/me/Documents"), Some(home)));
+        assert!(!super::in_system_folder(Path::new("/Users/me"), Some(home)));
+        assert!(!super::in_system_folder(Path::new("/Users/me/Library"), None));
+    }
+
     use super::*;
 
     #[test]

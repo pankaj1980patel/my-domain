@@ -18,7 +18,20 @@ class FrequentPlanTest {
         var u = emptyList<FrequentPlan.Use>()
         repeat(10) { u = FrequentPlan.record(u, "phone", "files", 0) }
         repeat(3) { u = FrequentPlan.record(u, "tv", "remote", 90 * day) }
-        assertEquals(listOf("remote", "files"), FrequentPlan.top(u, 90 * day, 4).map { it.feature })
+        // Ten opens three months ago have faded out of "frequent" altogether.
+        assertEquals(listOf("remote"), FrequentPlan.top(u, 90 * day, 4).map { it.feature })
+        // A month after, they still rank by what's left of them.
+        repeat(10) { u = FrequentPlan.record(u, "phone", "files", 90 * day) }
+        assertEquals(listOf("files", "remote"), FrequentPlan.top(u, 90 * day, 4).map { it.feature })
+    }
+
+    @Test fun oneOpenDoesNotBringBackOldHeavyUse() {
+        var u = emptyList<FrequentPlan.Use>()
+        repeat(50) { u = FrequentPlan.record(u, "phone", "files", 0) }
+        repeat(3) { u = FrequentPlan.record(u, "tv", "remote", 180 * day) }
+        // Months later, one more open of the old favourite: it weighs about 1.
+        u = FrequentPlan.record(u, "phone", "files", 180 * day + 1)
+        assertEquals(listOf("remote"), FrequentPlan.top(u, 180 * day + 1, 4).map { it.feature })
     }
 
     @Test fun keepFiltersAndLimit() {

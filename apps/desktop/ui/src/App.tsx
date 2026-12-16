@@ -264,7 +264,16 @@ export default function App() {
   setHelpOpener((topic) => go({ name: "help", topic }));
   // The tray's "Open" on a device jumps to that device's page.
   onMount(() => {
-    const off = onOpenDevice((node, tab, tile) => openDevice(node, tab, tile));
+    const off = onOpenDevice((node, tab, tile) => {
+      // Heard live: drop the copy kept for a window that wasn't up yet.
+      commands.takePendingOpen().catch(() => {});
+      openDevice(node, tab, tile);
+    });
+    // A click on a pop-up that started the app came before this listened.
+    commands
+      .takePendingOpen()
+      .then((p) => p && openDevice(p.node_id, p.tab ?? undefined, p.tile ?? undefined))
+      .catch(() => {});
     onCleanup(() => off.then((f) => f()));
   });
   // Links downloaded on a device (either way), and the "Download on…" picker.

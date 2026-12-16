@@ -226,6 +226,35 @@ pub fn post_chat_if_away(app: &AppHandle, node: Option<&str>, title: &str, body:
     show_plain(app, title, body);
 }
 
+/// Where a click on a pop-up asked the window to go (a device, at a tab
+/// and tile), until the window takes it.
+#[derive(Clone, Debug, serde::Serialize, specta::Type)]
+pub struct PendingOpen {
+    pub node_id: String,
+    pub tab: Option<String>,
+    pub tile: Option<String>,
+}
+
+static PENDING_OPEN: std::sync::Mutex<Option<(PendingOpen, std::time::Instant)>> =
+    std::sync::Mutex::new(None);
+
+/// How long a click waits for the window to take it.
+const PENDING_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub fn set_pending_open(open: PendingOpen) {
+    if let Ok(mut p) = PENDING_OPEN.lock() {
+        *p = Some((open, std::time::Instant::now()));
+    }
+}
+
+/// The window is up (or just went there): what a click asked for, once.
+#[tauri::command]
+#[specta::specta]
+pub fn take_pending_open() -> Option<PendingOpen> {
+    let taken = PENDING_OPEN.lock().ok()?.take()?;
+    (taken.1.elapsed() < PENDING_FOR).then_some(taken.0)
+}
+
 /// The main window isn't focused.
 pub fn away(app: &AppHandle) -> bool {
     !app.get_webview_window("main")

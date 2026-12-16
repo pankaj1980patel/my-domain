@@ -125,10 +125,20 @@ internal fun ChatTile(node: String, found: Long? = null) {
 
     // On screen: no notification for this chat, and the one shown goes.
     val notifCtx = LocalContext.current
-    DisposableEffect(node) {
+    @Suppress("DEPRECATION")
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(node, lifecycle) {
         Core.chatOnScreen = node
         ChatNotifs.seen(notifCtx, node)
-        onDispose { if (Core.chatOnScreen == node) Core.chatOnScreen = null }
+        // Back to the app with this chat open: what came meanwhile is seen.
+        val back = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) ChatNotifs.seen(notifCtx, node)
+        }
+        lifecycle.addObserver(back)
+        onDispose {
+            lifecycle.removeObserver(back)
+            if (Core.chatOnScreen == node) Core.chatOnScreen = null
+        }
     }
     val state = rememberLazyListState()
     val lastTs = thread.lastOrNull()?.ts

@@ -228,9 +228,18 @@ fn save<P: Platform>(ctx: &NetCtx<P>, perm: Perm, set: &BTreeSet<String>) {
 
 /// Say in this device's status (and `addr_update`) that it reads
 /// `perm_refused`.
-pub fn extend_status<P: Platform>(_ctx: &NetCtx<P>, status: &mut Value) {
+pub fn extend_status<P: Platform>(ctx: &NetCtx<P>, status: &mut Value) {
     status[FLAG] = VERSION.into();
-    status[ASK_FLAG] = ASK_VERSION.into();
+    if takes_requests(ctx) {
+        status[ASK_FLAG] = ASK_VERSION.into();
+    }
+}
+
+/// What may be asked for (`ASKABLE`, the camera while locked) is a phone's:
+/// a computer neither takes `perm_request` nor says it does (it has no ask
+/// to show for it).
+fn takes_requests<P: Platform>(ctx: &NetCtx<P>) -> bool {
+    ctx.platform.shares_camera()
 }
 
 /// `node` said (its status' `perm_ask`) whether it takes `perm_request`.
@@ -252,8 +261,12 @@ pub fn request<P: Platform>(ctx: &NetCtx<P>, node: &str, perm: Perm) -> crate::R
     if !super::known(ctx, node) {
         return Err(CoreError::PeerNotFound);
     }
-    if !st(ctx).asks.lock().get(node).copied().unwrap_or(false) {
-        return Err(CoreError::Unsupported("perm_request"));
+    match st(ctx).asks.lock().get(node).copied() {
+        Some(true) => {}
+        // It said, in its status, that it doesn't take it (older app).
+        Some(false) => return Err(CoreError::Unsupported("perm_request")),
+        // Its status hasn't come yet (offline, or just connected).
+        None => return Err(CoreError::NoLink("no word from it yet".into())),
     }
     let me = ctx.identity.lock().node_id.clone();
     let msg = json!({ "type": "perm_request", "from": me, "perm": perm.as_str() });
@@ -562,7 +575,8 @@ impl<P: Platform> ControlHandler<P> for PermsHandler {
         if msg.kind() == "perm_request" {
             // Ask the owner (not too often, not after a recent "Don't
             // allow"); nothing to ask if it's allowed always already.
-            if ASKABLE.contains(&perm) && !always(ctx, perm, &from) {
+            // (`allowed` also keeps a live "once" alive.)
+            if takes_requests(ctx) && ASKABLE.contains(&perm) && !allowed(ctx, perm, &from) {
                 refuse(ctx, perm, &from, false);
             }
             return;

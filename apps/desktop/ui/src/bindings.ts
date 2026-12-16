@@ -558,6 +558,8 @@ export const commands = {
 	 *  answers there): "camera_locked", its camera while it's locked.
 	 */
 	requestPeerPermission: (nodeId: string, perm: string) => typedError<null, string>(__TAURI_INVOKE("request_peer_permission", { nodeId, perm })),
+	/**  The window is up (or just went there): what a click asked for, once. */
+	takePendingOpen: () => __TAURI_INVOKE<PendingOpen_Serialize | null>("take_pending_open"),
 	/**  The owner's answer to `permission-ask`: "once", "always" or "deny". */
 	permissionAnswer: (nodeId: string, perm: string, answer: string) => typedError<null, string>(__TAURI_INVOKE("permission_answer", { nodeId, perm, answer })),
 	/**  After the upgrade: what was on for every device and is now off. */
@@ -3558,6 +3560,32 @@ export type Peer_Serialize = {
 	ipv6?: string,
 	/**  Public `ip:port` the peer's router forwards to its QUIC port (UPnP). */
 	mapped_quic?: string,
+};
+
+/**
+ *  Where a click on a pop-up asked the window to go (a device, at a tab
+ *  and tile), until the window takes it.
+ */
+export type PendingOpen = PendingOpen_Serialize | PendingOpen_Deserialize;
+
+/**
+ *  Where a click on a pop-up asked the window to go (a device, at a tab
+ *  and tile), until the window takes it.
+ */
+export type PendingOpen_Deserialize = {
+	node_id: string,
+	tab?: string | null,
+	tile?: string | null,
+};
+
+/**
+ *  Where a click on a pop-up asked the window to go (a device, at a tab
+ *  and tile), until the window takes it.
+ */
+export type PendingOpen_Serialize = {
+	node_id: string,
+	tab: string | null,
+	tile: string | null,
 };
 
 /**

@@ -44,7 +44,11 @@ object ChatNotifs {
         if (node.isEmpty() || text.isBlank()) return
         if (Core.visible && Core.chatOnScreen == node) return
         val app = ctx.applicationContext
+        val nm = app.getSystemService(NotificationManager::class.java)
+        // Swiped away (or tapped): its messages were seen; start again.
+        val stillShown = runCatching { nm?.activeNotifications?.any { it.id == idOf(node) } == true }.getOrDefault(true)
         val lines = synchronized(shown) {
+            if (!stillShown) shown.remove(node)
             val q = shown.getOrPut(node) { ArrayDeque() }
             q.addLast(text to System.currentTimeMillis())
             while (q.size > KEEP) q.removeFirst()
@@ -73,7 +77,7 @@ object ChatNotifs {
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
-        runCatching { app.getSystemService(NotificationManager::class.java)?.notify(id, n) }
+        runCatching { nm?.notify(id, n) }
     }
 
     /** The chat with [node] is on screen: its notice goes. */

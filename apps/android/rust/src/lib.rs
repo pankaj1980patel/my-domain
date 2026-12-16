@@ -70,6 +70,10 @@ impl Platform for AndroidPlatform {
     fn platform_kind(&self) -> &'static str {
         "android"
     }
+    // Its camera on your computers (CameraShare.kt), asked about here.
+    fn shares_camera(&self) -> bool {
+        true
+    }
     fn iface_mode(&self) -> IfaceMode {
         IfaceMode::Single(self.iface_v4())
     }

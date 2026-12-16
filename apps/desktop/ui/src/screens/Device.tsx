@@ -920,7 +920,8 @@ function Ticks(props: { m: ChatMessage }) {
 
 const dayKey = (ts: number) => {
   const d = new Date(ts);
-  return d.getFullYear() * 1000 + Math.floor((d.getTime() - new Date(d.getFullYear(), 0, 1).getTime()) / 86_400_000);
+  // The local calendar day (not elapsed time, which a DST change shifts).
+  return d.getFullYear() * 10_000 + d.getMonth() * 100 + d.getDate();
 };
 
 /** Today, Yesterday, or the date, for the chip between days. */
@@ -989,7 +990,9 @@ export function ChatTile(props: { node: string }) {
   };
   // Enter sends, Shift+Enter is a new line (not while an input method is composing).
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    // Not the Enter that confirms an input method's composition (WebKit
+    // reports it after compositionend, as key code 229).
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       (e.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
     }
@@ -1526,8 +1529,11 @@ function ScreenTile(props: { node: string }) {
       // Lines (a mouse wheel on some systems) count as about 40 pixels.
       const unit = e.deltaMode === 1 ? 40 : 1;
       if (!wheelTimer) {
-        wheelAcc.x = spot(e.offsetX, el.clientWidth);
-        wheelAcc.y = spot(e.offsetY, el.clientHeight);
+        // Away from the edges, where a swipe is the phone's own gesture
+        // (notifications, Home, Back).
+        const inner = (v: number) => Math.max(1000, Math.min(9000, v));
+        wheelAcc.x = inner(spot(e.offsetX, el.clientWidth));
+        wheelAcc.y = inner(spot(e.offsetY, el.clientHeight));
       }
       wheelAcc.dx += e.deltaX * unit;
       wheelAcc.dy += e.deltaY * unit;
@@ -1659,6 +1665,7 @@ function ScreenTile(props: { node: string }) {
   window.addEventListener("keydown", leaveFull);
   onCleanup(() => {
     window.removeEventListener("keydown", leaveFull);
+    clearTimeout(wheelTimer);
     stop();
   });
 

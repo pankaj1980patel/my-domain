@@ -163,6 +163,10 @@ impl Platform for MockPlatform {
     fn shares_input(&self) -> bool {
         true
     }
+    // Test devices play both parts (computer and phone).
+    fn shares_camera(&self) -> bool {
+        true
+    }
     fn iface_mode(&self) -> IfaceMode {
         IfaceMode::Single(Ipv4Addr::LOCALHOST)
     }

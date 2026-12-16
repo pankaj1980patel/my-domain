@@ -15,13 +15,15 @@ import kotlin.math.pow
  * preferences, never backed up or sent.
  */
 object FrequentPlan {
-    data class Use(val node: String, val feature: String, val count: Int, val last: Long)
+    /** [count]: its weight as of [last], already faded (each open adds 1). */
+    data class Use(val node: String, val feature: String, val count: Double, val last: Long)
 
     /** A use counts half as much after two weeks. */
     const val HALF_LIFE_MS = 14L * 24 * 60 * 60 * 1000
 
-    /** Opened at least this often before it shows as "frequent". */
-    const val MIN_COUNT = 2
+    /** Weighs at least this much now before it shows as "frequent": opened
+     *  twice lately, or more often a while ago. */
+    const val MIN_WEIGHT = 1.5
 
     /** Kept at most this many (the least used go). */
     const val KEEP = 60
@@ -35,15 +37,16 @@ object FrequentPlan {
     fun record(uses: List<Use>, node: String, feature: String, now: Long): List<Use> {
         val old = uses.firstOrNull { it.node == node && it.feature == feature }
         val rest = uses.filter { it !== old }
-        val next = rest + Use(node, feature, (old?.count ?: 0) + 1, now)
+        // What it weighed until now (faded since its last open), plus this one.
+        val next = rest + Use(node, feature, (old?.let { score(it, now) } ?: 0.0) + 1, now)
         return next.sortedByDescending { score(it, now) }.take(KEEP)
     }
 
-    /** The [n] most used (opened [MIN_COUNT] times or more), best first;
+    /** The [n] most used (weighing [MIN_WEIGHT] or more now), best first;
      *  only those [keep] says yes to (a device still there, a feature it
      *  still offers). */
     fun top(uses: List<Use>, now: Long, n: Int, keep: (Use) -> Boolean = { true }): List<Use> =
-        uses.filter { it.count >= MIN_COUNT && keep(it) }
+        uses.filter { score(it, now) >= MIN_WEIGHT && keep(it) }
             .sortedWith(compareByDescending<Use> { score(it, now) }.thenByDescending { it.last })
             .take(n)
 
@@ -56,7 +59,7 @@ object FrequentPlan {
     fun decode(s: String?): List<Use> = s.orEmpty().lines().mapNotNull { line ->
         val p = line.split('\t')
         if (p.size != 4 || p[0].isEmpty() || p[1].isEmpty()) return@mapNotNull null
-        val count = p[2].toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+        val count = p[2].toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() } ?: return@mapNotNull null
         Use(p[0], p[1], count, p[3].toLongOrNull() ?: return@mapNotNull null)
     }
 }
@@ -82,6 +85,16 @@ object FrequentUse {
         if (feature == DeviceFeature.Settings || node.isEmpty()) return
         ensure(ctx)
         uses = FrequentPlan.record(uses, node, feature.key, System.currentTimeMillis())
+        prefs(ctx).edit().putString(PREF, FrequentPlan.encode(uses)).apply()
+        version++
+    }
+
+    /** [node] was removed from your devices: its uses go. */
+    fun forget(ctx: Context, node: String) {
+        ensure(ctx)
+        val left = FrequentPlan.forget(uses, node)
+        if (left.size == uses.size) return
+        uses = left
         prefs(ctx).edit().putString(PREF, FrequentPlan.encode(uses)).apply()
         version++
     }

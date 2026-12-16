@@ -162,8 +162,11 @@ object FileActions {
         val now = System.currentTimeMillis()
         val last = deniedAt[from]
         if (last != null && now - last < 10 * 60_000L) return
-        deniedAt[from] = now
         val app = ctx.applicationContext
+        // Notifications off: the Activity entry is the way to it; say it
+        // again once they're on.
+        if (!androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled()) return
+        deniedAt[from] = now
         val pi = PendingIntent.getActivity(app, notifId("browse-denied"), accessPage(app), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(app, CH_FILES)
             .setSmallIcon(android.R.drawable.stat_sys_warning)

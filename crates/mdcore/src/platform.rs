@@ -68,6 +68,13 @@ pub trait Platform: Send + Sync + 'static {
         false
     }
 
+    /// This device shows its camera to your other devices and asks its
+    /// owner about it (a phone): it takes `perm_request` for the camera
+    /// while locked (`features::perms`). Default: no.
+    fn shares_camera(&self) -> bool {
+        false
+    }
+
     // --- network ---
     /// Interface strategy for multicast + LAN sweep. Re-queried on network change.
     fn iface_mode(&self) -> IfaceMode;
