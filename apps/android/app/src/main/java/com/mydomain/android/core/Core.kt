@@ -260,6 +260,9 @@ object Core {
 
     /** The latest snapshot of each computer screen being watched. */
     val screens = mutableStateMapOf<String, ImageBitmap>()
+    /** node id -> where the pointer is on that screen, as it says
+     *  (`screen-cursor`): x, y 0 to 10000, and its size in pointer units. */
+    val cursors = mutableStateMapOf<String, IntArray>()
     /** node id -> how a media stream with it stands (nearby media mode:
      *  the "Nearby · low latency" badge and the latency). */
     val nearby = mutableStateMapOf<String, NearbyBadge.State>()
@@ -651,6 +654,15 @@ object Core {
             val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return
             val from = o.optString("from")
             onMain { screens[from] = bmp }
+            return
+        }
+        // Where a watched computer's pointer is: many times a second, so
+        // kept out of the logs too.
+        if (name == "screen-cursor") {
+            val o = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return
+            val at = intArrayOf(o.optInt("x"), o.optInt("y"), o.optInt("w"), o.optInt("h"))
+            val from = o.optString("from")
+            onMain { cursors[from] = at }
             return
         }
         // A device's wallpaper look: its picture decoded here, off the main
@@ -1474,6 +1486,11 @@ object Core {
     /** Press "enter", "backspace", "left", "right", "up", "down" or "esc" on [node]. */
     suspend fun inputKey(node: String, key: String) = call { it.inputKey(node, key) }
 
+    /** Press [key] (a USB HID code; 0: none) on [node] with the modifier
+     *  keys [mods] (HID codes) held round it: the full keyboard. */
+    suspend fun inputCombo(node: String, mods: List<Int>, key: Int) =
+        call { it.inputCombo(node, mods.map { m -> m.toUShort() }, key.toUShort()) }
+
     /**
      * Send the picture on this phone's clipboard to [node]'s clipboard (as a
      * PNG). False when the clipboard holds no picture. Reading the clipboard
@@ -1557,6 +1574,11 @@ object Core {
     /** Start ([on]) or stop watching [node]'s screen; null when it went out. */
     fun screenWatch(node: String, on: Boolean): Throwable? =
         runCatching { engine()?.screenWatch(node, on) }.exceptionOrNull()
+
+    /** [screenWatch], asking for a picture [quality] ("low", "medium",
+     *  "high") and [speed] ("slow", "normal", "fast"). */
+    fun screenWatchWith(node: String, on: Boolean, quality: String, speed: String): Throwable? =
+        runCatching { engine()?.screenWatchWith(node, on, quality, speed) }.exceptionOrNull()
 
     /** Put [node]'s pointer at [x], [y] (0 to 10000 across its screen). */
     suspend fun inputPoint(node: String, x: Int, y: Int) =

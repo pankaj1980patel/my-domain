@@ -2038,6 +2038,13 @@ impl MdEngine {
         Ok(self.inner.input_key(&node_id, &key)?)
     }
 
+    /// Press `key` (a USB HID usage code) on a computer with modifiers
+    /// `mods` (HID codes) held: the phone's full keyboard. `key` 0: just
+    /// the modifiers.
+    pub fn input_combo(&self, node_id: String, mods: Vec<u16>, key: u16) -> MdResult<()> {
+        Ok(self.inner.input_combo(&node_id, &mods, key)?)
+    }
+
     /// A press on another phone's picture of its screen: from (`x`, `y`)
     /// down to (`x2`, `y2`) up, in ten-thousandths of the picture, held `ms`
     /// milliseconds. Core decides: a tap, a long press or a swipe. That
@@ -2364,6 +2371,12 @@ impl MdEngine {
     /// there's no link (and starts connecting).
     pub fn screen_watch(&self, node_id: String, on: bool) -> MdResult<()> {
         Ok(self.inner.screen_watch(&node_id, on)?)
+    }
+
+    /// `screen_watch`, asking for a picture `quality` ("low", "medium",
+    /// "high") and `speed` ("slow", "normal", "fast").
+    pub fn screen_watch_with(&self, node_id: String, on: bool, quality: String, speed: String) -> MdResult<()> {
+        Ok(self.inner.screen_watch_with(&node_id, on, &quality, &speed)?)
     }
 
     /// Put a computer's pointer at a spot on its screen: `x`, `y` from 0 to

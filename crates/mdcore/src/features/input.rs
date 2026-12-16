@@ -9,7 +9,9 @@
 //! `{"kind": "text", "text"}`, `{"kind": "key", "key": "enter" |
 //! "backspace" | "left" | "right" | "up" | "down" | "esc"}` or
 //! `{"kind": "gesture", "fingers": 3 | 4, "dir": "left" | "right" | "up" |
-//! "down"}` (a multi-finger swipe; the computer picks its own shortcut) or
+//! "down"}` (a multi-finger swipe; the computer picks its own shortcut),
+//! `{"kind": "key_code", "code", "down"}` (any key by its USB HID usage
+//! code, the phone's full keyboard; see `Engine::input_combo`) or
 //! `{"kind": "point", "x", "y"}` (the pointer to a spot on the screen, in
 //! ten-thousandths of its width and height).
 //!
@@ -186,6 +188,8 @@ pub fn clean(events: Vec<InputEvent>) -> Vec<InputEvent> {
                 (!text.is_empty()).then_some(InputEvent::Text { text })
             }
             InputEvent::Gesture { fingers, .. } if !(3..=4).contains(&fingers) => None,
+            // The keyboard page's codes only (up to the right GUI key).
+            InputEvent::KeyCode { code, .. } if code == 0 || code > 0xE7 => None,
             InputEvent::Point { x, y } => Some(InputEvent::Point {
                 x: x.min(POINT_SCALE),
                 y: y.min(POINT_SCALE),
@@ -354,6 +358,21 @@ impl<P: Platform> ControlHandler<P> for InputHandler {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn key_codes_only_from_the_keyboard_page() {
+        use crate::model::InputEvent::KeyCode;
+        let got = super::clean(vec![
+            KeyCode { code: 0xE3, down: true },
+            KeyCode { code: 0x06, down: true },
+            KeyCode { code: 0, down: true },
+            KeyCode { code: 0xE8, down: true },
+        ]);
+        assert_eq!(got, vec![KeyCode { code: 0xE3, down: true }, KeyCode { code: 0x06, down: true }]);
+        // It travels as `key_code`.
+        let json = serde_json::to_value(KeyCode { code: 4, down: false }).unwrap();
+        assert_eq!(json, serde_json::json!({"kind": "key_code", "code": 4, "down": false}));
+    }
+
     use super::*;
     use crate::model::{InputKey, MouseButton, SwipeDir};
 

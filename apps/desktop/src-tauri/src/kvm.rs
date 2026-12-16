@@ -993,8 +993,9 @@ fn enigo_button(b: u8) -> Option<Button> {
     }
 }
 
-/// Press or release this OS's key for a HID usage.
-fn press(en: &mut Enigo, hid: u16, dir: Direction) -> Result<(), enigo::InputError> {
+/// Press or release this OS's key for a HID usage (also the phone's
+/// keyboard, `remote_input`).
+pub(crate) fn press(en: &mut Enigo, hid: u16, dir: Direction) -> Result<(), enigo::InputError> {
     #[cfg(target_os = "macos")]
     if let Some(code) = kvm_keys::to_mac(hid) {
         return en.raw(code, dir);

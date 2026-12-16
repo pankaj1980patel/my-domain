@@ -47,6 +47,29 @@ impl<P: Platform> Engine<P> {
         self.send_input(node_id, vec![InputEvent::Key { key }])
     }
 
+    /// Press `key` (a USB HID usage code, keyboard page) on a computer with
+    /// the modifier keys `mods` held (HID codes too, 0xE0 to 0xE7): all of
+    /// them down, `key` down and up, then the modifiers up, in one message.
+    /// `key` 0 presses just the modifiers (the Windows key alone). Codes
+    /// outside the keyboard page are refused.
+    pub fn input_combo(&self, node_id: &str, mods: &[u16], key: u16) -> crate::Result<()> {
+        if mods.len() > 8 || mods.iter().chain([&key]).any(|c| *c > 0xE7) {
+            return Err(CoreError::InvalidInput("not a key code".into()));
+        }
+        let mut events = Vec::new();
+        let down = |code: u16, down: bool| InputEvent::KeyCode { code, down };
+        events.extend(mods.iter().map(|m| down(*m, true)));
+        if key != 0 {
+            events.push(down(key, true));
+            events.push(down(key, false));
+        }
+        events.extend(mods.iter().rev().map(|m| down(*m, false)));
+        if events.is_empty() {
+            return Ok(());
+        }
+        self.send_input(node_id, events)
+    }
+
     /// Put a computer's pointer at a spot on its main screen: `x`, `y` in
     /// ten-thousandths of its width and height from the top left (see
     /// `features::input::POINT_SCALE`), e.g. where you tapped on a picture
@@ -179,6 +202,24 @@ impl<P: Platform> Engine<P> {
     /// link only (fails with `NoLink` and starts connecting otherwise).
     pub fn screen_watch(&self, node_id: &str, on: bool) -> crate::Result<()> {
         crate::features::screen::watch(&self.ctx, node_id, on)
+    }
+
+    /// Tell those watching this screen where its pointer is (see
+    /// `features::screen::send_cursor`); returns how many it went to.
+    pub fn screen_cursor(&self, x: u16, y: u16, w: u32, h: u32) -> usize {
+        crate::features::screen::send_cursor(&self.ctx, x, y, w, h)
+    }
+
+    /// `screen_watch`, asking for a picture `quality` ("low", "medium",
+    /// "high") and `speed` ("slow", "normal", "fast").
+    pub fn screen_watch_with(&self, node_id: &str, on: bool, quality: &str, speed: &str) -> crate::Result<()> {
+        crate::features::screen::watch_with(&self.ctx, node_id, on, Some((quality, speed)))
+    }
+
+    /// The best picture quality and speed those watching this screen asked
+    /// for: ("low" | "medium" | "high", "slow" | "normal" | "fast").
+    pub fn screen_wants(&self) -> (String, String) {
+        crate::features::screen::wants(&self.ctx)
     }
 
     /// The devices watching this screen now: while there are any, take

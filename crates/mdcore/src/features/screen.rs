@@ -5,8 +5,13 @@
 //! capture, after Android's own prompt every time). The core carries the
 //! messages; the host apps take and show the snapshots.
 //!
-//!   screen_watch { from, on }          viewer → watched device
+//!   screen_watch { from, on, cursor?, quality?, speed? }
+//!                                      viewer → watched device
 //!   screen_frame { from, seq, data }   watched device → viewer (data: base64 JPEG)
+//!   screen_cursor { from, x, y, w, h } watched computer → viewer: where its
+//!                                      pointer is (x, y in ten-thousandths
+//!                                      of the screen; w, h the screen's
+//!                                      size in its own pointer units)
 //!   screen_offer { from, on }          phone → computer: "I'm sharing my
 //!                                      screen with you, watch it" (`on`),
 //!                                      or "I stopped" (`!on`)
@@ -34,6 +39,14 @@
 //! - To a device whose QUIC link reads binary media frames, a frame goes as
 //!   one (the JPEG's bytes, not base64 twice over; `transport::media`); it
 //!   arrives as the same `CoreEvent::ScreenFrame`.
+//! - A viewer may ask for a picture `quality` ("low", "medium", "high")
+//!   and `speed` ("slow", "normal", "fast": how often one comes) in its
+//!   `screen_watch`; with several watching, the best asked for wins
+//!   (`wants`). Not said: medium and normal.
+//! - The pictures leave the pointer out: a viewer draws its own, where
+//!   `screen_cursor` says it is, many times a second (pictures come a few
+//!   times a second). Only to a viewer that asked for it (`cursor: true`
+//!   in its `screen_watch`): an older one would show it as a chat message.
 //! - A phone's camera rides the same messages with `source: "camera"`
 //!   (`features::camera`), to devices that said they know it.
 
@@ -66,6 +79,10 @@ pub const MAX_FRAME_BYTES: usize = 600 * 1024;
 pub struct Screen {
     /// Watching device -> when its watch ends.
     watchers: Mutex<HashMap<String, Instant>>,
+    /// Watchers that read `screen_cursor`.
+    cursor: Mutex<std::collections::HashSet<String>>,
+    /// Watcher -> the quality and speed it asked for (0 low/slow, 1, 2).
+    wants: Mutex<HashMap<String, (u8, u8)>>,
     seq: AtomicU64,
 }
 
@@ -104,6 +121,30 @@ pub fn watchers<P: Platform>(ctx: &NetCtx<P>) -> Vec<String> {
 /// Ask `node` to start (`on`) or stop sending its screen. Over the live link
 /// only; with none, fails with `NoLink`.
 pub fn watch<P: Platform>(ctx: &NetCtx<P>, node: &str, on: bool) -> crate::Result<()> {
+    watch_with(ctx, node, on, None)
+}
+
+/// The levels, worst to best.
+const QUALITIES: [&str; 3] = ["low", "medium", "high"];
+const SPEEDS: [&str; 3] = ["slow", "normal", "fast"];
+
+fn level(names: &[&str; 3], s: &str) -> Option<u8> {
+    names.iter().position(|n| *n == s).map(|i| i as u8)
+}
+
+/// As `watch`, asking for a picture `quality` and `speed` (see the module
+/// notes); unknown names are refused.
+pub fn watch_with<P: Platform>(
+    ctx: &NetCtx<P>,
+    node: &str,
+    on: bool,
+    wants: Option<(&str, &str)>,
+) -> crate::Result<()> {
+    if let Some((q, s)) = wants {
+        if level(&QUALITIES, q).is_none() || level(&SPEEDS, s).is_none() {
+            return Err(CoreError::InvalidInput(format!("not a quality and speed: {q}, {s}")));
+        }
+    }
     if !ctx.peers.lock().contains_key(node) {
         return Err(CoreError::PeerNotFound);
     }
@@ -117,8 +158,51 @@ pub fn watch<P: Platform>(ctx: &NetCtx<P>, node: &str, on: bool) -> crate::Resul
     send(
         ctx,
         node,
-        &json!({ "type": "screen_watch", "from": me, "on": on }).to_string(),
+        &{
+            let mut m = json!({ "type": "screen_watch", "from": me, "on": on, "cursor": true });
+            if let Some((q, s)) = wants {
+                m["quality"] = q.into();
+                m["speed"] = s.into();
+            }
+            m.to_string()
+        },
     )
+}
+
+/// The best quality and speed those watching now asked for ("medium",
+/// "normal" when none did).
+pub fn wants<P: Platform>(ctx: &NetCtx<P>) -> (String, String) {
+    let now = watchers(ctx);
+    let w = ctx.extras.screen.wants.lock();
+    let (q, s) = now
+        .iter()
+        .map(|n| w.get(n).copied().unwrap_or((1, 1)))
+        .fold(None, |best: Option<(u8, u8)>, (q, s)| {
+            Some(best.map_or((q, s), |(bq, bs)| (bq.max(q), bs.max(s))))
+        })
+        .unwrap_or((1, 1));
+    (QUALITIES[q as usize].to_string(), SPEEDS[s as usize].to_string())
+}
+
+/// Tell those watching (that read it) where this screen's pointer is: `x`,
+/// `y` in ten-thousandths of the screen from the top left, `w` x `h` the
+/// screen's size in pointer units. Returns how many it went to.
+pub fn send_cursor<P: Platform>(ctx: &NetCtx<P>, x: u16, y: u16, w: u32, h: u32) -> usize {
+    let mut to = watchers(ctx);
+    {
+        let want = ctx.extras.screen.cursor.lock();
+        to.retain(|n| want.contains(n));
+    }
+    if to.is_empty() {
+        return 0;
+    }
+    let me = ctx.identity.lock().node_id.clone();
+    let msg = json!({ "type": "screen_cursor", "from": me, "x": x, "y": y, "w": w, "h": h })
+        .to_string();
+    to.iter()
+        .filter(|n| ctx.ws_conns.lock().contains_key(*n))
+        .filter(|n| send(ctx, n, &msg).is_ok())
+        .count()
 }
 
 /// Tell `node` this device shares its screen with it (`on`: watch it), or
@@ -250,7 +334,7 @@ pub struct ScreenHandler;
 
 impl<P: Platform> ControlHandler<P> for ScreenHandler {
     fn kinds(&self) -> &'static [&'static str] {
-        &["screen_watch", "screen_frame", "screen_offer"]
+        &["screen_watch", "screen_frame", "screen_offer", "screen_cursor"]
     }
 
     fn handle(&self, ctx: &NetCtx<P>, msg: &ControlMsg) {
@@ -290,6 +374,27 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
                     }
                     was != on
                 };
+                {
+                    let mut w = ctx.extras.screen.wants.lock();
+                    let asked = level(&QUALITIES, msg.str("quality").as_str())
+                        .zip(level(&SPEEDS, msg.str("speed").as_str()));
+                    match asked {
+                        Some(qs) if on => {
+                            w.insert(from.clone(), qs);
+                        }
+                        _ => {
+                            w.remove(&from);
+                        }
+                    }
+                }
+                {
+                    let mut c = ctx.extras.screen.cursor.lock();
+                    if on && msg.json("cursor").as_bool() == Some(true) {
+                        c.insert(from.clone());
+                    } else {
+                        c.remove(&from);
+                    }
+                }
                 // A renewal is not news.
                 if started {
                     ctx.sink.emit(CoreEvent::ScreenWatch { from, on });
@@ -301,6 +406,17 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
                 from,
                 on: msg.json("on").as_bool().unwrap_or(false),
             }),
+            "screen_cursor" => {
+                let num = |k: &str| msg.json(k).as_u64().unwrap_or(0);
+                let scale = u64::from(super::input::POINT_SCALE);
+                ctx.sink.emit(CoreEvent::ScreenCursor {
+                    from,
+                    x: num("x").min(scale) as u16,
+                    y: num("y").min(scale) as u16,
+                    w: num("w").min(100_000) as u32,
+                    h: num("h").min(100_000) as u32,
+                });
+            }
             "screen_frame" => {
                 let data = msg.str("data");
                 if data.is_empty() || data.len() > MAX_FRAME_BYTES * 4 / 3 + 4 {

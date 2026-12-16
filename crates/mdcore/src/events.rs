@@ -528,6 +528,17 @@ pub enum CoreEvent {
         seq: u64,
         jpeg: String,
     },
+    /// Where the pointer is on a screen you're watching: `x`, `y` in
+    /// ten-thousandths of it from the top left; `w` x `h` its size in its
+    /// own pointer units (a move of `w` crosses it). Many times a second
+    /// while it moves; the pictures leave the pointer out, so draw it here.
+    ScreenCursor {
+        from: String,
+        x: u16,
+        y: u16,
+        w: u32,
+        h: u32,
+    },
     /// A phone started (`on`) sharing its screen with this computer, its
     /// owner's choice: watch it (`Engine::screen_watch`) to see it. Or it
     /// stopped (`!on`).
@@ -716,6 +727,7 @@ impl CoreEvent {
             CoreEvent::SpeedTest { .. } => "speed-test",
             CoreEvent::ScreenWatch { .. } => "screen-watch",
             CoreEvent::ScreenFrame { .. } => "screen-frame",
+            CoreEvent::ScreenCursor { .. } => "screen-cursor",
             CoreEvent::ScreenOffer { .. } => "screen-offer",
             CoreEvent::PermissionAsk { .. } => "permission-ask",
             CoreEvent::PermissionRefused { .. } => "permission-refused",

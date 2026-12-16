@@ -255,3 +255,40 @@ fn touches_for_the_phone_arrive_and_unknown_kinds_are_dropped_one_by_one() {
         .sink
         .assert_no_message(&raw, Duration::from_millis(300));
 }
+
+#[test]
+fn the_viewer_picks_quality_and_speed_and_hears_where_the_pointer_is() {
+    let (phone, pc) = linked("screen-wants");
+    assert_eq!(pc.engine.screen_wants(), ("medium".to_string(), "normal".to_string()));
+    assert!(phone
+        .engine
+        .screen_watch_with(&pc.node_id(), true, "ultra", "normal")
+        .is_err());
+    phone
+        .engine
+        .screen_watch_with(&pc.node_id(), true, "high", "fast")
+        .unwrap();
+    wait_watch(&pc, &phone, true);
+    assert_eq!(pc.engine.screen_wants(), ("high".to_string(), "fast".to_string()));
+
+    // It asked for the pointer too (every watch from this version does).
+    assert_eq!(pc.engine.screen_cursor(2500, 7500, 1440, 900), 1);
+    let at = phone
+        .sink
+        .wait_until(WAIT, |e| match e {
+            CoreEvent::ScreenCursor { from, x, y, w, h } if *from == pc.node_id() => {
+                Some((*x, *y, *w, *h))
+            }
+            _ => None,
+        })
+        .expect("no pointer");
+    assert_eq!(at, (2500, 7500, 1440, 900));
+
+    // A plain renewal goes back to the defaults; stopping ends both.
+    phone.engine.screen_watch(&pc.node_id(), true).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(pc.engine.screen_wants(), ("medium".to_string(), "normal".to_string()));
+    phone.engine.screen_watch(&pc.node_id(), false).unwrap();
+    wait_watch(&pc, &phone, false);
+    assert_eq!(pc.engine.screen_cursor(0, 0, 1440, 900), 0);
+}

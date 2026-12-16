@@ -844,6 +844,16 @@ pub enum InputEvent {
     Key {
         key: InputKey,
     },
+    /// A key going down or up, by its USB HID usage code (keyboard page
+    /// 0x07: the same on every OS; the computer turns it into its own):
+    /// the phone's full keyboard. Sent as whole presses (modifiers down,
+    /// the key down and up, modifiers up) in one message, so nothing stays
+    /// held; the computer lets go of anything still down at the end of a
+    /// message anyway. Older computers drop it.
+    KeyCode {
+        code: u16,
+        down: bool,
+    },
     /// A three- or four-finger swipe; the computer turns it into its own
     /// shortcut (switch apps, switch desktops, show all windows, show the
     /// desktop).

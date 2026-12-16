@@ -46,3 +46,21 @@ class PicZoomTest {
         assertEquals(150f, uy, 0.01f)
     }
 }
+
+class PicZoomFollowTest {
+    @Test fun atOneNothingMoves() {
+        assertEquals(PicZoom(), PicZoom().follow(990f, 990f, 1000f, 1000f, 50f))
+    }
+
+    @Test fun thePictureFollowsThePointerToTheEdge() {
+        // 2x, showing the top-left quarter; the pointer goes to the middle
+        // of the picture (box point 1000 zoomed): the picture moves left.
+        val z = PicZoom(2f, 0f, 0f).follow(500f, 100f, 1000f, 1000f, 50f)
+        assertEquals(-50f, z.x, 0.001f)
+        assertEquals(0f, z.y, 0.001f)
+        // Already in view: unchanged.
+        assertEquals(z, z.follow(400f, 100f, 1000f, 1000f, 50f))
+        // Never past the picture's edge.
+        assertEquals(-1000f, PicZoom(2f, 0f, 0f).follow(1000f, 0f, 1000f, 1000f, 50f).x, 0.001f)
+    }
+}

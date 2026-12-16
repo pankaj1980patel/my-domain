@@ -1,6 +1,7 @@
 // The phone as this computer's touchpad and keyboard (mdcore
 // `features::input`): the core hands over pointer moves, clicks, scrolls,
-// typed text and a few keys, and they're played back here with `enigo`.
+// typed text, a few named keys and any key by its HID code (the phone's
+// full keyboard, played as `kvm` plays keys), here with `enigo`.
 //
 // One thread owns the `enigo` handle and plays the events in the order they
 // came. On macOS, nothing is delivered until the user allows my-domain under
@@ -85,6 +86,9 @@ pub fn play(app: &AppHandle, events: Vec<InputEvent>) {
 #[derive(Default)]
 struct Player {
     enigo: Option<Enigo>,
+    /// Keys (HID codes) the phone's keyboard holds down now; let go at the
+    /// end of each message, so none stays stuck.
+    held: Vec<u16>,
     /// Scroll pixels not yet a whole wheel step.
     rest_x: i32,
     rest_y: i32,
@@ -121,6 +125,11 @@ impl Player {
             if let Err(err) = self.one(e) {
                 // The kind only: a text event may be a password.
                 eprintln!("[input] {}: {err}", input_kind(e));
+            }
+        }
+        if let Some(enigo) = self.enigo.as_mut() {
+            for code in self.held.drain(..).rev() {
+                let _ = crate::kvm::press(enigo, code, Direction::Release);
             }
         }
     }
@@ -191,6 +200,14 @@ impl Player {
                     InputKey::Esc => Key::Escape,
                 };
                 enigo.key(k, Direction::Click)
+            }
+            InputEvent::KeyCode { code, down } => {
+                self.held.retain(|c| c != code);
+                if *down {
+                    self.held.push(*code);
+                }
+                let dir = if *down { Direction::Press } else { Direction::Release };
+                crate::kvm::press(enigo, *code, dir)
             }
             InputEvent::Point { x, y } => {
                 let (w, h) = enigo.main_display()?;
@@ -378,6 +395,10 @@ mod wayland {
                 };
                 inj.combo(&[], k)
             }
+            InputEvent::KeyCode { code, down } => match crate::kvm_keys::to_evdev(*code) {
+                Some(c) => inj.key(c, *down),
+                None => Ok(()),
+            },
             InputEvent::Point { x, y } => {
                 // The first screen the portal shared (none: uinput, which
                 // can't place the pointer).
@@ -420,6 +441,7 @@ fn input_kind(e: &InputEvent) -> &'static str {
         InputEvent::Scroll { .. } => "scroll",
         InputEvent::Text { .. } => "text",
         InputEvent::Key { .. } => "key",
+        InputEvent::KeyCode { .. } => "key_code",
         InputEvent::Gesture { .. } => "gesture",
         InputEvent::Point { .. } => "point",
         InputEvent::Tap { .. } => "tap",

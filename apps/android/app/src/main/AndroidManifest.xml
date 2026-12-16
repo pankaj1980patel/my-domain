@@ -390,9 +390,13 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:theme="@style/Theme.App" />
+        <!-- Turning sideways must not start it again: that stopped and
+             restarted the watch of the computer's screen (a fresh
+             "watching this screen" notice there each time). -->
         <activity
             android:name=".TouchpadActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:theme="@style/Theme.App" />
         <!-- Quick Settings tiles (QuickTiles.kt): send clipboard to / lock the computer. -->
         <service

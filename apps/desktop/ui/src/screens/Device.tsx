@@ -1673,6 +1673,33 @@ function ScreenTile(props: { node: string }) {
   // Draw each snapshot as it comes; a newer one replaces it before it's
   // drawn if pictures arrive faster than they decode.
   let latest = 0;
+  // The computer's pointer: the pictures leave it out and say where it is
+  // apart (`screen-cursor`, many times a second); drawn over the picture.
+  let shownImg: HTMLImageElement | undefined;
+  let pointer: { x: number; y: number } | undefined;
+  const paint = () => {
+    const g = canvas?.getContext("2d");
+    if (!canvas || !g || !shownImg) return;
+    g.drawImage(shownImg, 0, 0);
+    if (!pointer) return;
+    const s = Math.max(14, canvas.width / 70);
+    const x = (pointer.x / 10000) * canvas.width;
+    const y = (pointer.y / 10000) * canvas.height;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x, y + s);
+    g.lineTo(x + s * 0.28, y + s * 0.74);
+    g.lineTo(x + s * 0.48, y + s * 1.1);
+    g.lineTo(x + s * 0.62, y + s * 1.03);
+    g.lineTo(x + s * 0.44, y + s * 0.68);
+    g.lineTo(x + s * 0.72, y + s * 0.68);
+    g.closePath();
+    g.fillStyle = "#fff";
+    g.strokeStyle = "#000";
+    g.lineWidth = Math.max(1, s / 12);
+    g.fill();
+    g.stroke();
+  };
   const draw = (jpeg: string) => {
     const n = ++latest;
     const img = new Image();
@@ -1686,7 +1713,8 @@ function ScreenTile(props: { node: string }) {
         setLandscape(img.naturalWidth > img.naturalHeight);
         if (turned) setZoom(1);
       }
-      canvas.getContext("2d")?.drawImage(img, 0, 0);
+      shownImg = img;
+      paint();
       setHasFrame(true);
     };
     img.src = `data:image/jpeg;base64,${jpeg}`;
@@ -1712,6 +1740,8 @@ function ScreenTile(props: { node: string }) {
     if (wasFull) focusSoon(() => toggleButton);
     setControl(false);
     latest++;
+    shownImg = undefined;
+    pointer = undefined;
   };
   const start = async () => {
     if (watching()) return;
@@ -1719,6 +1749,11 @@ function ScreenTile(props: { node: string }) {
       unlisten.push(
         await listen<{ from: string; jpeg: string }>("screen-frame", (e) => {
           if (e.payload.from === props.node) draw(e.payload.jpeg);
+        }),
+        await listen<{ from: string; x: number; y: number }>("screen-cursor", (e) => {
+          if (e.payload.from !== props.node) return;
+          pointer = { x: e.payload.x, y: e.payload.y };
+          paint();
         }),
         // The phone stopped sharing (its Stop, its screen went off, ...).
         await listen<{ from: string; on: boolean }>("screen-offer", (e) => {
