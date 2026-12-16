@@ -371,6 +371,18 @@ class ScreenShareService : Service() {
      *  and a viewer that hears nothing for a while takes it as stopped. */
     private var lastJpeg: ByteArray? = null
     private var lastSentAt = 0L
+    /** What the computers watching asked for (`Engine.screenWants`): how
+     *  often a picture goes, and its JPEG quality. */
+    private var everyMs = EVERY_MS
+    private var jpegQuality = QUALITY
+    /** The screen as video, while everyone watching plays it (the share's
+     *  thread; its frames come on the encoder's own). */
+    @Volatile private var video: ScreenVideo? = null
+    private var videoBps = 0
+    /** This phone's encoder wouldn't start: snapshots only, this share. */
+    private var videoFailed = false
+    private var wantQuality: String? = null
+    private var wantSpeed: String? = null
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
     private var screenOff: BroadcastReceiver? = null
@@ -477,12 +489,15 @@ class ScreenShareService : Service() {
                 if (current !== this@ScreenShareService) return
                 // A failure on this thread would take the app down: a
                 // picture that can't be made is skipped, the next one tried.
+                val began = android.os.SystemClock.uptimeMillis()
                 try {
                     reader?.let { tick(it) }
                 } catch (e: Throwable) {
                     Log.w(TAG, "screen frame failed: $e")
                 }
-                if (current === this@ScreenShareService) h.postDelayed(this, EVERY_MS)
+                // The next picture `everyMs` after this one began, not after it was sent.
+                val took = android.os.SystemClock.uptimeMillis() - began
+                if (current === this@ScreenShareService) h.postDelayed(this, (everyMs - took).coerceAtLeast(MIN_GAP_MS))
             }
         })
         // Viewers added before the prompt was answered hear the control state now.
@@ -520,6 +535,13 @@ class ScreenShareService : Service() {
         frameSize = w to ht
         lastJpeg = null
         runCatching { old?.close() }
+        // Video goes on at the new shape: a new encoder for it.
+        video?.let { v ->
+            video = null
+            videoOn()
+            if (video == null) runCatching { d.surface = r.surface }
+            v.release()
+        }
     }
 
     fun isViewer(node: String) = node in viewers
@@ -589,6 +611,25 @@ class ScreenShareService : Service() {
             return
         }
         lastWatched = now
+        runCatching { engine.screenWants() }.getOrNull()?.let { w ->
+            wantQuality = w.getOrNull(0)
+            wantSpeed = w.getOrNull(1)
+            jpegQuality = when (wantQuality) { "low" -> 35; "high" -> 70; else -> QUALITY }
+            everyMs = when (wantSpeed) { "slow" -> 500L; "fast" -> 100L; else -> EVERY_MS }
+        }
+        // Video while every computer watching plays it; snapshots otherwise
+        // (an older app, or this phone's encoder won't start).
+        val watchingNow = runCatching { engine.screenWatchers() }.getOrDefault(emptyList()).filter { it in viewers }
+        val plays = runCatching { engine.screenVideoWatchers() }.getOrDefault(emptyList())
+        if (!videoFailed && watchingNow.isNotEmpty() && plays.containsAll(watchingNow)) {
+            videoOn()
+            if (video != null) {
+                r.acquireLatestImage()?.close()
+                return
+            }
+        } else if (video != null) {
+            videoOff()
+        }
         val image = r.acquireLatestImage()
         if (image == null) {
             val again = lastJpeg
@@ -601,7 +642,7 @@ class ScreenShareService : Service() {
         val jpeg = try { runCatching {
             val plane = image.planes[0]
             val padded = plane.rowStride / plane.pixelStride
-            // One bitmap for every picture (two a second, ~4 MB each), not a new one each time.
+            // One bitmap for every picture (up to ten a second, ~4 MB each), not a new one each time.
             val bmp = frameBitmap?.takeIf { !it.isRecycled && it.width == padded && it.height == image.height }
                 ?: Bitmap.createBitmap(padded, image.height, Bitmap.Config.ARGB_8888).also {
                     frameBitmap?.recycle()
@@ -610,7 +651,7 @@ class ScreenShareService : Service() {
             bmp.copyPixelsFromBuffer(plane.buffer)
             val cropped = if (padded != image.width) Bitmap.createBitmap(bmp, 0, 0, image.width, image.height) else bmp
             try {
-                ByteArrayOutputStream().also { cropped.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }.toByteArray()
+                ByteArrayOutputStream().also { cropped.compress(Bitmap.CompressFormat.JPEG, jpegQuality, it) }.toByteArray()
             } finally {
                 if (cropped !== bmp) cropped.recycle()
             }
@@ -622,6 +663,82 @@ class ScreenShareService : Service() {
             lastSentAt = now
             ffi("screenFrameTo") { engine.screenFrameTo(jpeg, to) }
         }
+    }
+
+    /** Send the screen as video at the quality and speed asked for:
+     *  started (or started again for another frame rate) here. */
+    private fun videoOn() {
+        val d = display ?: return
+        val fps = ScreenVideo.fpsFor(wantSpeed)
+        val bps = ScreenVideo.bitrateFor(wantQuality)
+        video?.let { v ->
+            if (v.fps == fps) {
+                if (bps != videoBps) {
+                    v.bitrate(bps)
+                    videoBps = bps
+                }
+                return
+            }
+        }
+        val (w, ht) = frameSize
+        val n = ScreenVideo.start(w, ht, bps, fps) { bytes, key -> sendVideo(bytes, key) }
+        if (n == null) {
+            Log.w(TAG, "no video encoder: snapshots")
+            videoFailed = true
+            return
+        }
+        val ok = runCatching {
+            // The encoder may want a slightly different size (16s).
+            if (n.width != w || n.height != ht) {
+                d.resize(n.width, n.height, fit().third)
+                frameSize = n.width to n.height
+            }
+            d.surface = n.surface
+        }.onFailure { Log.w(TAG, "can't send video: $it") }.isSuccess
+        if (!ok) {
+            n.release()
+            videoFailed = true
+            return
+        }
+        video?.release()
+        video = n
+        videoBps = bps
+    }
+
+    /** Back to snapshots (someone watching doesn't play video). */
+    private fun videoOff() {
+        val v = video ?: return
+        video = null
+        val d = display
+        val r = reader
+        runCatching {
+            if (d != null && r != null) {
+                val (w, ht, dpi) = fit()
+                if (frameSize != w to ht) {
+                    d.resize(w, ht, dpi)
+                    frameSize = w to ht
+                }
+                d.surface = r.surface
+            }
+        }
+        v.release()
+        lastJpeg = null
+    }
+
+    /** A frame from the encoder (its thread): to those shared with. */
+    private fun sendVideo(bytes: ByteArray, key: Boolean) {
+        if (current !== this) return
+        val engine = Core.engine() ?: return
+        val v = video ?: return
+        lastSentAt = System.currentTimeMillis()
+        ffi("screenVideoTo") {
+            engine.screenVideoTo(bytes, viewers.toList(), v.width.toUShort(), v.height.toUShort(), key)
+        }
+    }
+
+    /** A computer watching missed a frame, or is starting: a key frame now. */
+    fun keyFrame() {
+        video?.keyFrame()
     }
 
     /** Tell computers that understand it that the sharing stopped. */
@@ -650,6 +767,8 @@ class ScreenShareService : Service() {
         val p = projection
         val h = handler
         val t = thread
+        val v = video
+        video = null
         display = null
         reader = null
         projection = null
@@ -662,6 +781,7 @@ class ScreenShareService : Service() {
         // as well as on the share's thread (locked, nobody watching).
         val release = Runnable {
             runCatching { d?.release() }
+            runCatching { v?.release() }
             runCatching { r?.close() }
             runCatching { p?.stop() }
             frameBitmap?.recycle()
@@ -693,8 +813,12 @@ class ScreenShareService : Service() {
         const val ACTION_CONTROL = "control"
         /** Snapshot width in pixels. */
         private const val WIDTH = 720
+        /** JPEG quality at "medium" (35 low, 70 high). */
         private const val QUALITY = 50
-        private const val EVERY_MS = 500L
+        /** A picture this often at "normal" speed (500 ms slow, 100 ms fast). */
+        private const val EVERY_MS = 200L
+        /** At least this long between pictures, however long one took. */
+        private const val MIN_GAP_MS = 20L
         /** A still screen's picture again this often (the viewer calls a
          *  share stopped after 6 s without one: PhoneScreenPlan.STALE_MS). */
         private const val RESEND_MS = 2_000L

@@ -1,0 +1,171 @@
+package com.mydomain.android
+
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.view.Surface
+
+/**
+ * The phone's screen as H.264 video, from the phone's own (hardware)
+ * encoder: the screen capture draws into [surface], and each encoded frame
+ * comes to [onFrame] on the encoder's thread, in Annex B. A key frame comes
+ * with the stream's SPS and PPS in front, so a viewer can start from any of
+ * them (one starting late, or one that missed a frame, asks: [keyFrame]).
+ *
+ * Baseline profile: no frames out of order, so nothing waits for a later
+ * one. A still screen still makes a small frame now and then
+ * ([REPEAT_US]): the viewer takes a long silence as the share stopped.
+ */
+class ScreenVideo private constructor(
+    private val codec: MediaCodec,
+    val surface: Surface,
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    private val thread: HandlerThread,
+) {
+    @Volatile private var config: ByteArray? = null
+    @Volatile private var released = false
+    private var lastKeyAsk = 0L
+
+    /** Make a key frame now (at most every [KEY_EVERY_MS]). */
+    fun keyFrame() {
+        val now = System.currentTimeMillis()
+        if (released || now - lastKeyAsk < KEY_EVERY_MS) return
+        lastKeyAsk = now
+        runCatching {
+            codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        }
+    }
+
+    /** Change the bitrate without starting again (the quality asked for). */
+    fun bitrate(bps: Int) {
+        if (released) return
+        runCatching {
+            codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps) })
+        }
+    }
+
+    fun release() {
+        if (released) return
+        released = true
+        runCatching { codec.stop() }
+        runCatching { codec.release() }
+        runCatching { surface.release() }
+        thread.quitSafely()
+    }
+
+    private fun output(index: Int, info: MediaCodec.BufferInfo, onFrame: (ByteArray, Boolean) -> Unit) {
+        val buf = runCatching { codec.getOutputBuffer(index) }.getOrNull()
+        val bytes = if (buf != null && info.size > 0) {
+            buf.position(info.offset)
+            buf.limit(info.offset + info.size)
+            ByteArray(info.size).also { buf.get(it) }
+        } else null
+        runCatching { codec.releaseOutputBuffer(index, false) }
+        if (bytes == null) return
+        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+            config = bytes
+            return
+        }
+        val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+        val csd = config
+        onFrame(if (key && csd != null) csd + bytes else bytes, key)
+    }
+
+    companion object {
+        private const val TAG = "mydomain_screen"
+        private const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
+        /** A still screen: the last frame again this often (microseconds). */
+        private const val REPEAT_US = 250_000L
+        /** A key frame at least this often anyway (seconds). */
+        private const val KEY_INTERVAL_S = 4
+        private const val KEY_EVERY_MS = 300L
+
+        /** Bits a second for "low", "medium", "high". */
+        fun bitrateFor(quality: String?): Int = when (quality) {
+            "low" -> 1_200_000
+            "high" -> 6_000_000
+            else -> 3_000_000
+        }
+
+        /** Frames a second for "slow", "normal", "fast". */
+        fun fpsFor(speed: String?): Int = when (speed) {
+            "slow" -> 15
+            "fast" -> 60
+            else -> 30
+        }
+
+        /**
+         * An encoder for a [w] x [h] picture, or null where the phone can't
+         * (then the share sends snapshots, as before). Tries the size as it
+         * is (made even), then rounded to 16s, which some encoders need.
+         */
+        fun start(w: Int, h: Int, bitrate: Int, fps: Int, onFrame: (ByteArray, Boolean) -> Unit): ScreenVideo? {
+            val sizes = listOf(w and 1.inv() to (h and 1.inv()), (w / 16 * 16) to (h / 16 * 16)).distinct()
+            for ((cw, ch) in sizes) {
+                if (cw < 16 || ch < 16) continue
+                val v = runCatching { open(cw, ch, bitrate, fps, onFrame) }
+                    .onFailure { Log.w(TAG, "video encoder ${cw}x$ch: $it") }
+                    .getOrNull()
+                if (v != null) return v
+            }
+            return null
+        }
+
+        private fun open(w: Int, h: Int, bitrate: Int, fps: Int, onFrame: (ByteArray, Boolean) -> Unit): ScreenVideo {
+            val format = MediaFormat.createVideoFormat(MIME, w, h).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, KEY_INTERVAL_S)
+                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, REPEAT_US)
+                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
+                setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
+                setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setInteger(MediaFormat.KEY_LATENCY, 1)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
+            }
+            val codec = MediaCodec.createEncoderByType(MIME)
+            val thread = HandlerThread("screen-video").also { it.start() }
+            try {
+                var self: ScreenVideo? = null
+                codec.setCallback(object : MediaCodec.Callback() {
+                    override fun onInputBufferAvailable(c: MediaCodec, index: Int) {}
+                    override fun onOutputBufferAvailable(c: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+                        val v = self
+                        if (v == null || v.released) {
+                            runCatching { c.releaseOutputBuffer(index, false) }
+                            return
+                        }
+                        try {
+                            v.output(index, info, onFrame)
+                        } catch (e: Throwable) {
+                            Log.w(TAG, "video frame failed: $e")
+                        }
+                    }
+                    override fun onError(c: MediaCodec, e: MediaCodec.CodecException) {
+                        Log.w(TAG, "video encoder: $e")
+                    }
+                    override fun onOutputFormatChanged(c: MediaCodec, format: MediaFormat) {}
+                }, Handler(thread.looper))
+                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                val surface = codec.createInputSurface()
+                // Before start: its first output is the SPS and PPS, kept for the key frames.
+                val v = ScreenVideo(codec, surface, w, h, fps, thread).also { self = it }
+                codec.start()
+                Log.i(TAG, "video: ${w}x$h, $fps fps, ${bitrate / 1000} kbit/s")
+                return v
+            } catch (e: Throwable) {
+                runCatching { codec.release() }
+                thread.quitSafely()
+                throw e
+            }
+        }
+    }
+}

@@ -1451,6 +1451,19 @@ function ClipboardTile(props: { node: string }) {
 /** The most a screen picture zooms in (4×). */
 const ZOOM_MAX = 4;
 
+
+/** The WebCodecs codec name ("avc1.PPCCLL") for an H.264 key frame in
+ *  Annex B, from its SPS (profile, constraints, level); null without one. */
+function avcCodec(b: Uint8Array): string | null {
+  for (let i = 0; i + 4 < b.length; i++) {
+    if (b[i] === 0 && b[i + 1] === 0 && b[i + 2] === 1 && (b[i + 3] & 0x1f) === 7 && i + 6 < b.length) {
+      const hex = (x: number) => x.toString(16).padStart(2, "0");
+      return `avc1.${hex(b[i + 4])}${hex(b[i + 5])}${hex(b[i + 6])}`;
+    }
+  }
+  return null;
+}
+
 function ScreenTile(props: { node: string }) {
   const [watching, setWatching] = createSignal(false);
   const [hasFrame, setHasFrame] = createSignal(false);
@@ -1459,6 +1472,17 @@ function ScreenTile(props: { node: string }) {
   // The picture's zoom (1: fits) and whether it's wider than tall (a phone
   // turned sideways, or a computer): wide pictures take the page's width.
   const [zoom, setZoom] = createSignal(1);
+  // The picture asked for (the gear): its quality, and how often one comes.
+  // Kept between visits, for every device alike.
+  const [quality, setQuality] = createSignal(localStorage.getItem("screen.quality") ?? "medium");
+  const [speed, setSpeed] = createSignal(localStorage.getItem("screen.speed") ?? "normal");
+  const [showPicture, setShowPicture] = createSignal(false);
+  const choose = (what: "quality" | "speed", v: string) => {
+    (what === "quality" ? setQuality : setSpeed)(v);
+    localStorage.setItem(`screen.${what}`, v);
+    // Asked for at once, not at the next renewal.
+    if (watching()) watch(true).catch(() => {});
+  };
   const [landscape, setLandscape] = createSignal(false);
   let canvas: HTMLCanvasElement | undefined;
   let scroller: HTMLDivElement | undefined;
@@ -1675,7 +1699,7 @@ function ScreenTile(props: { node: string }) {
   let latest = 0;
   // The computer's pointer: the pictures leave it out and say where it is
   // apart (`screen-cursor`, many times a second); drawn over the picture.
-  let shownImg: HTMLImageElement | undefined;
+  let shownImg: HTMLImageElement | VideoFrame | undefined;
   let pointer: { x: number; y: number } | undefined;
   const paint = () => {
     const g = canvas?.getContext("2d");
@@ -1700,28 +1724,99 @@ function ScreenTile(props: { node: string }) {
     g.fill();
     g.stroke();
   };
+  /** Show a picture or a video frame of `w` x `h` (the one before, if a
+   *  video frame, is let go). */
+  const show = (pic: HTMLImageElement | VideoFrame, w: number, h: number) => {
+    if (!canvas) {
+      if (pic instanceof VideoFrame) pic.close();
+      return;
+    }
+    if (canvas.width !== w || canvas.height !== h) {
+      // Turned: zoom starts again from fitting.
+      const turned = canvas.width > canvas.height !== w > h;
+      canvas.width = w;
+      canvas.height = h;
+      setLandscape(w > h);
+      if (turned) setZoom(1);
+    }
+    if (shownImg instanceof VideoFrame && shownImg !== pic) shownImg.close();
+    shownImg = pic;
+    paint();
+    setHasFrame(true);
+  };
   const draw = (jpeg: string) => {
     const n = ++latest;
     const img = new Image();
     img.onload = () => {
       if (n !== latest || !canvas) return;
-      if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
-        // Turned: zoom starts again from fitting.
-        const turned = canvas.width > canvas.height !== img.naturalWidth > img.naturalHeight;
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
-        setLandscape(img.naturalWidth > img.naturalHeight);
-        if (turned) setZoom(1);
-      }
-      shownImg = img;
-      paint();
-      setHasFrame(true);
+      show(img, img.naturalWidth, img.naturalHeight);
     };
     img.src = `data:image/jpeg;base64,${jpeg}`;
   };
 
+  // A phone's screen as video (H.264), decoded by the system's own decoder
+  // (WebCodecs). Each frame builds on the one before: after a gap, or
+  // before the first key frame, wait for a key frame and ask for one.
+  const playsVideo = typeof VideoDecoder !== "undefined";
+  let decoder: VideoDecoder | undefined;
+  let decoderCodec = "";
+  let lastSeq = -1;
+  let needKey = true;
+  let askedKeyAt = 0;
+  const askKey = () => {
+    const now = Date.now();
+    if (now - askedKeyAt < 500) return;
+    askedKeyAt = now;
+    commands.screenAskKeyFrame(props.node).catch(() => {});
+  };
+  const closeDecoder = () => {
+    if (decoder && decoder.state !== "closed") decoder.close();
+    decoder = undefined;
+    decoderCodec = "";
+    needKey = true;
+    lastSeq = -1;
+  };
+  const playVideo = (p: { seq: number; key: boolean; data: string }) => {
+    const gap = lastSeq >= 0 && p.seq !== lastSeq + 1;
+    lastSeq = p.seq;
+    if (gap) needKey = true;
+    if (needKey && !p.key) return askKey();
+    const bytes = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0));
+    if (p.key) {
+      const codec = avcCodec(bytes);
+      if (!codec) return askKey();
+      if (!decoder || decoder.state === "closed" || codec !== decoderCodec) {
+        if (decoder && decoder.state !== "closed") decoder.close();
+        decoder = new VideoDecoder({
+          output: (frame) => {
+            if (!watching()) return frame.close();
+            show(frame, frame.displayWidth, frame.displayHeight);
+          },
+          error: () => {
+            decoder = undefined;
+            needKey = true;
+            askKey();
+          },
+        });
+        // Annex B as it comes (no description), and frames as soon as decoded.
+        decoder.configure({ codec, optimizeForLatency: true, hardwareAcceleration: "prefer-hardware" });
+        decoderCodec = codec;
+      }
+    }
+    if (!decoder || decoder.state !== "configured") return askKey();
+    try {
+      decoder.decode(new EncodedVideoChunk({ type: p.key ? "key" : "delta", timestamp: p.seq * 1000, data: bytes }));
+      needKey = false;
+    } catch {
+      needKey = true;
+      askKey();
+    }
+  };
+
   const watch = async (on: boolean) => {
-    const r = await commands.screenWatch(props.node, on);
+    const r = on
+      ? await commands.screenWatchWith(props.node, on, quality(), speed(), playsVideo && isPhone())
+      : await commands.screenWatch(props.node, on);
     if (r.status === "error") throw new Error(r.error);
   };
   const stop = () => {
@@ -1740,6 +1835,8 @@ function ScreenTile(props: { node: string }) {
     if (wasFull) focusSoon(() => toggleButton);
     setControl(false);
     latest++;
+    closeDecoder();
+    if (shownImg instanceof VideoFrame) shownImg.close();
     shownImg = undefined;
     pointer = undefined;
   };
@@ -1748,7 +1845,13 @@ function ScreenTile(props: { node: string }) {
     try {
       unlisten.push(
         await listen<{ from: string; jpeg: string }>("screen-frame", (e) => {
-          if (e.payload.from === props.node) draw(e.payload.jpeg);
+          if (e.payload.from !== props.node) return;
+          // Back to pictures (someone else watching doesn't play video).
+          if (decoder) closeDecoder();
+          draw(e.payload.jpeg);
+        }),
+        await listen<{ from: string; seq: number; key: boolean; data: string }>("screen-video", (e) => {
+          if (e.payload.from === props.node) playVideo(e.payload);
         }),
         await listen<{ from: string; x: number; y: number }>("screen-cursor", (e) => {
           if (e.payload.from !== props.node) return;
@@ -1889,7 +1992,41 @@ function ScreenTile(props: { node: string }) {
                   <Icon name="rotate" size={18} />
                 </button>
               </Show>
+              <button
+                class="btn btn-ghost btn-sm btn-icon"
+                aria-label={t("screen.picture")}
+                title={t("screen.picture")}
+                aria-expanded={showPicture()}
+                onClick={() => setShowPicture(!showPicture())}
+              >
+                <Icon name="settings" size={18} />
+              </button>
             </div>
+            <Show when={showPicture()}>
+              <div class="screen-picture">
+                <div class="row screen-picture-row">
+                  <span class="muted small">{t("screen.quality")}</span>
+                  <For each={["low", "medium", "high"]}>
+                    {(v) => (
+                      <button class="filter-chip" aria-pressed={quality() === v} onClick={() => choose("quality", v)}>
+                        {t(`screen.q.${v}` as "screen.q.low")}
+                      </button>
+                    )}
+                  </For>
+                </div>
+                <div class="row screen-picture-row">
+                  <span class="muted small">{t("screen.speed")}</span>
+                  <For each={["slow", "normal", "fast"]}>
+                    {(v) => (
+                      <button class="filter-chip" aria-pressed={speed() === v} onClick={() => choose("speed", v)}>
+                        {t(`screen.s.${v}` as "screen.s.slow")}
+                      </button>
+                    )}
+                  </For>
+                </div>
+                <p class="muted small">{t("screen.pictureHint")}</p>
+              </div>
+            </Show>
           </Show>
           <div
             class="screen-scroll"

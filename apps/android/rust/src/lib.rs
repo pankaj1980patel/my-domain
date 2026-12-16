@@ -2082,6 +2082,27 @@ impl MdEngine {
         Ok(u32::try_from(sent).unwrap_or(u32::MAX))
     }
 
+    /// Those of the devices watching this screen that play its video (they
+    /// said so in their `screen_watch`).
+    pub fn screen_video_watchers(&self) -> Vec<String> {
+        self.inner.screen_video_watchers()
+    }
+
+    /// A frame of this screen's video (H.264, Annex B; `key`: one a decoder
+    /// can start from, its SPS and PPS first), only to those of `nodes`
+    /// watching that play video; returns how many it went to.
+    pub fn screen_video_to(
+        &self,
+        h264: Vec<u8>,
+        nodes: Vec<String>,
+        width: u16,
+        height: u16,
+        key: bool,
+    ) -> MdResult<u32> {
+        let sent = self.inner.screen_video_to(&h264, Some(&nodes), width, height, key)?;
+        Ok(u32::try_from(sent).unwrap_or(u32::MAX))
+    }
+
     /// Tell a computer this phone shares its screen with it (`on`: it
     /// starts watching), or stopped. Only to a computer whose status says
     /// `screen_view` (older ones would show it as chat). Fails when there's
@@ -2377,6 +2398,14 @@ impl MdEngine {
     /// "high") and `speed` ("slow", "normal", "fast").
     pub fn screen_watch_with(&self, node_id: String, on: bool, quality: String, speed: String) -> MdResult<()> {
         Ok(self.inner.screen_watch_with(&node_id, on, &quality, &speed)?)
+    }
+
+    /// The best picture quality and speed those watching this screen asked
+    /// for: `[quality, speed]`, "low" | "medium" | "high" and "slow" |
+    /// "normal" | "fast" (medium and normal when no one said).
+    pub fn screen_wants(&self) -> Vec<String> {
+        let (q, s) = self.inner.screen_wants();
+        vec![q, s]
     }
 
     /// Put a computer's pointer at a spot on its screen: `x`, `y` from 0 to

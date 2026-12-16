@@ -213,7 +213,43 @@ impl<P: Platform> Engine<P> {
     /// `screen_watch`, asking for a picture `quality` ("low", "medium",
     /// "high") and `speed` ("slow", "normal", "fast").
     pub fn screen_watch_with(&self, node_id: &str, on: bool, quality: &str, speed: &str) -> crate::Result<()> {
-        crate::features::screen::watch_with(&self.ctx, node_id, on, Some((quality, speed)))
+        crate::features::screen::watch_with(&self.ctx, node_id, on, Some((quality, speed)), false)
+    }
+
+    /// `screen_watch_with`, saying this viewer plays H.264 `video` (see
+    /// `features::screen`): a phone then sends video, not snapshots.
+    pub fn screen_watch_video(
+        &self,
+        node_id: &str,
+        on: bool,
+        quality: &str,
+        speed: &str,
+        video: bool,
+    ) -> crate::Result<()> {
+        crate::features::screen::watch_with(&self.ctx, node_id, on, Some((quality, speed)), video)
+    }
+
+    /// The devices watching this screen now that play video.
+    pub fn screen_video_watchers(&self) -> Vec<String> {
+        crate::features::screen::video_watchers(&self.ctx)
+    }
+
+    /// Send a frame of this screen's video to those watching that play it
+    /// (only those in `only`, if given); returns how many it went to.
+    pub fn screen_video_to(
+        &self,
+        h264: &[u8],
+        only: Option<&[String]>,
+        width: u16,
+        height: u16,
+        key: bool,
+    ) -> crate::Result<usize> {
+        crate::features::screen::send_video_to(&self.ctx, h264, only, width, height, key)
+    }
+
+    /// Ask `node_id`, whose screen's video this device plays, for a key frame.
+    pub fn screen_ask_key_frame(&self, node_id: &str) -> crate::Result<()> {
+        crate::features::screen::ask_key_frame(&self.ctx, node_id)
     }
 
     /// The best picture quality and speed those watching this screen asked

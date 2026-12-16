@@ -1098,6 +1098,18 @@ input[type="checkbox"][role="switch"]:checked::after {
   font-size: var(--text-2xl);
   line-height: 1.1;
 }
+/* Only in a debug build (see Brand.tsx). */
+.debug-badge {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #e5484d;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  vertical-align: middle;
+}
 .brand-tagline {
   color: var(--highlight-fg);
   font-size: 9px; /* fits the 220 px sidebar; larger on sign-in */
@@ -2493,6 +2505,26 @@ input[type="checkbox"][role="switch"]:checked::after {
 .screen-tools {
   justify-content: center;
   gap: 4px;
+}
+/* The gear's choices: picture quality and speed. */
+.screen-picture {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 2px auto 8px;
+}
+.screen-picture-row {
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+}
+.screen-picture-row > span {
+  min-width: 4.5em;
+  text-align: right;
+}
+.screen-picture p {
+  margin: 0;
+  text-align: center;
 }
 .screen-zoom-level {
   min-width: 4.5em;

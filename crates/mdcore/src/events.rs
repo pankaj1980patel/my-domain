@@ -528,6 +528,21 @@ pub enum CoreEvent {
         seq: u64,
         jpeg: String,
     },
+    /// A frame of a screen's video you're watching (it said `video`):
+    /// H.264 in Annex B, base64; `key`: a decoder can start from it (its
+    /// SPS and PPS first). `seq` counts the video frames: a gap means one
+    /// was missed, so wait for a key frame and ask for one
+    /// (`Engine::screen_ask_key_frame`).
+    ScreenVideo {
+        from: String,
+        seq: u64,
+        key: bool,
+        width: u16,
+        height: u16,
+        data: String,
+    },
+    /// A device watching this screen's video asks for a key frame now.
+    ScreenKeyFrame { from: String },
     /// Where the pointer is on a screen you're watching: `x`, `y` in
     /// ten-thousandths of it from the top left; `w` x `h` its size in its
     /// own pointer units (a move of `w` crosses it). Many times a second
@@ -728,6 +743,8 @@ impl CoreEvent {
             CoreEvent::ScreenWatch { .. } => "screen-watch",
             CoreEvent::ScreenFrame { .. } => "screen-frame",
             CoreEvent::ScreenCursor { .. } => "screen-cursor",
+            CoreEvent::ScreenVideo { .. } => "screen-video",
+            CoreEvent::ScreenKeyFrame { .. } => "screen-key-frame",
             CoreEvent::ScreenOffer { .. } => "screen-offer",
             CoreEvent::PermissionAsk { .. } => "permission-ask",
             CoreEvent::PermissionRefused { .. } => "permission-refused",

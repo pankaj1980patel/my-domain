@@ -97,8 +97,9 @@ struct MediaLanes {
     /// The link is on the local network (`features::nearby`): pictures
     /// keep only the newest frame waiting.
     local: bool,
-    /// Audio, screen, camera.
-    lanes: Mutex<[Option<Lane>; 3]>,
+    /// By `MediaKind` - 1: audio, screen, camera, (kvm: never a stream),
+    /// video.
+    lanes: Mutex<[Option<Lane>; 5]>,
 }
 
 /// A media stream's queue.
@@ -119,6 +120,10 @@ fn lane_depth(kind: MediaKind, local: bool) -> Option<usize> {
         MediaKind::Screen | MediaKind::Camera => Some(8),
         // Never on a stream (see `send_media`).
         MediaKind::Kvm => Some(1),
+        // Every frame, in order (each builds on the one before): about two
+        // seconds of it before a slow link drops one, and the viewer asks
+        // for a key frame (`features::screen`).
+        MediaKind::Video => Some(60),
     }
 }
 

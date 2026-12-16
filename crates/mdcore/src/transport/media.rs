@@ -20,6 +20,11 @@
 //!   kind 4  = kvm:    f0, f1, f2 0; payload dx, dy as i16 big-endian: pointer
 //!             motion from a computer controlling another (`features::kvm`),
 //!             only to a device that says `kvm`, always as a DATAGRAM
+//!   kind 5  = video:  f0 flags (1: a key frame), f1 width, f2 height;
+//!             payload H.264 in Annex B (a key frame carries its SPS and
+//!             PPS first), only to a viewer that asked for video
+//!             (`features::screen`); never dropped for a newer one (every
+//!             frame builds on the one before)
 //! ```
 //!
 //! - Sealed with the same key and cipher as every other message
@@ -70,6 +75,7 @@ pub enum MediaKind {
     Screen = 2,
     Camera = 3,
     Kvm = 4,
+    Video = 5,
 }
 
 /// What the payload is.
@@ -97,6 +103,9 @@ pub enum Format {
     },
     /// Pointer motion for "Share mouse and keyboard".
     Kvm,
+    /// A screen's video: H.264, Annex B; `key` for a frame the decoder can
+    /// start from.
+    H264 { width: u16, height: u16, key: bool },
 }
 
 impl Format {
@@ -106,6 +115,7 @@ impl Format {
             Format::Jpeg { .. } => MediaKind::Screen,
             Format::Camera { .. } => MediaKind::Camera,
             Format::Kvm => MediaKind::Kvm,
+            Format::H264 { .. } => MediaKind::Video,
         }
     }
 }
@@ -149,6 +159,7 @@ fn header_bytes(h: &Header) -> [u8; HEADER_LEN] {
             quality,
         } => (MediaKind::Camera, quality, width, u32::from(height)),
         Format::Kvm => (MediaKind::Kvm, 0, 0, 0),
+        Format::H264 { width, height, key } => (MediaKind::Video, u8::from(key), width, u32::from(height)),
     };
     let mut b = [0u8; HEADER_LEN];
     b[0] = kind as u8;
@@ -187,6 +198,11 @@ fn parse_header(b: &[u8]) -> Option<Header> {
             quality: b[1],
         },
         4 => Format::Kvm,
+        5 => Format::H264 {
+            width: u16_at(2),
+            height: u16::try_from(u32_at(4)).ok()?,
+            key: b[1] & 1 == 1,
+        },
         _ => return None,
     };
     Some(Header {
@@ -314,6 +330,9 @@ pub(crate) fn on_record_via<P: Platform>(ctx: &NetCtx<P>, from: &str, record: &[
         Format::Jpeg { .. } => crate::features::screen::deliver(ctx, from, h.seq, &payload),
         Format::Camera { .. } => crate::features::camera::deliver(ctx, from, h.seq, &payload),
         Format::Kvm => crate::features::kvm::on_motion(ctx, from, &payload),
+        Format::H264 { width, height, key } => {
+            crate::features::screen::deliver_video(ctx, from, h.seq, key, width, height, &payload)
+        }
     }
 }
 
@@ -370,6 +389,22 @@ mod tests {
         let (h, _) = decode(&KEY, &encode(&KEY, &cam, b"\xff\xd8").unwrap()).unwrap();
         assert_eq!(h, cam);
         assert_eq!(h.format.kind(), MediaKind::Camera);
+
+        // A screen's video, a key frame and the next.
+        for key in [true, false] {
+            let v = Header {
+                format: Format::H264 {
+                    width: 720,
+                    height: 1600,
+                    key,
+                },
+                ..audio(9)
+            };
+            let (h, back) = decode(&KEY, &encode(&KEY, &v, b"\0\0\0\x01\x67").unwrap()).unwrap();
+            assert_eq!(h, v);
+            assert_eq!(h.format.kind(), MediaKind::Video);
+            assert_eq!(back, b"\0\0\0\x01\x67");
+        }
     }
 
     #[test]

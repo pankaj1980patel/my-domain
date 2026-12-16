@@ -47,6 +47,16 @@
 //!   `screen_cursor` says it is, many times a second (pictures come a few
 //!   times a second). Only to a viewer that asked for it (`cursor: true`
 //!   in its `screen_watch`): an older one would show it as a chat message.
+//! - Video: a viewer that can play H.264 says `video: "h264"` in its
+//!   `screen_watch`. While everyone a phone shares with said so, the phone
+//!   sends video instead of snapshots (`Engine::screen_video_to`): a
+//!   binary record of kind 5 (`transport::media`), or over a link without
+//!   those, `screen_video { from, seq, ts, key, w, h, data }` (base64).
+//!   Each frame builds on the one before, so `seq` counts the video frames
+//!   alone: a viewer that misses one (or starts late) asks for a key frame,
+//!   `screen_key { from }`, and the phone makes one at once
+//!   (`CoreEvent::ScreenKeyFrame`). Older viewers never say `video` and get
+//!   snapshots, as before.
 //! - A phone's camera rides the same messages with `source: "camera"`
 //!   (`features::camera`), to devices that said they know it.
 
@@ -73,6 +83,10 @@ pub const WATCH_FOR: Duration = Duration::from_secs(25);
 pub const RENEW_EVERY: Duration = Duration::from_secs(10);
 /// Largest snapshot sent, in bytes of JPEG.
 pub const MAX_FRAME_BYTES: usize = 600 * 1024;
+/// Largest video frame sent, in bytes of H.264 (a key frame is the big one).
+pub const MAX_VIDEO_BYTES: usize = 1024 * 1024;
+/// The only video a viewer can ask for now.
+pub const VIDEO_CODEC: &str = "h264";
 
 /// Both sides: who's watching this screen, and the snapshot counter.
 #[derive(Default)]
@@ -83,7 +97,11 @@ pub struct Screen {
     cursor: Mutex<std::collections::HashSet<String>>,
     /// Watcher -> the quality and speed it asked for (0 low/slow, 1, 2).
     wants: Mutex<HashMap<String, (u8, u8)>>,
+    /// Watchers that play video (`video: "h264"`).
+    video: Mutex<std::collections::HashSet<String>>,
     seq: AtomicU64,
+    /// Counts the video frames alone (a gap means one was missed).
+    video_seq: AtomicU64,
 }
 
 /// `node` may no longer see this screen: its watch ends now.
@@ -121,7 +139,7 @@ pub fn watchers<P: Platform>(ctx: &NetCtx<P>) -> Vec<String> {
 /// Ask `node` to start (`on`) or stop sending its screen. Over the live link
 /// only; with none, fails with `NoLink`.
 pub fn watch<P: Platform>(ctx: &NetCtx<P>, node: &str, on: bool) -> crate::Result<()> {
-    watch_with(ctx, node, on, None)
+    watch_with(ctx, node, on, None, false)
 }
 
 /// The levels, worst to best.
@@ -133,12 +151,13 @@ fn level(names: &[&str; 3], s: &str) -> Option<u8> {
 }
 
 /// As `watch`, asking for a picture `quality` and `speed` (see the module
-/// notes); unknown names are refused.
+/// notes; unknown names are refused), and saying this viewer plays `video`.
 pub fn watch_with<P: Platform>(
     ctx: &NetCtx<P>,
     node: &str,
     on: bool,
     wants: Option<(&str, &str)>,
+    video: bool,
 ) -> crate::Result<()> {
     if let Some((q, s)) = wants {
         if level(&QUALITIES, q).is_none() || level(&SPEEDS, s).is_none() {
@@ -163,6 +182,9 @@ pub fn watch_with<P: Platform>(
             if let Some((q, s)) = wants {
                 m["quality"] = q.into();
                 m["speed"] = s.into();
+            }
+            if video {
+                m["video"] = VIDEO_CODEC.into();
             }
             m.to_string()
         },
@@ -312,6 +334,106 @@ pub(super) fn send_jpeg<P: Platform>(
         .count()
 }
 
+/// The devices watching now that play video.
+pub fn video_watchers<P: Platform>(ctx: &NetCtx<P>) -> Vec<String> {
+    let mut now = watchers(ctx);
+    let v = ctx.extras.screen.video.lock();
+    now.retain(|n| v.contains(n));
+    now
+}
+
+/// Send a video frame (H.264, Annex B; `key`: one a decoder can start
+/// from, its SPS and PPS first) of a `width` x `height` picture to those
+/// watching that play video, only those in `only` when given; returns how
+/// many it went to. Like snapshots, over a live link only, never queued.
+pub fn send_video_to<P: Platform>(
+    ctx: &NetCtx<P>,
+    h264: &[u8],
+    only: Option<&[String]>,
+    width: u16,
+    height: u16,
+    key: bool,
+) -> crate::Result<usize> {
+    if h264.is_empty() || h264.len() > MAX_VIDEO_BYTES {
+        return Err(CoreError::InvalidInput(format!(
+            "a video frame must be 1 to {MAX_VIDEO_BYTES} bytes, not {}",
+            h264.len()
+        )));
+    }
+    let mut to = video_watchers(ctx);
+    if let Some(only) = only {
+        to.retain(|n| only.contains(n));
+    }
+    if to.is_empty() {
+        return Ok(0);
+    }
+    let seq = ctx.extras.screen.video_seq.fetch_add(1, Ordering::Relaxed);
+    let header = media::Header {
+        session: ctx.quic.media_session,
+        seq,
+        ts_ms: media::now_ms(),
+        format: media::Format::H264 { width, height, key },
+    };
+    let mut msg: Option<String> = None;
+    Ok(to
+        .iter()
+        .inspect(|n| super::nearby::sent(ctx, n))
+        .filter(|n| match media::send(ctx, n, &header, h264) {
+            Sent::Yes => true,
+            Sent::Dropped => false,
+            Sent::NotBinary => {
+                let msg = msg.get_or_insert_with(|| {
+                    let me = ctx.identity.lock().node_id.clone();
+                    json!({
+                        "type": "screen_video", "from": me, "seq": seq, "ts": header.ts_ms,
+                        "key": key, "w": width, "h": height,
+                        "data": base64::engine::general_purpose::STANDARD.encode(h264),
+                    })
+                    .to_string()
+                });
+                send(ctx, n, msg).is_ok()
+            }
+        })
+        .count())
+}
+
+/// Ask `node`, whose video this device plays, for a key frame (one was
+/// missed, or the picture is starting).
+pub fn ask_key_frame<P: Platform>(ctx: &NetCtx<P>, node: &str) -> crate::Result<()> {
+    if !ctx.peers.lock().contains_key(node) {
+        return Err(CoreError::PeerNotFound);
+    }
+    if !ctx.ws_conns.lock().contains_key(node) {
+        return Err(CoreError::NoLink("not connected".into()));
+    }
+    let me = ctx.identity.lock().node_id.clone();
+    send(ctx, node, &json!({ "type": "screen_key", "from": me }).to_string())
+}
+
+/// A video frame that came as a binary record from `from`: checked as the
+/// JSON one, the same event.
+pub(crate) fn deliver_video<P: Platform>(
+    ctx: &NetCtx<P>,
+    from: &str,
+    seq: u64,
+    key: bool,
+    width: u16,
+    height: u16,
+    h264: &[u8],
+) {
+    if h264.is_empty() || h264.len() > MAX_VIDEO_BYTES || !ctx.peers.lock().contains_key(from) {
+        return;
+    }
+    ctx.sink.emit(CoreEvent::ScreenVideo {
+        from: from.to_string(),
+        seq,
+        key,
+        width,
+        height,
+        data: base64::engine::general_purpose::STANDARD.encode(h264),
+    });
+}
+
 /// A snapshot that came as a binary frame (`transport::media`) from `from`,
 /// the link's peer: checked as the JSON one, the same event.
 pub(crate) fn deliver<P: Platform>(ctx: &NetCtx<P>, from: &str, seq: u64, jpeg: &[u8]) {
@@ -334,7 +456,7 @@ pub struct ScreenHandler;
 
 impl<P: Platform> ControlHandler<P> for ScreenHandler {
     fn kinds(&self) -> &'static [&'static str] {
-        &["screen_watch", "screen_frame", "screen_offer", "screen_cursor"]
+        &["screen_watch", "screen_frame", "screen_offer", "screen_cursor", "screen_video", "screen_key"]
     }
 
     fn handle(&self, ctx: &NetCtx<P>, msg: &ControlMsg) {
@@ -347,7 +469,7 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
         // The phone's camera (`features::camera`): its own watchers, offers
         // and frames. (An app from before reads these as about the screen,
         // which is why they only ever go to a device that says it knows.)
-        if msg.kind() == "screen_frame" {
+        if msg.kind() == "screen_frame" || msg.kind() == "screen_video" {
             super::nearby::received(ctx, &from, msg.json("ts").as_u64().unwrap_or(0));
         }
         if ctx.config.camera && msg.str("source") == super::camera::SOURCE {
@@ -395,6 +517,14 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
                         c.remove(&from);
                     }
                 }
+                {
+                    let mut v = ctx.extras.screen.video.lock();
+                    if on && msg.str("video") == VIDEO_CODEC {
+                        v.insert(from.clone());
+                    } else {
+                        v.remove(&from);
+                    }
+                }
                 // A renewal is not news.
                 if started {
                     ctx.sink.emit(CoreEvent::ScreenWatch { from, on });
@@ -416,6 +546,34 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
                     w: num("w").min(100_000) as u32,
                     h: num("h").min(100_000) as u32,
                 });
+            }
+            "screen_video" => {
+                let data = msg.str("data");
+                if data.is_empty() || data.len() > MAX_VIDEO_BYTES * 4 / 3 + 4 {
+                    return;
+                }
+                let dim = |k: &str| msg.json(k).as_u64().unwrap_or(0).min(u64::from(u16::MAX)) as u16;
+                ctx.sink.emit(CoreEvent::ScreenVideo {
+                    from,
+                    seq: msg.json("seq").as_u64().unwrap_or(0),
+                    key: msg.json("key").as_bool().unwrap_or(false),
+                    width: dim("w"),
+                    height: dim("h"),
+                    data,
+                });
+            }
+            // Only from a device watching this screen.
+            "screen_key" => {
+                let watching = ctx
+                    .extras
+                    .screen
+                    .watchers
+                    .lock()
+                    .get(&from)
+                    .is_some_and(|until| *until > Instant::now());
+                if watching {
+                    ctx.sink.emit(CoreEvent::ScreenKeyFrame { from });
+                }
             }
             "screen_frame" => {
                 let data = msg.str("data");

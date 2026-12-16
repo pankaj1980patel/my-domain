@@ -14,6 +14,11 @@ export const commands = {
 	 */
 	linkStats: () => __TAURI_INVOKE<LinkStats_Serialize[]>("link_stats"),
 	isReady: () => __TAURI_INVOKE<boolean>("is_ready"),
+	/**
+	 *  A debug build (`tauri build --debug`, `tauri dev`): the UI shows a
+	 *  DEBUG badge so it isn't mistaken for the installed release.
+	 */
+	debugBuild: () => __TAURI_INVOKE<boolean>("debug_build"),
 	sessionInfo: () => __TAURI_INVOKE<SessionInfo_Serialize>("session_info"),
 	authRegister: (serverUrl: string, username: string, password: string) => typedError<null, string>(__TAURI_INVOKE("auth_register", { serverUrl, username, password })),
 	authLogin: (serverUrl: string, username: string, password: string) => typedError<null, string>(__TAURI_INVOKE("auth_login", { serverUrl, username, password })),
@@ -584,6 +589,18 @@ export const commands = {
 	 *  itself after 25 s).
 	 */
 	screenWatch: (nodeId: string, on: boolean) => typedError<null, string>(__TAURI_INVOKE("screen_watch", { nodeId, on })),
+	/**
+	 *  `screen_watch`, asking for a picture `quality` ("low", "medium",
+	 *  "high") and `speed` ("slow", "normal", "fast": how often one comes);
+	 *  `video`: this window plays H.264 (`screen-video` events then, from a
+	 *  phone that sends it).
+	 */
+	screenWatchWith: (nodeId: string, on: boolean, quality: string, speed: string, video: boolean) => typedError<null, string>(__TAURI_INVOKE("screen_watch_with", { nodeId, on, quality, speed, video })),
+	/**
+	 *  Ask a device whose screen's video this window plays for a key frame
+	 *  (one was missed, or the decoder is starting).
+	 */
+	screenAskKeyFrame: (nodeId: string) => typedError<null, string>(__TAURI_INVOKE("screen_ask_key_frame", { nodeId })),
 	/**
 	 *  A press on a phone's picture (see `touch`), sent for the phone to play.
 	 *  It does only while it shares its screen with this computer and its

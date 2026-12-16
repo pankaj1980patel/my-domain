@@ -656,6 +656,12 @@ object Core {
             onMain { screens[from] = bmp }
             return
         }
+        // A computer watching this phone's screen video missed a frame (or
+        // is starting): the share makes a key frame.
+        if (name == "screen-key-frame") {
+            com.mydomain.android.ScreenShareService.current?.keyFrame()
+            return
+        }
         // Where a watched computer's pointer is: many times a second, so
         // kept out of the logs too.
         if (name == "screen-cursor") {

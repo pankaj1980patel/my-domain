@@ -292,3 +292,60 @@ fn the_viewer_picks_quality_and_speed_and_hears_where_the_pointer_is() {
     wait_watch(&pc, &phone, false);
     assert_eq!(pc.engine.screen_cursor(0, 0, 1440, 900), 0);
 }
+
+#[test]
+fn a_viewer_that_plays_video_gets_video_and_can_ask_for_a_key_frame() {
+    let (phone, pc) = linked("screen-video");
+    // A plain watch: no video for it.
+    phone.engine.screen_watch(&pc.node_id(), true).unwrap();
+    wait_watch(&pc, &phone, true);
+    assert!(pc.engine.screen_video_watchers().is_empty());
+    assert_eq!(pc.engine.screen_video_to(b"\0\0\0\x01\x65", None, 720, 1600, true).unwrap(), 0);
+
+    // It says it plays video: frames go, counted on their own.
+    phone
+        .engine
+        .screen_watch_video(&pc.node_id(), true, "medium", "fast", true)
+        .unwrap();
+    let deadline = std::time::Instant::now() + WAIT;
+    while pc.engine.screen_video_watchers().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(pc.engine.screen_video_watchers(), [phone.node_id()]);
+    assert!(pc.engine.screen_video_to(&[], None, 720, 1600, true).is_err());
+    let key = b"\0\0\0\x01\x67sps\0\0\0\x01\x68pps\0\0\0\x01\x65idr";
+    assert_eq!(pc.engine.screen_video_to(key, None, 720, 1600, true).unwrap(), 1);
+    assert_eq!(pc.engine.screen_video_to(b"\0\0\0\x01\x41p", None, 720, 1600, false).unwrap(), 1);
+    let b64 = |b: &[u8]| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b);
+    let frame = |want: u64| {
+        phone
+            .sink
+            .wait_until(WAIT, |e| match e {
+                CoreEvent::ScreenVideo { from, seq, key, width, height, data }
+                    if *from == pc.node_id() && *seq == want =>
+                {
+                    Some((*seq, *key, *width, *height, data.clone()))
+                }
+                _ => None,
+            })
+            .expect("no video")
+    };
+    assert_eq!(frame(0), (0, true, 720, 1600, b64(key)));
+    assert_eq!(frame(1), (1, false, 720, 1600, b64(b"\0\0\0\x01\x41p")));
+
+    // A missed frame: the viewer asks for a key frame, the phone hears it.
+    phone.engine.screen_ask_key_frame(&pc.node_id()).unwrap();
+    let asked = pc
+        .sink
+        .wait_until(WAIT, |e| match e {
+            CoreEvent::ScreenKeyFrame { from } => Some(from.clone()),
+            _ => None,
+        })
+        .expect("no key frame asked for");
+    assert_eq!(asked, phone.node_id());
+
+    // Stopping ends the video too.
+    phone.engine.screen_watch(&pc.node_id(), false).unwrap();
+    wait_watch(&pc, &phone, false);
+    assert!(pc.engine.screen_video_watchers().is_empty());
+}

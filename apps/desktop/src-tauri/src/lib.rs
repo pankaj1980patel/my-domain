@@ -415,6 +415,12 @@ impl EventSink for TauriSink {
             let _ = self.app.emit(ev.name(), ev.ui_payload());
             return;
         }
+        // A phone's screen video, up to 60 frames a second: to the window
+        // only, never logged.
+        if let CoreEvent::ScreenVideo { .. } = &ev {
+            let _ = self.app.emit(ev.name(), ev.ui_payload());
+            return;
+        }
         if cfg!(debug_assertions) {
             let payload = ev.ui_payload().to_string();
             let short: String = payload.chars().take(200).collect();
@@ -999,6 +1005,14 @@ fn link_stats(engine: State<Eng>) -> Vec<mdcore::transport::quality::LinkStats> 
     engine.link_stats()
 }
 
+/// A debug build (`tauri build --debug`, `tauri dev`): the UI shows a
+/// DEBUG badge so it isn't mistaken for the installed release.
+#[tauri::command]
+#[specta::specta]
+fn debug_build() -> bool {
+    cfg!(debug_assertions)
+}
+
 #[tauri::command]
 #[specta::specta]
 fn is_ready(engine: State<Eng>) -> bool {
@@ -1478,6 +1492,31 @@ fn screen_watch(node_id: String, on: bool, engine: State<Eng>) -> Result<(), Cor
     engine.screen_watch(&node_id, on)
 }
 
+/// `screen_watch`, asking for a picture `quality` ("low", "medium",
+/// "high") and `speed` ("slow", "normal", "fast": how often one comes);
+/// `video`: this window plays H.264 (`screen-video` events then, from a
+/// phone that sends it).
+#[tauri::command]
+#[specta::specta]
+fn screen_watch_with(
+    node_id: String,
+    on: bool,
+    quality: String,
+    speed: String,
+    video: bool,
+    engine: State<Eng>,
+) -> Result<(), CoreError> {
+    engine.screen_watch_video(&node_id, on, &quality, &speed, video)
+}
+
+/// Ask a device whose screen's video this window plays for a key frame
+/// (one was missed, or the decoder is starting).
+#[tauri::command]
+#[specta::specta]
+fn screen_ask_key_frame(node_id: String, engine: State<Eng>) -> Result<(), CoreError> {
+    engine.screen_ask_key_frame(&node_id)
+}
+
 // --- files ---
 
 /// Where received files are saved (set once at startup).
@@ -1768,6 +1807,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         dev_credentials,
         link_stats,
         is_ready,
+        debug_build,
         session_info,
         auth_register,
         auth_login,
@@ -1967,6 +2007,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         kvm::kvm_set_hotkey,
         kvm::kvm_stop,
         screen_watch,
+        screen_watch_with,
+        screen_ask_key_frame,
         phone_screen::phone_touch,
         phone_screen::phone_camera_watch,
         phone_screen::phone_camera_control,
@@ -2134,6 +2176,12 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             let handle = app.handle().clone();
+            // A debug build says so in its title (see `debug_build`).
+            if cfg!(debug_assertions) {
+                if let Some(w) = handle.get_webview_window("main") {
+                    let _ = w.set_title("my-domain (debug)");
+                }
+            }
             // Before the Engine: its first events may already notify.
             app.manage(notify::Prefs::load(&handle));
             #[cfg(target_os = "macos")]
