@@ -167,6 +167,37 @@ jobs:
           fi
           echo "UPDATER_CONFIG=$extra" >> "$GITHUB_ENV"
 
+      # macOS: sign the .app with the project's own certificate ("my-domain
+      # Dev Signing", self-signed; the same one scripts/mac-dev-app.sh uses),
+      # never ad hoc. macOS keys Notifications, Accessibility, Screen
+      # Recording and the rest to the bundle id plus that certificate, so
+      # what was allowed survives updates (an ad-hoc build is a new app to
+      # macOS every time). Secrets: APPLE_CERTIFICATE (the .p12, base64) and
+      # APPLE_CERTIFICATE_PASSWORD; the bundler imports it into a keychain of
+      # its own and signs before it makes the .dmg and the update tarball.
+      # No hardened runtime, as in the dev script. Not notarized.
+      - name: Mac signing setup
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CERT" ] || [ -z "$CERT_PASSWORD" ]; then
+            echo "::warning::Mac signing skipped: set the APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD secrets (docs/release.md). macOS will ask for its permissions again after every update."
+            echo "MAC_SIGNED=0" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          {
+            echo "APPLE_CERTIFICATE=$(printf '%s' "$CERT" | tr -d '\n\r ')"
+            echo "APPLE_CERTIFICATE_PASSWORD=$CERT_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=my-domain Dev Signing"
+            echo "MAC_SIGNED=1"
+          } >> "$GITHUB_ENV"
+          jq '.bundle.macOS.hardenedRuntime = false' "$UPDATER_CONFIG" > "$UPDATER_CONFIG.tmp"
+          mv "$UPDATER_CONFIG.tmp" "$UPDATER_CONFIG"
+
       # The workspace's shared target/ dir: bundles land in
       # <repo>/target/release/bundle/<kind>/.
       - name: Build and bundle
@@ -180,6 +211,18 @@ jobs:
       # Copy the files out under names that say version + platform, each
       # update file with its .sig when signed (scripts/updater-manifest.py
       # expects these names).
+      # Signed with the certificate, not ad hoc (an ad-hoc designated
+      # requirement is a cdhash: a new app to macOS on every build).
+      - name: Check the Mac signature
+        if: runner.os == 'macOS' && env.MAC_SIGNED == '1'
+        run: |
+          set -euo pipefail
+          app=target/release/bundle/macos/my-domain.app
+          codesign -v "$app"
+          req="$(codesign -d -r- "$app" 2>&1)"
+          echo "$req"
+          echo "$req" | grep -q 'identifier "com.landiscover.app" and certificate leaf' \
+            || { echo "::error::my-domain.app isn't signed with the project certificate"; exit 1; }
       - name: Collect bundles (macOS)
         if: runner.os == 'macOS'
         env:
@@ -327,7 +370,8 @@ jobs:
           body: |
             my-domain ${{ needs.version.outputs.version }}.
 
-            These builds are not code-signed. See docs/release.md for how to
-            open them on macOS and Windows. The Android APK is signed with
+            The macOS app is signed with the project's own certificate (not
+            notarized); Windows builds are not code-signed. See docs/release.md
+            for how to open them. The Android APK is signed with
             the project's release key. Installed desktop apps update themselves once
             this release is published (when latest.json is attached).

@@ -84,11 +84,27 @@ runtime (what Rust uses by default), so the installed app needs no OpenSSL
 DLLs. Building on your own Windows machine needs the same: install vcpkg, run
 that `vcpkg install`, and set `VCPKG_ROOT`.
 
-## Unsigned builds
+## Signing
 
-Nothing is code-signed yet; the repo has no signing secrets.
+**macOS.** The app is signed with the project's own self-signed certificate,
+"my-domain Dev Signing" (the one `scripts/mac-dev-app.sh` uses; files in
+`~/Documents/Work/secrets/my-domain/mac-dev-signing/`), when the repository
+has these secrets:
 
-**macOS.** The app is neither signed nor notarized, so Gatekeeper says it
+- `APPLE_CERTIFICATE`: `base64 -i cert.p12` (one line)
+- `APPLE_CERTIFICATE_PASSWORD`: the contents of `p12.password`
+
+The "Mac signing setup" step hands them to the bundler (with
+`APPLE_SIGNING_IDENTITY=my-domain Dev Signing`, hardened runtime off), and
+"Check the Mac signature" fails the build if the `.app` came out signed any
+other way. macOS keys permissions (Notifications, Accessibility, Screen
+Recording, ...) to the bundle id plus that certificate, so they survive
+updates, and the dev build shares them. Without the secrets the build is
+ad hoc, with a warning, and macOS asks for every permission again after each
+update.
+
+It isn't a Developer ID certificate and the app isn't notarized, so Gatekeeper
+still says it
 "can't be opened" or "is damaged". Either:
 
 - In Finder, right-click (or Control-click) my-domain in Applications → Open →
@@ -98,10 +114,6 @@ Nothing is code-signed yet; the repo has no signing secrets.
   ```bash
   xattr -dr com.apple.quarantine /Applications/my-domain.app
   ```
-
-Unsigned apps also get re-asked for permissions (Bluetooth, microphone,
-location) after each update, because macOS can't tell the new build is the
-same app.
 
 **Windows.** SmartScreen shows "Windows protected your PC": click More info →
 Run anyway. Some antivirus tools are suspicious of unsigned installers.
