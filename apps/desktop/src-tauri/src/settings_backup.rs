@@ -1139,6 +1139,7 @@ mod tests {
                 kvm: false,
                 files: false,
                 camera_locked: false,
+                phone: false,
             }]),
             labels_share: true,
             battery_alerts: BatteryAlertSettings {

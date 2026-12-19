@@ -286,15 +286,7 @@
     <string name="settings_language_hint">my-domain usa el idioma de tu teléfono si está disponible. Para usar otro solo en esta app, elígelo aquí.</string>
     <string name="settings_language_hint_old">my-domain usa el idioma de tu teléfono si está disponible. Los temas de ayuda están en inglés por ahora.</string>
     <!-- Themes: the brand kit's five palettes (docs/design/theme.md) -->
-    <string name="theme_cosmic_blue">Azul cósmico</string>
     <string name="theme_cosmic_blue_desc">El aspecto de la marca: azul marino intenso y azul vivo</string>
-    <string name="theme_aurora">Aurora</string>
-    <string name="theme_aurora_desc">Violeta y rosa expresivos</string>
-    <string name="theme_ocean">Azul océano</string>
-    <string name="theme_ocean_desc">Azules y aguamarina tranquilos</string>
-    <string name="theme_midnight">Medianoche minimalista</string>
-    <string name="theme_midnight_desc">Discreto, con menos brillo</string>
-    <string name="theme_light">Luz cósmica</string>
     <string name="theme_light_desc">Luminoso y ligero</string>
 
     <!-- Connection status (core/Words.kt) -->

@@ -1126,15 +1126,7 @@ export const es: Partial<Messages> = {
   "settings.languageSystem": "Sistema ({name})",
 
   // Themes (the brand kit's five palettes)
-  "theme.cosmic-blue": "Azul cósmico",
   "theme.cosmic-blue.desc": "El aspecto de la marca: azul marino profundo, azul intenso",
-  "theme.aurora": "Aurora Púrpura",
-  "theme.aurora.desc": "Violeta y rosa expresivos",
-  "theme.ocean": "Azul océano",
-  "theme.ocean.desc": "Azules tranquilos y aguamarina",
-  "theme.midnight": "Medianoche minimalista",
-  "theme.midnight.desc": "Sobrio, con menos brillo",
-  "theme.light": "Luz cósmica",
   "theme.light.desc": "Luminoso y ligero",
 
   // Errors (friendlyError)

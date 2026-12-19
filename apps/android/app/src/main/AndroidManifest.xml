@@ -67,6 +67,14 @@
     <!-- Let your other devices browse and download your photos (Pictures, DCIM/Camera).
          Not asked for at launch: shared only once the user allows photo access. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Texts, call history and contacts for your computers (PhoneData.kt):
+         asked for the first time a computer you allowed "phone" wants them. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Calls placed from a computer with no Bluetooth link to this phone. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <!-- No maxSdkVersion: targeting Android 9, this is the photo permission
          on every phone (see Sdk.kt). -->

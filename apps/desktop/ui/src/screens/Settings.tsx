@@ -58,6 +58,7 @@ const CATEGORIES = [
   { id: "general", label: "settings.cat.general", icon: "settings", tone: "cyan" },
   { id: "account", label: "settings.cat.account", icon: "shield", tone: "green" },
   { id: "devices", label: "settings.cat.devices", icon: "devices", tone: "cyan" },
+  { id: "calls", label: "settings.cat.calls", icon: "phone", tone: "green" },
   { id: "clipboard", label: "settings.cat.clipboard", icon: "clipboard", tone: "blue" },
   { id: "notifications", label: "settings.cat.notifications", icon: "notifications", tone: "violet" },
   { id: "automation", label: "settings.cat.automation", icon: "workflow", tone: "amber" },
@@ -249,7 +250,7 @@ export default function Settings(props: {
       {
         id: "this-device",
         icon: "monitor",
-        title: "settings.thisDevice",
+        title: "settings.thisDevice", short: "settings.short.this_device",
         body: () => (
           <article class="tile" id="settings-device">
             <h2>{t("settings.thisDevice")}</h2>
@@ -272,12 +273,12 @@ export default function Settings(props: {
           </article>
         ),
       },
-      { id: "shortcuts", icon: "keyboard", title: "shortcuts.title", body: () => <ShortcutSetting me={local()?.node} /> },
-      { id: "updates", icon: "download", title: "updates.title", body: () => <UpdatesSetting /> },
+      { id: "shortcuts", icon: "keyboard", title: "shortcuts.title", short: "settings.short.shortcuts", body: () => <ShortcutSetting me={local()?.node} /> },
+      { id: "updates", icon: "download", title: "updates.title", short: "settings.short.updates", body: () => <UpdatesSetting /> },
       {
         id: "health",
         icon: "health",
-        title: "health.settingsTile",
+        title: "health.settingsTile", short: "settings.short.health",
         body: () => (
           <article class="tile" id="settings-health">
             <h2>{t("health.settingsTile")}</h2>
@@ -299,7 +300,7 @@ export default function Settings(props: {
       {
         id: "account",
         icon: "user",
-        title: "settings.account",
+        title: "settings.account", short: "settings.short.account",
         body: () => (
           <>
             <article class="tile" id="settings-account">
@@ -321,7 +322,7 @@ export default function Settings(props: {
       {
         id: "security",
         icon: "shield",
-        title: "settings.security",
+        title: "settings.security", short: "settings.short.security",
         body: () => (
           <>
             <article class="tile">
@@ -360,7 +361,7 @@ export default function Settings(props: {
       {
         id: "key",
         icon: "key",
-        title: "settings.deviceKey",
+        title: "settings.deviceKey", short: "settings.short.key",
         body: () => (
           <article class="tile" id="settings-key">
             <h2>{t("settings.deviceKey")}</h2>
@@ -489,11 +490,14 @@ export default function Settings(props: {
       { id: "kvm", icon: "mouse", title: "kvm.title", short: "settings.short.kvm", body: () => <KvmSetting /> },
       { id: "removed", icon: "archive", title: "removedDevices.title", short: "settings.short.removed", body: () => <RemovedDevicesSetting /> },
     ],
+    calls: [
+      { id: "calls", icon: "phone", title: "calls.title", short: "settings.short.calls", body: () => <CallsSetting /> },
+    ],
     clipboard: [
       {
         id: "clipboard",
         icon: "clipboard",
-        title: "clipboard.title",
+        title: "clipboard.title", short: "settings.short.clipboard",
         body: () => (
           <article class="tile">
             <h2>{t("clipboard.title")}</h2>
@@ -510,17 +514,17 @@ export default function Settings(props: {
           </article>
         ),
       },
-      { id: "file-manager", icon: "files", title: "sendTo.settingTitle", body: () => <FileManagerSetting /> },
-      { id: "sync", icon: "folder-sync", title: "sync.title", body: () => <SyncSetting /> },
-      { id: "downloads", icon: "download", title: "download.settingsTitle", body: () => <RemoteDownloadSetting /> },
-      { id: "insert", icon: "scan", title: "insert.settingsTitle", body: () => <InsertSetting /> },
-      { id: "print", icon: "printer", title: "print.title", body: () => <PrintSetting /> },
+      { id: "file-manager", icon: "files", title: "sendTo.settingTitle", short: "settings.short.file_manager", body: () => <FileManagerSetting /> },
+      { id: "sync", icon: "folder-sync", title: "sync.title", short: "settings.short.sync", body: () => <SyncSetting /> },
+      { id: "downloads", icon: "download", title: "download.settingsTitle", short: "settings.short.downloads", body: () => <RemoteDownloadSetting /> },
+      { id: "insert", icon: "scan", title: "insert.settingsTitle", short: "settings.short.insert", body: () => <InsertSetting /> },
+      { id: "print", icon: "printer", title: "print.title", short: "settings.short.print", body: () => <PrintSetting /> },
     ],
     notifications: [
       {
         id: "notifications",
         icon: "notifications",
-        title: "notifications.title",
+        title: "notifications.title", short: "settings.short.notifications",
         body: () => (
           <article class="tile">
             <h2>{t("notifications.title")}</h2>
@@ -564,14 +568,13 @@ export default function Settings(props: {
           </article>
         ),
       },
-      { id: "computer-notifs", icon: "app-window", title: "computerNotifs.title", body: () => <ComputerNotifsSetting /> },
-      { id: "calls", icon: "phone", title: "calls.title", body: () => <CallsSetting /> },
+      { id: "computer-notifs", icon: "app-window", title: "computerNotifs.title", short: "settings.short.computer_notifs", body: () => <ComputerNotifsSetting /> },
     ],
     automation: [
       {
         id: "schedules",
         icon: "calendar",
-        title: "schedule.local.title",
+        title: "schedule.local.title", short: "settings.short.schedules",
         body: () => (
           <article class="tile" id="settings-schedules">
             <h2>{t("schedule.local.title")}</h2>
@@ -587,7 +590,7 @@ export default function Settings(props: {
       {
         id: "automations",
         icon: "workflow",
-        title: "automation.title",
+        title: "automation.title", short: "settings.short.automations",
         body: () => (
           <article class="tile" id="settings-automations">
             <h2>{t("automation.title")}</h2>
@@ -598,14 +601,14 @@ export default function Settings(props: {
           </article>
         ),
       },
-      { id: "commands", icon: "terminal", title: "commands.title", body: () => <ShellCommandsSetting /> },
-      { id: "webhooks", icon: "webhook", title: "webhooks.title", body: () => <WebhookSetting /> },
+      { id: "commands", icon: "terminal", title: "commands.title", short: "settings.short.commands", body: () => <ShellCommandsSetting /> },
+      { id: "webhooks", icon: "webhook", title: "webhooks.title", short: "settings.short.webhooks", body: () => <WebhookSetting /> },
     ],
     appearance: [
       {
         id: "appearance",
         icon: "palette",
-        title: "settings.appearance",
+        title: "settings.appearance", short: "settings.short.appearance",
         body: () => (
           <article class="tile" id="settings-appearance">
             <h2>{t("settings.appearance")}</h2>
@@ -631,12 +634,12 @@ export default function Settings(props: {
       },
     ],
     advanced: [
-      { id: "browser-extension", icon: "puzzle", title: "browserExt.title", body: () => <BrowserExtensionSetting /> },
-      { id: "backup", icon: "archive", title: "backup.title", body: () => <SettingsBackup /> },
+      { id: "browser-extension", icon: "puzzle", title: "browserExt.title", short: "settings.short.browser_extension", body: () => <BrowserExtensionSetting /> },
+      { id: "backup", icon: "archive", title: "backup.title", short: "settings.short.backup", body: () => <SettingsBackup /> },
       {
         id: "about",
         icon: "info",
-        title: "settings.about",
+        title: "settings.about", short: "settings.short.about",
         body: () => (
           <article class="tile settings-version">
             <h2>{t("settings.about")}</h2>
@@ -690,7 +693,7 @@ export default function Settings(props: {
             </For>
           </ul>
         </Show>
-        <div class="settings-units">
+        <div class="settings-units" classList={{ "units-split": secs.length > 1 && !searching() }}>
           <For each={secs}>
             {(x) => (
               <div class="set-sec icon-slot" data-sec={x.id} hidden={!searching() && subOf(p.id) !== x.id}>

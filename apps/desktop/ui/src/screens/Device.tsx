@@ -3,11 +3,22 @@
 import { masonry } from "../lib/masonry";
 import { hidOf, isModifier, mapped, MEDIA } from "../lib/hidKeys";
 
+/** This system's WebCodecs decodes H.264 (Baseline): checked once. */
+const [H264_OK, setH264Ok] = createRoot(() => createSignal(false));
+if (typeof VideoDecoder !== "undefined") {
+  const config = { codec: "avc1.42E01F", optimizeForLatency: true };
+  VideoDecoder.isConfigSupported(config)
+    .then((r) => setH264Ok(!!r.supported))
+    .catch(() => setH264Ok(false));
+}
+
 /** This computer is a Mac (for swapping Command and Control). */
 const HERE_MAC = /mac/i.test(navigator.platform || navigator.userAgent);
 import DeviceArt, { frameOf } from "../components/DeviceArt";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
+import { Portal } from "solid-js/web";
+import { topbarSlot } from "../lib/topbarSlot";
 import { subscribeMedia } from "../lib/mediaStream";
 import { commands } from "../bindings";
 import {
@@ -101,15 +112,17 @@ import { RemoveDeviceConfirm } from "../components/RemovedDevices";
 import { askConfirm } from "../components/Confirm";
 import { PermissionsTile } from "../components/PeerPermissions";
 import { CallDialPad } from "../components/CallsSetting";
+import { PhoneCallsTile, PhoneContactsTile, PhoneSmsTile } from "./device/PhoneTiles";
 
 /** The page's tabs, in order. A tile lives in one (its `tab`); Overview is
  *  the device's dashboard (device/Overview.tsx). A tab with nothing this
  *  device offers isn't shown. */
-const TAB_IDS = ["overview", "messages", "files", "remote", "media", "tools", "settings"] as const;
+const TAB_IDS = ["overview", "messages", "phone", "files", "remote", "media", "tools", "settings"] as const;
 type DeviceTab = (typeof TAB_IDS)[number];
 const TAB_ICON: Record<DeviceTab, IconName> = {
   overview: "home",
   messages: "chat",
+  phone: "phone",
   files: "files",
   remote: "remote",
   media: "media",
@@ -118,7 +131,8 @@ const TAB_ICON: Record<DeviceTab, IconName> = {
 };
 const TAB_LABEL: Record<DeviceTab, Key> = {
   overview: "device.tab.overview",
-  messages: "chat.title",
+  messages: "device.tab.messages",
+  phone: "device.tab.phone",
   files: "files.title",
   remote: "device.tab.remote",
   media: "device.tab.media",
@@ -151,6 +165,11 @@ const TILES: TileDef[] = [
   { id: "chat", icon: "chat", tab: "messages", title: () => t("chat.title"), wide: true, render: (n) => <ChatTile node={n} /> },
   { id: "notifications", icon: "notifications", tab: "messages", title: () => t("notifications.title"), wide: true, render: (n) => <NotificationsTile node={n} /> },
   { id: "notification-history", icon: "history", tab: "messages", title: () => t("history.title"), wide: true, render: (n) => <NotificationHistory node={n} /> },
+  // A phone's Phone tab: call, texts, call history, contacts (status
+  // `phone_data`; the phone asks its owner before it shows any).
+  { id: "phone-call", icon: "call", tab: "phone", title: () => t("phone.calls.title"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneCallsTile node={n} /> },
+  { id: "phone-sms", icon: "sms", tab: "phone", title: () => t("phone.sms.title"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneSmsTile node={n} /> },
+  { id: "phone-contacts", icon: "contact", tab: "phone", title: () => t("phone.contacts.title"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneContactsTile node={n} /> },
   { id: "files", icon: "files", tab: "files", title: () => t("files.title"), render: (n) => <FilesTile node={n} /> },
   { id: "browse", icon: "folder-open", tab: "files", title: () => t("browse.title"), wide: true, render: (n) => <BrowseTile node={n} /> },
   {
@@ -166,6 +185,19 @@ const TILES: TileDef[] = [
   // Clipboard last in Files (send files, browse, photos, synced folders first).
   { id: "clipboard", icon: "clipboard", tab: "files", title: () => t("clipboard.title"), render: (n) => <ClipboardTile node={n} /> },
   { id: "clipboard-history", icon: "history", tab: "files", title: () => t("clipHistory.title"), wide: true, render: (n) => <ClipHistoryTile node={n} /> },
+  {
+    id: "screen",
+    icon: "screen",
+    tab: "remote",
+    title: (n) =>
+      state.status[n]?.platform === "android"
+        ? t("phoneScreen.title")
+        : state.status[n]?.actions.includes("input")
+          ? t("screen.titleControl")
+          : t("screen.title"),
+    available: (n) => !!state.status[n]?.actions.includes("screen"),
+    render: (n) => <ScreenTile node={n} />,
+  },
   { id: "control", icon: "locate", tab: "remote", title: () => t("control.title"), render: (n) => <ControlTile node={n} /> },
   { id: "info", icon: "info", tab: "tools", title: () => t("info.title"), render: (n) => <InfoTile node={n} /> },
   { id: "connection", icon: "connect", tab: "settings", title: () => t("conn.title"), wide: true, render: (n) => <ConnectionTile node={n} /> },
@@ -177,14 +209,6 @@ const TILES: TileDef[] = [
     title: () => t("run.title"),
     available: (n) => !!state.status[n]?.actions.includes("run"),
     render: (n) => <CommandsTile node={n} />,
-  },
-  {
-    id: "screen",
-    icon: "screen",
-    tab: "remote",
-    title: (n) => (state.status[n]?.platform === "android" ? t("phoneScreen.title") : t("screen.title")),
-    available: (n) => !!state.status[n]?.actions.includes("screen"),
-    render: (n) => <ScreenTile node={n} />,
   },
   {
     // A phone that can show its camera here (it says camera_view).
@@ -307,6 +331,12 @@ export default function Device(props: {
   // The tab shown: the chosen one, else Overview when it went away.
   const current = () => (tabs().includes(tab()) ? tab() : "overview");
   const choose = (id: string) => {
+    // Another tab is a step the app's Back returns from.
+    const was = current();
+    if (id !== was)
+      window.dispatchEvent(
+        new CustomEvent("md-device-step", { detail: { node: props.node, tab: was, tile: sub()[was] } }),
+      );
     setTab(id as DeviceTab);
     saveTab(props.node, id as DeviceTab);
   };
@@ -389,6 +419,15 @@ export default function Device(props: {
     choose(tab);
     if (tile) setSub({ ...sub(), [tab]: tile });
   };
+  // A tile asks for another tile of this page ("Text" on a call opens Texts).
+  onMount(() => {
+    const open = (e: Event) => {
+      const d = (e as CustomEvent<{ node: string; tab: string; tile?: string }>).detail;
+      if (d?.node === props.node) goTo(d.tab, d.tile);
+    };
+    window.addEventListener("md-device-tile", open);
+    onCleanup(() => window.removeEventListener("md-device-tile", open));
+  });
   // Last seen and how it's linked: from the connections map, read once
   // for this page (and again when the link changes).
   const [seen, setSeen] = createSignal<{ ago: number | null; how: string } | null>(null);
@@ -432,44 +471,30 @@ export default function Device(props: {
     ),
   );
 
-  return (
-    <Show
-      when={peer()}
-      fallback={
-        <section class="page">
-          <h1 class="sr-only">{t("nav.devices")}</h1>
-          <button class="link" onClick={props.onBack}>
-            {t("device.back")}
-          </button>
-          <p class="muted">{t("device.gone")}</p>
-
-        </section>
-      }
-    >
-      {(p) => (
-        <section class="page device-page">
-          <button class="link back" onClick={props.onBack}>
-            <Icon name="arrow-left" size={16} />
-            {t("device.back")}
-          </button>
-          {/* The hero: the device's picture, its name, how it's linked, a
-              few facts; the link control, Quick actions and "more". */}
-          {/* One slim line on every tab: small picture, name, status,
-              Quick actions (not on Overview: it has its card) and "⋯".
-              The tab's content gets the room. */}
+  // The name row: one slim line (back, picture, name, status, actions).
+  const hero = () => (
           <header class="device-hero device-hero-slim">
+            {/* Back to All devices: an arrow at the row's start, not a line of its own. */}
+            <button
+              class="btn btn-ghost btn-icon hero-back"
+              aria-label={t("device.back")}
+              title={t("device.back")}
+              onClick={props.onBack}
+            >
+              <Icon name="arrow-left" />
+            </button>
             {/* The device as it looks: its frame with its wallpaper. */}
             <div class="device-art">
               <DeviceArt
                 node={props.node}
                 icon={peerIcon(props.node)}
-                size={["laptop", "monitor"].includes(frameOf(peerIcon(props.node))) ? 30 : 48}
+                size={["laptop", "monitor"].includes(frameOf(peerIcon(props.node))) ? 22 : 32}
                 title={peerName(props.node)}
               />
             </div>
             <div class="hero-main">
               <div class="label-title">
-                <h1>{peerName(p().node_id)}</h1>
+                <h1>{peerName(props.node)}</h1>
                 <button
                   class="btn btn-ghost btn-sm btn-icon hero-edit"
                   aria-label={t("label.editHint")}
@@ -538,15 +563,13 @@ export default function Device(props: {
               {/* One primary: Actions on every tab but Overview (which has
                   its Quick actions card), unless Wake leads. */}
               <Show when={current() !== "overview"}>
+                {/* An icon (its name on hover), so the row stays slim. */}
                 <MenuButton
                   label={t("dash.quick")}
-                  labelled
-                  triggerClass={`btn hero-actions ${wakeLeads() ? "btn-soft" : "btn-primary"}`}
+                  triggerClass={`btn btn-icon hero-actions ${wakeLeads() ? "btn-soft" : "btn-primary"}`}
                   items={quickMenu()}
                 >
                   <Icon name="quick" />
-                  <span class="btn-label">{t("dash.quick")}</span>
-                  <Icon name="chevron-down" size={16} />
                 </MenuButton>
               </Show>
               <MenuButton label={t("device.more", { name: peerName(props.node) })} items={menu()} startOpen={mockMenu}>
@@ -554,6 +577,34 @@ export default function Device(props: {
               </MenuButton>
             </div>
           </header>
+  );
+
+  return (
+    <Show
+      when={peer()}
+      fallback={
+        <section class="page">
+          <h1 class="sr-only">{t("nav.devices")}</h1>
+          <button class="link" onClick={props.onBack}>
+            {t("device.back")}
+          </button>
+          <p class="muted">{t("device.gone")}</p>
+
+        </section>
+      }
+    >
+      {(_p) => (
+        <section class="page device-page">
+          {/* The hero: the device's picture, its name, how it's linked, a
+              few facts; the link control, Quick actions and "more". */}
+          {/* One slim line on every tab: small picture, name, status,
+              Quick actions (not on Overview: it has its card) and "⋯".
+              The tab's content gets the room. */}
+          {/* The name row sits in the top bar (the page keeps its room);
+              before that's drawn, here. */}
+          <Show when={topbarSlot()} fallback={hero()}>
+            {(slot) => <Portal mount={slot()}>{hero()}</Portal>}
+          </Show>
           {verify.dialog()}
           <Show when={removing()}>
             <RemoveDeviceConfirm
@@ -622,7 +673,11 @@ export default function Device(props: {
                         {/* The tile with its icon before its title. */}
                         <div
                           class="icon-slot"
-                          classList={{ "slot-wide": !!d.wide || split() }}
+                          classList={{
+                            // A computer's screen takes the page's width.
+                            "slot-wide":
+                              !!d.wide || split() || (d.id === "screen" && state.status[props.node]?.platform !== "android"),
+                          }}
                           hidden={split() && subTile() !== d.id}
                         >
                           <Icon name={d.icon} class="slot-icon" />
@@ -1576,7 +1631,8 @@ function ScreenTile(props: { node: string }) {
   const enterFull = () => {
     restoreFull = rememberFocus();
     setFull(true);
-    focusSoon(() => exitFullButton);
+    // Controlling: keys go on to the computer (Shift+Esc leaves).
+    focusSoon(() => (controls() ? canvas : exitFullButton));
   };
   const exitFull = () => {
     setFull(false);
@@ -1613,9 +1669,14 @@ function ScreenTile(props: { node: string }) {
     e.preventDefault();
     const el = e.currentTarget as HTMLCanvasElement;
     el.focus();
+    lone = undefined;
+    // With the keys held here (Ctrl+click, Shift+click).
+    const mods = held.map(code);
     send([
       { kind: "point", x: spot(e.offsetX, el.clientWidth), y: spot(e.offsetY, el.clientHeight) },
+      ...mods.map((c) => ({ kind: "key_code", code: c, down: true })),
       { kind: "click", button },
+      ...[...mods].reverse().map((c) => ({ kind: "key_code", code: c, down: false })),
     ]);
   };
   // A phone has no wheel: a burst of wheel or trackpad movement becomes one
@@ -1695,6 +1756,7 @@ function ScreenTile(props: { node: string }) {
   };
 
   const wheel = (e: WheelEvent) => {
+    lone = undefined;
     // A trackpad pinch (or Ctrl + wheel) zooms the picture.
     if (e.ctrlKey) {
       e.preventDefault();
@@ -1741,7 +1803,10 @@ function ScreenTile(props: { node: string }) {
   const held: number[] = [];
   let lone: number | undefined; // a modifier pressed with no other key yet
   let swapMods = true;
-  commands.kvmSettings().then((s) => (swapMods = s.swap_mods), () => {});
+  // Read again each time the picture takes the keyboard (the setting may
+  // have changed meanwhile).
+  const readSwap = () => commands.kvmSettings().then((s) => (swapMods = s.swap_mods), () => {});
+  readSwap();
   const toMac = () => st()?.platform === "macos";
   const code = (hid: number) => mapped(hid, HERE_MAC, toMac(), swapMods);
   const pressKey = (hid: number) => {
@@ -1760,8 +1825,27 @@ function ScreenTile(props: { node: string }) {
       runAction(props.node, "media", { key: media }).catch(() => {});
       return;
     }
+    // Shift+Esc is kept here: it leaves full screen and lets go of the
+    // keyboard (everything else, Esc and Tab too, goes to the computer).
+    if (e.code === "Escape" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      keysLost();
+      if (full()) exitFull();
+      else (e.currentTarget as HTMLElement).blur();
+      return;
+    }
+    // A dead key or an input method composing: the letter it makes comes
+    // with the next key, as text.
+    if (e.isComposing || e.key === "Dead" || e.key === "Process") {
+      lone = undefined;
+      return;
+    }
     const hid = hidOf(e.code);
-    if (hid === undefined) return;
+    if (hid === undefined) {
+      lone = undefined;
+      return;
+    }
     // Taken here: not this window's shortcuts, Tab or leaving full screen.
     e.preventDefault();
     e.stopPropagation();
@@ -1771,7 +1855,13 @@ function ScreenTile(props: { node: string }) {
       return;
     }
     lone = undefined;
-    const typing = !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !e.code.startsWith("Numpad");
+    // A character typed with AltGr (Windows and Linux layouts: @, €, {) or
+    // Option on a Mac (é, ñ, and @ on many layouts) is text too; Alt with
+    // a plain letter or digit stays a shortcut.
+    const altTyped =
+      e.getModifierState("AltGraph") || (HERE_MAC && e.altKey && !e.ctrlKey && !/^[a-z0-9]$/i.test(e.key));
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    const typing = (plain || (altTyped && !e.metaKey)) && e.key.length === 1 && !e.code.startsWith("Numpad");
     if (typing) send([{ kind: "text", text: e.key }]);
     else pressKey(hid);
   };
@@ -1798,6 +1888,7 @@ function ScreenTile(props: { node: string }) {
   // swipe when it comes up (the backend decides which).
   let press: { x: number; y: number; at: number } | undefined;
   const pressDown = (e: PointerEvent) => {
+    lone = undefined;
     if (!phoneControl() || e.button !== 0 || (spaceHeld && zoom() > 1)) return;
     e.preventDefault();
     const el = e.currentTarget as HTMLCanvasElement;
@@ -1902,7 +1993,13 @@ function ScreenTile(props: { node: string }) {
   // A phone's (or a Linux computer's) screen as video (H.264), decoded by the system's own decoder
   // (WebCodecs). Each frame builds on the one before: after a gap, or
   // before the first key frame, wait for a key frame and ask for one.
-  const playsVideo = typeof VideoDecoder !== "undefined";
+  // Claimed only when this system's decoder takes H.264 (WebKitGTK and
+  // some Windows systems have WebCodecs but no H.264); after decoding fails
+  // again and again with no picture, snapshots instead.
+  let videoBroken = false;
+  let videoErrors = 0;
+  let decodedAny = false;
+  const playsVideo = () => !videoBroken && H264_OK();
   let decoder: VideoDecoder | undefined;
   let decoderCodec = "";
   let lastSeq = -1;
@@ -1925,6 +2022,7 @@ function ScreenTile(props: { node: string }) {
     const gap = lastSeq >= 0 && f.seq !== ((lastSeq + 1) >>> 0);
     lastSeq = f.seq;
     if (gap) needKey = true;
+    if (videoBroken) return;
     if (needKey && !f.key) return askKey();
     // Behind: a delta now only adds delay. Skip to the next key frame.
     if (!f.key && decoder && decoder.decodeQueueSize > 2) {
@@ -1939,11 +2037,18 @@ function ScreenTile(props: { node: string }) {
         decoder = new VideoDecoder({
           output: (frame) => {
             if (!watching()) return frame.close();
+            decodedAny = true;
+            videoErrors = 0;
             show(frame);
           },
           error: () => {
             decoder = undefined;
             needKey = true;
+            if (++videoErrors >= 3 && !decodedAny) {
+              videoBroken = true;
+              if (watching()) watch(true).catch(() => {});
+              return;
+            }
             askKey();
           },
         });
@@ -1964,7 +2069,7 @@ function ScreenTile(props: { node: string }) {
 
   const watch = async (on: boolean) => {
     const r = on
-      ? await commands.screenWatchWith(props.node, on, quality(), speed(), playsVideo)
+      ? await commands.screenWatchWith(props.node, on, quality(), speed(), playsVideo())
       : await commands.screenWatch(props.node, on);
     if (r.status === "error") throw new Error(r.error);
   };
@@ -2075,12 +2180,18 @@ function ScreenTile(props: { node: string }) {
     stop();
   });
 
-  const title = () => (isPhone() ? t("phoneScreen.title") : t("screen.title"));
+  const title = () => (isPhone() ? t("phoneScreen.title") : controls() ? t("screen.titleControl") : t("screen.title"));
   /** Zoom, fit, full screen, rotate and the picture gear: over the picture,
    *  or in the floating bar at full screen. */
   const toolbar = () => (
     <>
             <div class="row screen-tools">
+              <Show when={!isPhone()}>
+                <span class="screen-mode" classList={{ "screen-mode-on": controls() }}>
+                  <Icon name={controls() ? "remote" : "eye"} size={16} />
+                  {controls() ? t("screen.modeControl") : t("screen.modeView")}
+                </span>
+              </Show>
               <button
                 class="btn btn-ghost btn-sm btn-icon"
                 aria-label={t("phoneScreen.zoomOut")}
@@ -2146,6 +2257,13 @@ function ScreenTile(props: { node: string }) {
               >
                 <Icon name="settings" size={18} />
               </button>
+              <Show when={!full()}>
+                <span class="grow" />
+                <button ref={toggleButton} class="btn btn-danger-soft btn-sm" onClick={stop}>
+                  <Icon name="close" />
+                  {t("screen.stop")}
+                </button>
+              </Show>
             </div>
             <Show when={showPicture()}>
               <div class="screen-picture">
@@ -2182,7 +2300,11 @@ function ScreenTile(props: { node: string }) {
           <PhoneAdbInfo />
         </Show>
       </div>
-      <p class="muted small">{isPhone() ? t("phoneScreen.hint") : t("screen.hint")}</p>
+      <Show when={!watching()}>
+        <p class="muted small">
+          {isPhone() ? t("phoneScreen.hint") : controls() ? t("screen.hintControl") : t("screen.hint")}
+        </p>
+      </Show>
       {/* Locked: unlock it from here first (also while watching). */}
       <Show when={isPhone() && st()?.locked && st()?.actions.includes("unlock")}>
         <PhoneUnlock node={props.node} />
@@ -2262,6 +2384,7 @@ function ScreenTile(props: { node: string }) {
             onWheel={wheel}
             onKeyDown={keyDown}
             onKeyUp={keyUp}
+            onFocus={readSwap}
             onBlur={keysLost}
             onPointerDown={(e) => {
               pressDown(e);
@@ -2313,8 +2436,9 @@ function ScreenTile(props: { node: string }) {
           </Show>
         </div>
         <Show when={controls()}>
-          <p class="muted small" id={`screen-hint-${props.node}`}>
-            {t("screen.controlHint")}
+          <p class="muted small screen-hint" id={`screen-hint-${props.node}`}>
+            <Icon name="keyboard" size={16} />
+            <span>{t("screen.controlHint")}</span>
           </p>
         </Show>
         <Show when={isPhone() && st()?.screenSend}>
@@ -2341,20 +2465,15 @@ function ScreenTile(props: { node: string }) {
           </label>
         </Show>
       </Show>
-      <div class="row">
-        <Show when={watching()}>
-          <button class="btn btn-ghost btn-sm" onClick={enterFull}>
-            <Icon name="zoom-in" />
-            {t("phoneScreen.full")}
-          </button>
-        </Show>
-        <Show when={watching()}>
+      {/* Waiting for the first picture: the toolbar (and its Stop) isn't up yet. */}
+      <Show when={watching() && !hasFrame()}>
+        <div class="row">
           <button ref={toggleButton} class="btn btn-ghost btn-sm" onClick={stop}>
             <Icon name="close" />
             {t("screen.stop")}
           </button>
-        </Show>
-      </div>
+        </div>
+      </Show>
       <Show when={!watching()}>
         {/* Nothing showing yet: an empty stage with the one thing to do. */}
         <div class="stage-empty">
@@ -2363,7 +2482,7 @@ function ScreenTile(props: { node: string }) {
           </span>
           <button ref={toggleButton} class="btn btn-primary" onClick={start}>
             <Icon name="screen" />
-            {isPhone() ? t("phoneScreen.ask") : t("screen.show")}
+            {isPhone() ? t("phoneScreen.ask") : controls() ? t("screen.showControl") : t("screen.show")}
           </button>
         </div>
       </Show>
@@ -2425,7 +2544,8 @@ function ControlTile(props: { node: string }) {
           </CtlRow>
           <Show when={has("locate") && st()}>{(x) => <LocateRow node={props.node} st={x()} />}</Show>
         </Group>
-        <Show when={has("dial") || phone()}>
+        {/* Calling lives on the Phone tab when the phone has one. */}
+        <Show when={(has("dial") || phone()) && !st()?.phoneData}>
           <Group icon="call" tone="green" title={t("control.dial")}>
             <CallDialPad
               name={name()}

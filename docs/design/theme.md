@@ -13,6 +13,11 @@ Both apps use the same tokens and the same five themes:
 A theme's id is the same in both apps: `cosmic-blue`, `aurora`, `ocean`,
 `midnight` or `light`.
 
+**Desktop offers two only (since 2026-12-19):** Dark (`cosmic-blue`) and
+Light (`light`), switched from the sun / moon button next to the bell or in
+Settings › Appearance. A saved `aurora`, `ocean` or `midnight` opens as Dark.
+The Android app still has all five.
+
 ## The five themes
 
 The kit has five coordinated palettes. Cosmic Blue is the default. The kit

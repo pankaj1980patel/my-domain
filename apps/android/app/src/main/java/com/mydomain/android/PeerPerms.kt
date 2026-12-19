@@ -44,6 +44,17 @@ object PeerPerms {
 
     /** Whether device [node] may change files in the folders this phone
      *  shares, always. */
+    /** [node] may read texts, calls and contacts here (always or now). */
+    fun phoneAllowed(node: String): Boolean =
+        runCatching { Core.engine()?.peerPermissionNow(node, PermsPlan.PHONE) == true }.getOrDefault(false)
+
+    fun phoneAllowedAlways(node: String): Boolean =
+        runCatching { Core.engine()?.peerPermission(node, PermsPlan.PHONE) == true }.getOrDefault(false)
+
+    fun setPhoneAllowed(node: String, on: Boolean): Boolean =
+        runCatching { Core.engine()?.setPeerPermission(node, PermsPlan.PHONE, on) }
+            .onFailure { Log.w(TAG, "phone perm: $it") }.isSuccess
+
     fun filesAllowed(node: String): Boolean =
         runCatching { Core.engine()?.peerPermission(node, PermsPlan.FILES) == true }.getOrDefault(false)
 
@@ -75,6 +86,7 @@ object PeerPerms {
         when (perm) {
             PermsPlan.FILES -> R.string.perm_ask_files
             PermsPlan.CAMERA_LOCKED -> R.string.perm_ask_camera_locked
+            PermsPlan.PHONE -> R.string.perm_ask_phone
             else -> R.string.perm_ask_screen
         },
         name,
@@ -84,6 +96,7 @@ object PeerPerms {
         when (perm) {
             PermsPlan.FILES -> R.string.perm_ask_files_body
             PermsPlan.CAMERA_LOCKED -> R.string.perm_ask_camera_locked_body
+            PermsPlan.PHONE -> R.string.perm_ask_phone_body
             else -> R.string.perm_ask_body
         },
     )

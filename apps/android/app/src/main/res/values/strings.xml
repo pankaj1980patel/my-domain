@@ -284,15 +284,11 @@
     <string name="settings_language_hint">my-domain follows your phone’s language when it has it. To use another one just for this app, choose it here.</string>
     <string name="settings_language_hint_old">my-domain follows your phone’s language when it has it. Help topics are in English for now.</string>
     <!-- Themes: the brand kit's five palettes (docs/design/theme.md) -->
-    <string name="theme_cosmic_blue">Cosmic Blue</string>
-    <string name="theme_cosmic_blue_desc">The brand look: deep navy, vivid blue</string>
-    <string name="theme_aurora">Aurora</string>
-    <string name="theme_aurora_desc">Expressive violet and pink</string>
-    <string name="theme_ocean">Ocean Blue</string>
-    <string name="theme_ocean_desc">Calm blues and aqua</string>
-    <string name="theme_midnight">Minimal Midnight</string>
-    <string name="theme_midnight_desc">Quiet, with less glow</string>
-    <string name="theme_light">Cosmic Light</string>
+    <string name="theme_cosmic_blue">Dark</string>
+    <string name="theme_cosmic_blue_desc">Deep navy and stars</string>
+    <string name="theme_to_dark">Switch to the dark theme</string>
+    <string name="theme_to_light">Switch to the light theme</string>
+    <string name="theme_light">Light</string>
     <string name="theme_light_desc">Bright and airy</string>
 
     <!-- Connection status (core/Words.kt) -->
@@ -2242,6 +2238,13 @@
     <string name="perm_refused_files">%1$s hasn’t allowed this device to change its files. Allow it on %1$s.</string>
     <string name="perm_name_files">Change files</string>
     <string name="perm_files_title">Change files here</string>
+    <string name="perm_phone_title">Texts, calls and contacts</string>
+    <string name="perm_phone_switch">Allow %1$s to see your texts, calls and contacts</string>
+    <string name="perm_phone_hint">On: %1$s can read your text messages, call history and contacts, send texts from this phone and call from it. Off: it asks you first.</string>
+    <string name="perm_ask_phone">%1$s wants to see your texts, calls and contacts</string>
+    <string name="perm_ask_phone_body">It can read your text messages, call history and contacts, and send texts from this phone. Allow once: for a while. Always: whenever it asks (turn it off on its page).</string>
+    <string name="phone_data_ask_title">Allow messages, calls and contacts</string>
+    <string name="phone_data_ask_text">%1$s wants to see your texts, calls and contacts. Tap to let my-domain read them.</string>
     <string name="perm_files_switch">Allow %1$s to change files here</string>
     <string name="perm_files_hint">Off: %1$s can browse and download what you share, but not change it. On: it can also delete, rename, move, copy, upload and open files in your shared folders.</string>
     <string name="perm_ask_camera_locked">%1$s wants to keep seeing your camera while this phone is locked</string>

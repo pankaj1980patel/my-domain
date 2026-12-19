@@ -1127,15 +1127,7 @@ export const gu: Partial<Messages> = {
   "settings.languageSystem": "સિસ્ટમ ({name})",
 
   // Themes (the brand kit's five palettes)
-  "theme.cosmic-blue": "કોસ્મિક બ્લૂ",
   "theme.cosmic-blue.desc": "બ્રાન્ડનો દેખાવ: ઘેરો નેવી, ચમકદાર વાદળી",
-  "theme.aurora": "ઓરોરા પર્પલ",
-  "theme.aurora.desc": "ભાવભર્યો જાંબલી અને ગુલાબી",
-  "theme.ocean": "ઓશન બ્લૂ",
-  "theme.ocean.desc": "શાંત વાદળી અને આછો દરિયાઈ રંગ",
-  "theme.midnight": "મિનિમલ મિડનાઇટ",
-  "theme.midnight.desc": "શાંત, ઓછી ચમક સાથે",
-  "theme.light": "કોસ્મિક લાઇટ",
   "theme.light.desc": "તેજસ્વી અને હળવો",
 
   // Errors (friendlyError)

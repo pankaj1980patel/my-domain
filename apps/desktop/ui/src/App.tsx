@@ -10,6 +10,8 @@ import { listen } from "@tauri-apps/api/event";
 import { SignedOutPrompt } from "./components/Account";
 import { unlockAudio } from "./lib/ring";
 import { niceName } from "./lib/words";
+import { setTopbarSlot } from "./lib/topbarSlot";
+import { theme, toggleTheme } from "./lib/theme";
 import { toast, Toasts } from "./components/ui";
 import { ConfirmHost } from "./components/Confirm";
 import CommandPalette, { type Place } from "./components/CommandPalette";
@@ -46,7 +48,7 @@ const LinksMap = lazy(() => import("./screens/LinksMap"));
 import Health, { type HealthNav } from "./screens/Health";
 import Setup from "./screens/Setup";
 import { loadSetup, problemCount, watchHealth } from "./lib/health";
-import { readLater, unreadCount } from "./lib/readLater";
+import { readLater } from "./lib/readLater";
 import { setHelpOpener } from "./help/HelpLink";
 import { t, tn, type Key, type PluralKey } from "./i18n";
 import { rememberFocus } from "./lib/a11y";
@@ -138,10 +140,62 @@ export default function App() {
     localStorage.setItem("nav.collapsed", on ? "1" : "0");
   };
   const handRail = () => navCollapsed() && !narrow();
+  // Back: the places visited before, newest last (a page opened again
+  // with other details, such as another Settings section, isn't a new step).
+  const [backStack, setBackStack] = createSignal<View[]>([]);
+  const samePlace = (a: View, b: View) =>
+    a.name === b.name && (a as { node?: string }).node === (b as { node?: string }).node;
   const go = (v: View) => {
     setRailOpen(false);
+    const now = view();
+    // A device page comes back at the tab it was left on (it keeps that).
+    const was: View = now.name === "device" ? { name: "device", node: now.node } : now;
+    if (!samePlace(now, v)) setBackStack((s) => [...s.slice(-29), was]);
     setView(v);
   };
+  const goBack = () => {
+    const s = backStack();
+    const prev = s[s.length - 1];
+    // A device page opened first: Back goes to All devices.
+    if (!prev) {
+      if (view().name === "device") go({ name: "home" });
+      return;
+    }
+    setBackStack(s.slice(0, -1));
+    setRailOpen(false);
+    setView(prev);
+  };
+  onMount(() => {
+    // Cmd+[ (Mac) or Alt+Left, and a mouse's Back button.
+    const key = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable], canvas");
+      if (typing) return;
+      if ((isMac && e.metaKey && e.key === "[") || (e.altKey && e.key === "ArrowLeft")) {
+        e.preventDefault();
+        goBack();
+      }
+    };
+    const mouse = (e: MouseEvent) => {
+      if (e.button !== 3 || (e.target as HTMLElement | null)?.closest("canvas")) return;
+      e.preventDefault();
+      goBack();
+    };
+    // A device page moved to another tab: where it was becomes a Back step.
+    const step = (e: Event) => {
+      const d = (e as CustomEvent<{ node: string; tab: string; tile?: string }>).detail;
+      const now = view();
+      if (now.name !== "device" || now.node !== d.node) return;
+      setBackStack((s) => [...s.slice(-29), { name: "device", node: d.node, tab: { id: d.tab, tile: d.tile, at: Date.now() } }]);
+    };
+    window.addEventListener("md-device-step", step);
+    window.addEventListener("keydown", key);
+    window.addEventListener("mouseup", mouse);
+    onCleanup(() => {
+      window.removeEventListener("md-device-step", step);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("mouseup", mouse);
+    });
+  });
   // A new screen: the window title names it, and focus moves to its content
   // when it was in the sidebar or got lost with the old screen (keyboard and
   // screen reader users land on the new page, not back at the top).
@@ -197,6 +251,14 @@ export default function App() {
       requestAnimationFrame(() => document.getElementById(section)?.scrollIntoView({ block: "start" })),
     );
   };
+  // A screen deep in the app asks for a Settings section (a tile's "Turn on
+  // here" link): window event, so tiles needn't be handed a callback.
+  onMount(() => {
+    const open = (e: Event) => goPlace("settings", (e as CustomEvent<string>).detail);
+    window.addEventListener("md-open-settings", open);
+    onCleanup(() => window.removeEventListener("md-open-settings", open));
+  });
+
   // Health check and setup: where their buttons go.
   const healthNav: HealthNav = {
     onDevice: (node) => go({ name: "device", node }),
@@ -310,7 +372,6 @@ export default function App() {
   // Messages that came in this session, on every device.
   const unreadMessages = () => state.messages.filter((m) => m.dir === "in").length;
   const is = (n: View["name"]) => view().name === n || (n === "home" && view().name === "device");
-  const connected = () => state.peers.filter((p) => state.links[p.node_id]).length;
   // Running timers (ended ones too, until stopped).
   const activeTimers = () => Object.values(timers.byId).filter((x) => x.state === "running").length;
   const activeTransfers = () =>
@@ -425,8 +486,6 @@ export default function App() {
                 tone="cyan"
                 label="nav.allDevices"
                 active={is("home")}
-                count={connected()}
-                countWords="a11y.devicesConnected"
               />
               <NavItem place="linksMap" icon="map" tone="cyan" label="nav.connections" active={is("linksMap")} />
             </ul>
@@ -440,14 +499,10 @@ export default function App() {
                 tone="amber"
                 label="nav.notesGroup"
                 active={is("notes") || is("timers") || is("readLater")}
-                count={activeTimers() + unreadCount()}
+                count={activeTimers()}
               />
               <NavItem place="activity" icon="activity" tone="violet" label="nav.activity" active={is("activity")} />
-            </ul>
-            <hr class="nav-divider" />
-            <ul class="nav-list">
               <NavItem place="automations" icon="workflow" tone="violet" label="nav.automations" active={is("automations")} />
-              <NavItem place="search" icon="search" label="nav.search" active={is("search")} />
             </ul>
             <hr class="nav-divider" />
             <ul class="nav-list">
@@ -500,16 +555,36 @@ export default function App() {
           <main class="content" id="main" tabIndex={-1} ref={main}>
             {/* Search anything (the command palette), what's new, you. */}
             <header class="topbar">
-              {/* On Search the page's own field is the one: this one steps aside. */}
               <button
-                class="topbar-search"
-                classList={{ "topbar-search-off": view().name === "search" }}
-                aria-hidden={view().name === "search" ? "true" : undefined}
-                tabIndex={view().name === "search" ? -1 : undefined}
-                onClick={openPalette} aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}>
-                <Icon name="search" />
-                <span class="grow">{t("topbar.search")}</span>
-                <kbd class="topbar-kbd">{isMac ? "⌘K" : "Ctrl K"}</kbd>
+                class="topbar-btn topbar-back"
+                aria-label={t("topbar.back")}
+                title={`${t("topbar.back")} (${isMac ? "⌘[" : "Alt ←"})`}
+                disabled={backStack().length === 0 && view().name !== "device"}
+                onClick={goBack}
+              >
+                <Icon name="arrow-left" />
+              </button>
+              {/* The page's own header can sit here (a device's name row). */}
+              <div class="topbar-slot" ref={setTopbarSlot} />
+              {/* Search: an icon (⌘K); on Search itself the page's field is the one. */}
+              <Show when={view().name !== "search"}>
+                <button
+                  class="topbar-btn topbar-search-btn"
+                  aria-label={t("topbar.search")}
+                  title={`${t("topbar.search")} (${isMac ? "⌘K" : "Ctrl K"})`}
+                  onClick={openPalette}
+                  aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
+                >
+                  <Icon name="search" />
+                </button>
+              </Show>
+              <button
+                class="topbar-btn"
+                aria-label={theme() === "light" ? t("topbar.toDark") : t("topbar.toLight")}
+                title={theme() === "light" ? t("topbar.toDark") : t("topbar.toLight")}
+                onClick={toggleTheme}
+              >
+                <Icon name={theme() === "light" ? "moon" : "sun"} />
               </button>
               <button
                 class="topbar-btn"

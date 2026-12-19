@@ -222,7 +222,8 @@ object ScreenShare {
             SecureMode.blocked(ctx, Core.peerName(from))
             return
         }
-        if (!svc.controlAllowed) return
+        // Allowed for this computer, not just for one watching with it.
+        if (!svc.controls(from)) return
         val real = realSize(ctx)
         val (fw, fh) = svc.frameSize
         for (i in 0 until events.length()) {
@@ -262,9 +263,9 @@ object ScreenShare {
             SecureMode.blocked(ctx, Core.peerName(from))
             return false
         }
-        if (svc.controlAllowed) return true
+        if (svc.controls(from)) return true
         if (com.mydomain.android.ui.tv.FormFactor.isTv(ctx)) {
-            svc.setControl(true)
+            svc.setControl(true, only = from)
             return true
         }
         val app = ctx.applicationContext
@@ -272,7 +273,9 @@ object ScreenShare {
             app, 2,
             Intent(app, ScreenShareService::class.java)
                 .setAction(ScreenShareService.ACTION_CONTROL)
-                .putExtra(ScreenShareService.EXTRA_ON, true),
+                .putExtra(ScreenShareService.EXTRA_ON, true)
+                // For the computer that asked only.
+                .putExtra(ScreenConsentActivity.EXTRA_NODE, from),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(app, CH)
@@ -458,6 +461,12 @@ class ScreenShareService : Service() {
     @Volatile
     var controlAllowed = false
         private set
+    /** The computers allowed control now (each by its own grant: one
+     *  allowed doesn't let the others watching with it in). */
+    private val controlFor = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** [node] may tap and swipe now. */
+    fun controls(node: String) = controlAllowed && node in controlFor
     /** The picture's size in pixels (taps map from it). */
     @Volatile
     var frameSize = 0 to 0
@@ -472,7 +481,8 @@ class ScreenShareService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_CONTROL -> {
-                setControl(intent?.getBooleanExtra(EXTRA_ON, false) == true)
+                val only = intent.getStringExtra(ScreenConsentActivity.EXTRA_NODE)?.takeIf { it.isNotEmpty() }
+                setControl(intent.getBooleanExtra(EXTRA_ON, false), only = only)
                 return START_NOT_STICKY
             }
         }
@@ -509,6 +519,7 @@ class ScreenShareService : Service() {
         current = this
         ResourceLedger.hold(ResourceBook.Kind.SERVICE, "ScreenShareService")
         controlAllowed = false
+        controlFor.clear()
         Log.i(TAG, "sharing: control ${if (controlAllowed) "allowed" else "off"} (tv ${com.mydomain.android.ui.tv.FormFactor.isTv(this)}, shizuku ${Privileged.ready()}, helper ${PhoneHelper.instance != null})")
         graceUntil = System.currentTimeMillis() + START_GRACE_MS
         lastWatched = 0L
@@ -612,7 +623,7 @@ class ScreenShareService : Service() {
         viewers.add(node)
         graceUntil = maxOf(graceUntil, System.currentTimeMillis() + START_GRACE_MS)
         // You allowed this computer control before: allowed again.
-        if (!controlAllowed && ScreenShare.controlAlways(this, node)) setControl(true, remember = false)
+        if (!controls(node) && ScreenShare.controlAlways(this, node)) setControl(true, remember = false, only = node)
         changed()
         if (offer) AppScope.bg("screen offer") { offerTo(node) }
     }
@@ -634,17 +645,24 @@ class ScreenShareService : Service() {
      *  it); with nobody left, stop. */
     fun viewerLeft(node: String, tell: Boolean = false) {
         if (!viewers.remove(node)) return
+        if (controlFor.remove(node)) controlAllowed = controlAllowed && controlFor.isNotEmpty()
         if (tell) offerOff(listOf(node))
         if (viewers.isEmpty()) stop() else changed()
     }
 
     /** [remember]: your choice (the notification), kept for the
      *  computers watching now: next time they get control at once. */
-    fun setControl(on: Boolean, remember: Boolean = true) {
-        if (remember) viewers.forEach { ScreenShare.setControlAlways(this, it, on) }
+    fun setControl(on: Boolean, remember: Boolean = true, only: String? = null) {
+        // [only]: the computer that asked; else all watching now (the
+        // switch you see, which names them).
+        val nodes = only?.let { listOf(it) } ?: viewers.toList()
+        if (remember) nodes.forEach { ScreenShare.setControlAlways(this, it, on) }
         val was = controlAllowed
+        if (on) controlFor.addAll(nodes.filter { it in viewers })
+        else if (only != null) controlFor.remove(only)
+        else controlFor.clear()
         // Taps need the helper; without it there's nothing to allow.
-        controlAllowed = on && ScreenShare.canTouch()
+        controlAllowed = controlFor.isNotEmpty() && ScreenShare.canTouch()
         changed()
         if (was && !controlAllowed) SecureMode.controlEnded(this, wasAllowed = true)
     }
@@ -830,6 +848,7 @@ class ScreenShareService : Service() {
         viewers.clear()
         if (controlAllowed) SecureMode.controlEnded(this, wasAllowed = true)
         controlAllowed = false
+        controlFor.clear()
         screenOff?.let { runCatching { unregisterReceiver(it) } }
         screenOff = null
         turned?.let { l -> runCatching { getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(l) } }

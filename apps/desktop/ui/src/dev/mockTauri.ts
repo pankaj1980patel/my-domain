@@ -93,6 +93,7 @@ const STATUS: Record<string, Record<string, unknown>> = {
     charging: false,
     actions: ["flashlight", "volume", "media", "ringer", "launch", "search", "dial", "keep_awake", "radio", "wifi", "locate", "key", "screen", "gallery", "screen_settings", "lost"],
     torch: false,
+    phone_data: true,
     volume: 40,
     ringer: "normal",
     wifi: { on: true, ssid: "Home-5G" },
@@ -894,6 +895,36 @@ const FIXTURES: Record<string, Handler> = {
   location_available: () => true,
   otp_auto_copy: () => false,
   phone_quiet: () => [],
+  phone_data_get: (a) => {
+    const req = `pd-${Math.random().toString(36).slice(2)}`;
+    const what = a.what as string;
+    const items =
+      what === "sms_threads"
+        ? [
+            { thread: "1", address: "+15550101", name: "Asha Rao", snippet: "See you at 7?", date: NOW - 20 * MIN, sent: false, unread: 1 },
+            { thread: "2", address: "+15550102", name: "Dev Team", snippet: "Build is green.", date: NOW - 3 * HOUR, sent: true, unread: 0 },
+            { thread: "3", address: "AX-BANK", snippet: "Your OTP is 000000 (sample).", date: NOW - DAY, sent: false, unread: 0 },
+          ]
+        : what === "sms_thread"
+          ? [
+              { id: "m2", address: "+15550101", body: "See you at 7?", date: NOW - 20 * MIN, sent: false },
+              { id: "m1", address: "+15550101", body: "Dinner tonight?", date: NOW - 40 * MIN, sent: true },
+            ]
+          : what === "call_log"
+            ? [
+                { id: "c1", number: "+15550101", name: "Asha Rao", kind: "in", date: NOW - HOUR, duration: 312 },
+                { id: "c2", number: "+15550199", kind: "missed", date: NOW - 5 * HOUR, duration: 0 },
+                { id: "c3", number: "+15550102", name: "Dev Team", kind: "out", date: NOW - DAY, duration: 64 },
+              ]
+            : what === "contacts"
+              ? [
+                  { id: "p1", name: "Asha Rao", starred: true, numbers: [{ number: "+15550101", label: "Mobile" }] },
+                  { id: "p2", name: "Dev Team", starred: false, numbers: [{ number: "+15550102", label: "Work" }] },
+                ]
+              : [];
+    later(() => emit("phone-data", { from: a.nodeId, req, what, items }), 30);
+    return req;
+  },
   request_status: (a) => {
     const node = a.nodeId as string;
     if (STATUS[node]) later(() => emit("device-status-event", { from: node, status: STATUS[node] }), 30);

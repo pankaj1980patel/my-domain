@@ -17,6 +17,8 @@ package com.mydomain.android.core
  *  - "camera_locked": a computer that sees this phone's camera keeps
  *    seeing it after the phone locks. The computer asks for it outright
  *    (Allow once: this time the camera is on / Always / Don't allow).
+ *  - "phone": another device may read this phone's texts, call history
+ *    and contacts and send texts from it: asked here like "files".
  *  - When a computer refuses what this phone asked (its touchpad, its
  *    screen), the phone says why, once in a while, not at every touch.
  */
@@ -26,6 +28,7 @@ object PermsPlan {
     const val KVM = "kvm"
     const val FILES = "files"
     const val CAMERA_LOCKED = "camera_locked"
+    const val PHONE = "phone"
 
     const val ONCE = "once"
     const val ALWAYS = "always"
@@ -35,10 +38,10 @@ object PermsPlan {
      *  this often. */
     const val SAY_EVERY_MS = 8_000L
 
-    fun known(perm: String): Boolean = perm == CONTROL || perm == SCREEN || perm == KVM || perm == FILES || perm == CAMERA_LOCKED
+    fun known(perm: String): Boolean = perm == CONTROL || perm == SCREEN || perm == KVM || perm == FILES || perm == CAMERA_LOCKED || perm == PHONE
 
     /** This phone shows the owner an ask for [perm]. */
-    fun asksHere(perm: String): Boolean = perm == SCREEN || perm == FILES || perm == CAMERA_LOCKED
+    fun asksHere(perm: String): Boolean = perm == SCREEN || perm == FILES || perm == CAMERA_LOCKED || perm == PHONE
 
     /** After [answer] to an ask for [perm]: start Android's own prompt. */
     fun startsCapture(perm: String, answer: String): Boolean =

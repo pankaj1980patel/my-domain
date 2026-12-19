@@ -35,4 +35,17 @@ if (panel) {
       : (await import("./App")).default;
   installTooltips();
   render(() => <Root />, document.getElementById("root")!);
+  // Mock screenshots (?audit=1): list icon-only controls with no name
+  // (no text, aria-label or title), for the tooltip check.
+  if (import.meta.env.MODE === "mock" && new URLSearchParams(location.search).has("audit")) {
+    setTimeout(() => {
+      const bad = [...document.querySelectorAll('button, a[href], [role="button"], [role="tab"]')]
+        .filter((el) => !(el.textContent ?? "").trim() && !el.getAttribute("aria-label") && !el.getAttribute("title") && !el.getAttribute("aria-labelledby"))
+        .map((el) => `${el.tagName.toLowerCase()}.${(el.getAttribute("class") ?? "").replace(/ /g, ".")} <- ${(el.parentElement?.getAttribute("class") ?? "").split(" ")[0]} ${el.innerHTML.match(/lucide-([a-z0-9-]+)/)?.[1] ?? ""}`);
+      const pre = document.createElement("pre");
+      pre.id = "md-audit";
+      pre.textContent = JSON.stringify(bad);
+      document.body.appendChild(pre);
+    }, 3000);
+  }
 })();

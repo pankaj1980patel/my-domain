@@ -270,7 +270,6 @@ export default function Health(props: HealthNav) {
         {(r) => (
           <article class="tile sec-checks">
             <h2>{t("sec.checks")}</h2>
-            <p class="muted small">{t("health.subtitle")}</p>
             <p role="status">
               <strong>{summary()}</strong>
               <Show when={ranAt()}>

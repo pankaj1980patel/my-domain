@@ -214,7 +214,7 @@ impl<P: Platform> ControlHandler<P> for DeviceHandler {
             }
             "action" => {
                 let name = msg.str("name");
-                if is_action_name(&name) {
+                if is_action_name(&name) && super::perms::action_allowed(ctx, &name, &from) {
                     ctx.sink.emit(CoreEvent::Action {
                         from,
                         name,

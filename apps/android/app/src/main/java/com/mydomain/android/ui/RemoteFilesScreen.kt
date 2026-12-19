@@ -888,6 +888,21 @@ private fun NameDialog(
     )
 }
 
+/** The switch for "phone" on a device's page: whether that device may
+ *  read this phone's texts, call history and contacts and send texts from
+ *  it (off until allowed; asked the first time it wants them). */
+@Composable
+fun PhoneAllowTile(node: String, name: String) {
+    val toast = LocalToast.current
+    val failed = stringResource(R.string.error_generic)
+    var allowed by remember(node) { mutableStateOf(com.mydomain.android.PeerPerms.phoneAllowedAlways(node)) }
+    Tile(title = stringResource(R.string.perm_phone_title)) {
+        SwitchRow(stringResource(R.string.perm_phone_switch, name), allowed, hint = stringResource(R.string.perm_phone_hint, name)) { on ->
+            if (com.mydomain.android.PeerPerms.setPhoneAllowed(node, on)) allowed = on else toast(failed)
+        }
+    }
+}
+
 /** The switch for "change files" on a device's page: whether that device
  *  may delete, rename, move, copy, upload and open files in the folders
  *  this one shares (off until allowed). */

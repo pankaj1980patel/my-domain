@@ -320,6 +320,27 @@ pub enum CoreEvent {
         id: String,
         jpeg: String,
     },
+    /// Another device asks this phone for its texts, calls or contacts,
+    /// or to send a text (`features::phone_data`; it's allowed `phone`):
+    /// the host reads (or sends) and answers with `Engine::phone_data_reply`.
+    /// `args` are checked already (only what `what` uses).
+    PhoneDataRequest {
+        from: String,
+        req: String,
+        what: String,
+        args: serde_json::Value,
+    },
+    /// A phone answered `phone_data_get` (request `req`): `items` (JSON,
+    /// newest first), `next` the offset of the next page; `error` why
+    /// there's none ("not_allowed": it asks its owner now).
+    PhoneData {
+        from: String,
+        req: String,
+        what: String,
+        items: serde_json::Value,
+        next: Option<u64>,
+        error: Option<String>,
+    },
     /// Where this device's photo backup stands (sent when it changes).
     BackupState(crate::model::BackupStatus),
     /// The synced folders, after any of them changed (state, counts, a new
@@ -727,6 +748,8 @@ impl CoreEvent {
             CoreEvent::GalleryRequest { .. } => "gallery-request",
             CoreEvent::GalleryListing { .. } => "gallery-listing",
             CoreEvent::GalleryThumb { .. } => "gallery-thumb",
+            CoreEvent::PhoneDataRequest { .. } => "phone-data-request",
+            CoreEvent::PhoneData { .. } => "phone-data",
             CoreEvent::BackupState(_) => "backup-state",
             CoreEvent::SyncPairs { .. } => "sync-pairs",
             CoreEvent::BatteryAlert { .. } => "battery-alert",

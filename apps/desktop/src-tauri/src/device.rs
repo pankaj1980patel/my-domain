@@ -144,7 +144,10 @@ pub fn on_action(app: &AppHandle, from: &str, name: &str, args: &serde_json::Val
         }),
         "mute" => sound::mute(args["on"].as_bool()),
         "media" => sound::media(args["key"].as_str().unwrap_or_default()),
-        "brightness" => brightness::step(args["step"].as_i64().unwrap_or(1) >= 0),
+        "brightness" => match args["step"].as_i64() {
+            Some(n) if n != 0 => brightness::step(n > 0),
+            _ => {}
+        },
         "lock" => screen::lock(),
         "search" => {
             let q = args["query"].as_str().unwrap_or_default();
@@ -318,20 +321,39 @@ mod sound {
 /// laptop's backlight; it asks logind, so no root), macOS the brightness
 /// keys' own events (needs Accessibility, `nx`).
 mod brightness {
+    /// Checked once (asked on every status).
     #[cfg(target_os = "linux")]
     pub fn available() -> bool {
-        let lit = std::fs::read_dir("/sys/class/backlight").is_ok_and(|mut d| d.next().is_some());
-        lit && std::process::Command::new("brightnessctl")
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success())
+        static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *HAS.get_or_init(|| {
+            let lit = std::fs::read_dir("/sys/class/backlight").is_ok_and(|mut d| d.next().is_some());
+            lit && std::process::Command::new("brightnessctl")
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        })
+    }
+
+    /// The dimmest it goes from here: about 5% of the backlight's range
+    /// (0 is a black screen on many laptops, with no picture to find
+    /// "Brighter" by).
+    #[cfg(target_os = "linux")]
+    fn floor() -> u64 {
+        std::fs::read_dir("/sys/class/backlight")
+            .ok()
+            .and_then(|mut d| d.next())
+            .and_then(|e| e.ok())
+            .and_then(|e| std::fs::read_to_string(e.path().join("max_brightness")).ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map_or(1, |max| (max / 20).max(1))
     }
 
     #[cfg(target_os = "linux")]
     pub fn step(up: bool) {
         let by = if up { "10%+" } else { "10%-" };
+        let min = format!("--min-value={}", floor());
         let ok = std::process::Command::new("brightnessctl")
-            .args(["-q", "set", by])
+            .args(["-q", min.as_str(), "set", by])
             .output()
             .is_ok_and(|o| o.status.success());
         if !ok {
@@ -413,6 +435,7 @@ mod nx {
             return false;
         };
         objc2::rc::autoreleasepool(|_| {
+            let mut ok = true;
             for down in [true, false] {
                 let flags: usize = if down { 0xa00 } else { 0xb00 };
                 let data1 = (key << 16) | if down { 0xa << 8 } else { 0xb << 8 };
@@ -433,20 +456,28 @@ mod nx {
                         data1: data1 as isize,
                         data2: -1isize
                     ];
+                    // A key whose down failed still gets its up (nothing
+                    // stays held).
                     if ev.is_null() {
-                        return false;
+                        ok = false;
+                        continue;
                     }
                     let cg: *mut CgEvent = msg_send![ev, CGEvent];
                     if cg.is_null() {
-                        return false;
+                        ok = false;
+                        continue;
                     }
                     CGEventPost(HID_EVENT_TAP, cg.cast());
                 }
             }
-            true
+            ok
         })
     }
 }
+
+/// The actions here that need "control" (`Engine::guard_actions`): they
+/// press keys (media, brightness, slides, volume) or lock this computer.
+pub const GUARDED: &[&str] = &["lock", "slides", "media", "brightness", "volume", "mute"];
 
 /// Presentation remote: the keys a slide clicker sends, typed into whatever
 /// window is in front (PowerPoint, Keynote, Impress, Google Slides, a PDF

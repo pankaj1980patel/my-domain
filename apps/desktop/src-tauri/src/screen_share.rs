@@ -390,8 +390,6 @@ mod video {
     const RETRY_AFTER: Duration = Duration::from_secs(60);
     /// ffmpeg starts again (for a key frame now) at most this often.
     const RESTART_GAP: Duration = Duration::from_millis(1500);
-    /// A key frame this recent does for one asked for.
-    const KEY_FRESH: Duration = Duration::from_millis(400);
 
     /// Picture width, frames a second, x264 quality (CRF) and top bit rate
     /// (bits a second) for the quality and speed asked for.
@@ -430,9 +428,16 @@ mod video {
             let app = app.clone();
             let spawned = std::thread::Builder::new()
                 .name("screen-video".into())
-                .spawn(move || {
+                .spawn(move || loop {
                     send_while_watched(&app);
                     RUNNING.store(false, Ordering::Release);
+                    // Someone who came just as it stopped (and was told
+                    // video is on) is served by going on.
+                    let again = app.try_state::<Eng>().is_some_and(|e| !e.screen_video_watchers().is_empty())
+                        && FAILED.lock().unwrap().is_none_or(|t| t.elapsed() >= RETRY_AFTER);
+                    if !again || RUNNING.swap(true, Ordering::AcqRel) {
+                        break;
+                    }
                 });
             if spawned.is_err() {
                 RUNNING.store(false, Ordering::Release);
@@ -488,8 +493,10 @@ mod video {
             .arg(rate.to_string())
             .arg("-bufsize")
             .arg((rate / 2).to_string())
+            // A key frame every half second: what a viewer that missed a
+            // frame (or just came) waits for at most.
             .arg("-g")
-            .arg(fps.to_string())
+            .arg((fps / 2).max(1).to_string())
             .args(["-x264-params", "repeat-headers=1"])
             .args(["-bsf:v", "h264_metadata=aud=insert"])
             .args(["-flush_packets", "1", "-f", "h264", "-"])
@@ -501,14 +508,26 @@ mod video {
         Some(Child(child))
     }
 
+    /// No output from ffmpeg for this long: it's stuck (killed, and
+    /// counted as a crash).
+    const STALL: Duration = Duration::from_secs(3);
+    /// ffmpeg crashing this many times in a row (after making video):
+    /// snapshots instead.
+    const MAX_CRASHES: u32 = 3;
+
     fn send_while_watched(app: &AppHandle) {
         let Some(bin) = ffmpeg() else { return };
         let mut started: Option<Instant> = None;
-        let mut sent_any = false;
+        let mut crashes = 0;
         loop {
+            if let Some(t) = started {
+                std::thread::sleep(RESTART_GAP.saturating_sub(t.elapsed()));
+            }
+            // Who watches and what they want: read after the gap, just
+            // before starting (a viewer who came meanwhile is served by
+            // this run's first key frame).
             let Some(engine) = app.try_state::<Eng>() else { return };
-            let mut viewers = engine.screen_video_watchers();
-            if viewers.is_empty() {
+            if engine.screen_video_watchers().is_empty() {
                 return;
             }
             let wants = engine.screen_wants();
@@ -518,9 +537,6 @@ mod video {
                 return;
             };
             let (w, h) = size(width, area.w, area.h);
-            if let Some(t) = started {
-                std::thread::sleep(RESTART_GAP.saturating_sub(t.elapsed()));
-            }
             started = Some(Instant::now());
             KEY.store(false, Ordering::Release);
             let _ = engine.screen_video_key_wanted();
@@ -529,51 +545,97 @@ mod video {
                 return;
             };
             let Some(mut out) = child.0.stdout.take() else { return };
-            eprintln!("[screen] video {w}x{h} at {fps} fps to {}", viewers.len());
+            eprintln!("[screen] video {w}x{h} at {fps} fps");
+            // Reads on their own thread, so a stuck ffmpeg can be noticed
+            // (and someone leaving while no frame comes).
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(16);
+            let reader = std::thread::Builder::new().name("screen-video-read".into()).spawn(move || {
+                let mut buf = vec![0u8; 256 * 1024];
+                while let Ok(n) = out.read(&mut buf) {
+                    if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            });
+            if reader.is_err() {
+                return;
+            }
             let mut units = Units::default();
-            let mut buf = vec![0u8; 256 * 1024];
-            let mut last_key: Option<Instant> = None;
+            let mut sent = false;
+            let mut told = false;
+            // After a frame too big to send, the ones that build on it
+            // wait for the next key frame (else the picture breaks up).
+            let mut broken = false;
+            let mut quiet = Duration::ZERO;
             let restart = 'read: loop {
-                let n = match out.read(&mut buf) {
-                    Ok(0) | Err(_) => break 'read false,
-                    Ok(n) => n,
+                let tick = Duration::from_millis(500);
+                let bytes = match rx.recv_timeout(tick) {
+                    Ok(b) => {
+                        quiet = Duration::ZERO;
+                        b
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        quiet += tick;
+                        let Some(engine) = app.try_state::<Eng>() else { return };
+                        if engine.screen_video_watchers().is_empty() {
+                            return;
+                        }
+                        if quiet >= STALL {
+                            eprintln!("[screen] ffmpeg stalled");
+                            break 'read false;
+                        }
+                        continue;
+                    }
+                    Err(_) => break 'read false,
                 };
-                for unit in units.push(&buf[..n]) {
+                for unit in units.push(&bytes) {
                     let Some(engine) = app.try_state::<Eng>() else { return };
                     let key = is_key(&unit);
                     if key {
-                        last_key = Some(Instant::now());
+                        broken = false;
                     }
-                    if unit.len() <= mdcore::features::screen::MAX_VIDEO_BYTES {
+                    if broken {
+                    } else if unit.len() > mdcore::features::screen::MAX_VIDEO_BYTES {
+                        broken = true;
+                        // Too big to send: the next key frame (at most half a
+                        // second away) starts the picture again.
+                        if !told {
+                            eprintln!("[screen] video frame too big ({} bytes), dropped", unit.len());
+                            told = true;
+                        }
+                    } else {
                         match engine.screen_video_to(&unit, None, w, h, key) {
-                            Ok(_) => sent_any = true,
-                            Err(e) => eprintln!("[screen] video: {e}"),
+                            Ok(_) => sent = true,
+                            Err(e) if !told => {
+                                eprintln!("[screen] video: {e}");
+                                told = true;
+                            }
+                            Err(_) => {}
                         }
                     }
-                    // Who watches, and what they asked for, now.
-                    let now = engine.screen_video_watchers();
-                    if now.is_empty() {
+                    if engine.screen_video_watchers().is_empty() {
                         return;
                     }
-                    let came = now.iter().any(|n| !viewers.contains(n));
-                    viewers = now;
-                    let asked = KEY.load(Ordering::Acquire) || engine.screen_video_key_wanted();
-                    if asked {
-                        KEY.store(true, Ordering::Release);
-                    }
-                    let fresh = last_key.is_some_and(|t| t.elapsed() < KEY_FRESH);
-                    if asked && fresh {
-                        KEY.store(false, Ordering::Release);
-                    }
-                    if engine.screen_wants() != wants || came || (asked && !fresh) {
+                    // A viewer that missed a frame (or a new one) gets the
+                    // next key frame: one comes every half second (`-g`),
+                    // sooner than restarting ffmpeg would make one, and
+                    // the others keep watching meanwhile.
+                    KEY.store(false, Ordering::Release);
+                    let _ = engine.screen_video_key_wanted();
+                    if engine.screen_wants() != wants {
                         break 'read true;
                     }
                 }
             };
             drop(child);
-            // ffmpeg stopped by itself: snapshots if it never made video,
-            // else start again (the screen changed size?).
-            if !restart && !sent_any {
+            if restart {
+                crashes = 0;
+                continue;
+            }
+            // ffmpeg stopped by itself: snapshots if it made no video or
+            // keeps failing, else start again (the screen changed size?).
+            crashes = if sent { crashes + 1 } else { MAX_CRASHES };
+            if crashes >= MAX_CRASHES {
                 eprintln!("[screen] ffmpeg made no video: snapshots instead");
                 *FAILED.lock().unwrap() = Some(Instant::now());
                 return;

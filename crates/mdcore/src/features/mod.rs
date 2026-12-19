@@ -33,6 +33,7 @@ pub mod folder_sync;
 pub mod folders;
 pub mod fsops;
 pub mod gallery;
+pub mod phone_data;
 pub mod health;
 pub mod input;
 pub mod insert_capture;
@@ -232,6 +233,7 @@ impl<P: Platform> ControlRegistry<P> {
         r.register(Arc::new(rekey::RekeyHandler));
         r.register(Arc::new(signal_fwd::SignalFwdHandler));
         r.register(Arc::new(gallery::GalleryHandler));
+        r.register(Arc::new(phone_data::PhoneDataHandler));
         r.register(Arc::new(battery::BatteryHandler));
         r.register(Arc::new(input::InputHandler));
         r.register(Arc::new(dnd::DndHandler));

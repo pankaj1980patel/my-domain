@@ -255,6 +255,13 @@ export const commands = {
 	 */
 	listGallery: (nodeId: string, offset: number, limit: number, thumbs: boolean) => typedError<string, string>(__TAURI_INVOKE("list_gallery", { nodeId, offset, limit, thumbs })),
 	/**
+	 *  Ask a phone for its texts (`what` "sms_threads", "sms_thread"), calls
+	 *  ("call_log") or contacts ("contacts"), or to send a text ("sms_send");
+	 *  `args_json` as mdcore `features::phone_data` says. Returns the request
+	 *  id; the answer is a `phone-data` event with the same `req`.
+	 */
+	phoneDataGet: (nodeId: string, what: string, argsJson: string) => typedError<string, string>(__TAURI_INVOKE("phone_data_get", { nodeId, what, argsJson })),
+	/**
 	 *  Fetch a photo or video from a phone's gallery (`id` from the listing,
 	 *  `name` for the progress) into Downloads. Returns the transfer id.
 	 */
@@ -3507,6 +3514,8 @@ export type PeerPermissions_Deserialize = {
 	files?: boolean,
 	/**  See this phone's camera while it's locked. */
 	camera_locked?: boolean,
+	/**  Read this phone's messages, call history and contacts; send texts. */
+	phone?: boolean,
 };
 
 /**  What one device is allowed to do here (always, not "once"). */
@@ -3522,6 +3531,8 @@ export type PeerPermissions_Serialize = {
 	files: boolean,
 	/**  See this phone's camera while it's locked. */
 	camera_locked: boolean,
+	/**  Read this phone's messages, call history and contacts; send texts. */
+	phone: boolean,
 };
 
 /**

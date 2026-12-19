@@ -6,6 +6,7 @@
 #[derive(Default)]
 pub struct Extras {
     pub gallery: super::gallery::Gallery,
+    pub phone_data: super::phone_data::PhoneData,
     pub backup: super::backup::Backup,
     pub battery: super::battery::BatteryAlerts,
     pub input: super::input::Input,

@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// Actions sent only over a link that is up now, never queued (see
+/// `Engine::run_action`): an unlock carries a secret.
+const LIVE_ONLY_ACTIONS: &[&str] = &["unlock"];
+
 impl<P: Platform> Engine<P> {
     // --- feature sharing (broadcast a control message to all peers) ---
 
@@ -206,6 +210,13 @@ impl<P: Platform> Engine<P> {
         let me = self.ctx.identity.lock().node_id.clone();
         let m = serde_json::json!({ "type": "action", "from": me, "name": name, "args": args })
             .to_string();
+        // An unlock carries the PIN, pattern or password: over a live link
+        // now or not at all, never kept in the outbox to be resent (and
+        // played minutes later, when you may have walked away).
+        if LIVE_ONLY_ACTIONS.contains(&name) {
+            self.send_control(node_id, &m)?;
+            return Ok(self.display_transport(node_id));
+        }
         self.send(node_id, &m)
     }
 

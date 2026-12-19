@@ -35,6 +35,47 @@ impl<P: Platform> Engine<P> {
         crate::features::gallery::reply(&self.ctx, node_id, req, items, next, error);
     }
 
+    // --- a phone's texts, calls and contacts (`features::phone_data`) ---
+
+    /// This phone reads its texts, call history and contacts for devices
+    /// allowed `phone` (`PhoneDataRequest` events). Until set, they're told
+    /// "not on this device".
+    pub fn set_phone_data_enabled(&self, on: bool) {
+        self.ctx
+            .extras
+            .phone_data
+            .enabled
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Answer `PhoneDataRequest` `req` from `node_id`: `items_json` a JSON
+    /// array, newest first; `next` the next page's offset.
+    pub fn phone_data_reply(
+        &self,
+        node_id: &str,
+        req: &str,
+        what: &str,
+        items_json: &str,
+        next: Option<u64>,
+        error: Option<&str>,
+    ) {
+        let items = serde_json::from_str(items_json).unwrap_or(serde_json::Value::Null);
+        crate::features::phone_data::reply(&self.ctx, node_id, req, what, items, next, error);
+    }
+
+    /// Ask a phone for its texts (`what` "sms_threads", "sms_thread"),
+    /// calls ("call_log") or contacts ("contacts"), or to send a text
+    /// ("sms_send"); `args_json` as `features::phone_data` says. Over a
+    /// live link only. Returns the request id; the answer is `PhoneData`.
+    pub fn phone_data_get(&self, node_id: &str, what: &str, args_json: &str) -> crate::Result<String> {
+        let args = if args_json.trim().is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_str(args_json).map_err(|e| format!("bad arguments: {e}"))?
+        };
+        crate::features::phone_data::get(&self.ctx, node_id, what, &args)
+    }
+
     // --- gallery: the asking side ---
 
     /// Ask a device for `limit` of its photos and videos (newest first)

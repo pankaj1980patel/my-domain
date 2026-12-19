@@ -37,16 +37,31 @@ object ScreenPlayer {
     private const val MAX_WAITING = 6
     /** Pictures kept open: the one shown and the one before (Compose may
      *  still be drawing it); a closed one goes back to the decoder. */
-    private const val KEEP_OPEN = 2
+    private const val KEEP_OPEN = 3
+    /** Larger than any screen: a frame claiming more is refused (no
+     *  decoder that big is made). */
+    private const val MAX_SIDE = 8192
 
     val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
     private val players = ConcurrentHashMap<String, Any>()
     private val askedAt = ConcurrentHashMap<String, Long>()
+    /** Screens being watched now: a frame from anyone else (one still on
+     *  its way after Stop) starts no decoder. */
+    private val watching = ConcurrentHashMap.newKeySet<String>()
+
+    /** Watching [from] starts (frames from it are played) or stops (its
+     *  decoder goes). */
+    fun watch(from: String, on: Boolean) {
+        if (on) watching.add(from) else {
+            watching.remove(from)
+            stop(from)
+        }
+    }
 
     /** A frame from `from` (core thread). */
     fun onFrame(from: String, seq: Long, key: Boolean, width: Int, height: Int, data: ByteArray) {
-        if (!supported || width <= 0 || height <= 0) return
+        if (!supported || width !in 1..MAX_SIDE || height !in 1..MAX_SIDE || from !in watching) return
         onFrameQ(from, seq, key, width, height, data)
     }
 
@@ -55,6 +70,7 @@ object ScreenPlayer {
         var p = players[from] as Player?
         if (key) {
             if (p == null || p.failed || p.width != width || p.height != height) {
+                if (p != null) players.remove(from, p)
                 p?.release()
                 p = runCatching { Player(from, width, height) }
                     .onFailure { Log.w(TAG, "no decoder for $from ${width}x$height", it) }
@@ -62,6 +78,7 @@ object ScreenPlayer {
                 players[from] = p
             }
             p.needKey = false
+            p.keyGen++
         } else if (p == null || p.failed || p.needKey || (p.lastSeq >= 0 && seq != p.lastSeq + 1)) {
             p?.needKey = true
             askKey(from)
@@ -77,7 +94,9 @@ object ScreenPlayer {
     /** No longer watching `from`: its decoder goes. */
     fun stop(from: String) {
         if (!supported) return
-        (players.remove(from) as? Player)?.release()
+        askedAt.remove(from)
+        (players.remove(from) as? Player)?.release() ?: return
+        Core.onMain { if (players[from] == null) Core.screens.remove(from) }
     }
 
     private fun askKey(from: String) {
@@ -93,14 +112,14 @@ object ScreenPlayer {
         @Volatile var failed = false
         @Volatile var needKey = true
         @Volatile var lastSeq = -1L
+        /** Counts key frames: a "decoder behind" seen for frames before
+         *  the newest key frame doesn't make it wait for another. */
+        @Volatile var keyGen = 0
 
         private val thread = HandlerThread("screen-player").also { it.start() }
         private val handler = Handler(thread.looper)
-        private val reader = ImageReader.newInstance(
-            width, height, ImageFormat.PRIVATE, KEEP_OPEN + 3,
-            HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
-        )
-        private val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        private lateinit var reader: ImageReader
+        private lateinit var codec: MediaCodec
 
         // Handler thread only.
         private val waiting = ArrayDeque<ByteArray>()
@@ -110,6 +129,29 @@ object ScreenPlayer {
         private var released = false
 
         init {
+            // Anything that fails here (no decoder this size) lets go of
+            // what was made so far.
+            var r: ImageReader? = null
+            var c: MediaCodec? = null
+            try {
+                r = ImageReader.newInstance(
+                    width, height, ImageFormat.PRIVATE, KEEP_OPEN + 3,
+                    HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
+                )
+                reader = r
+                c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                codec = c
+                // The decoder calls back from here on.
+                setUp(r, c)
+            } catch (e: Throwable) {
+                runCatching { c?.release() }
+                runCatching { r?.close() }
+                thread.quitSafely()
+                throw e
+            }
+        }
+
+        private fun setUp(reader: ImageReader, codec: MediaCodec) {
             reader.setOnImageAvailableListener({ show(it) }, handler)
             codec.setCallback(object : MediaCodec.Callback() {
                 override fun onInputBufferAvailable(c: MediaCodec, index: Int) {
@@ -138,11 +180,12 @@ object ScreenPlayer {
         /** Queue a frame; false when the decoder is behind (or gone). */
         fun feed(data: ByteArray): Boolean {
             if (failed) return false
+            val gen = keyGen
             handler.post {
                 if (released) return@post
                 if (waiting.size >= MAX_WAITING) {
                     waiting.clear()
-                    needKey = true
+                    if (gen == keyGen) needKey = true
                     askKey(from)
                     return@post
                 }
@@ -158,7 +201,11 @@ object ScreenPlayer {
                 val index = inputs.removeFirst()
                 val data = waiting.removeFirst()
                 try {
-                    val buf = codec.getInputBuffer(index) ?: continue
+                    val buf = codec.getInputBuffer(index)
+                    if (buf == null) {
+                        needKey = true
+                        continue
+                    }
                     buf.clear()
                     if (data.size > buf.capacity()) {
                         codec.queueInputBuffer(index, 0, 0, pts, 0)
@@ -193,6 +240,8 @@ object ScreenPlayer {
         }
 
         fun release() {
+            // Gone now: frames after this aren't taken (and lost).
+            failed = true
             handler.post {
                 if (released) return@post
                 released = true

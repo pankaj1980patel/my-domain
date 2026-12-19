@@ -416,6 +416,12 @@ impl EventSink for TauriSink {
             let _ = self.app.emit(ev.name(), ev.ui_payload());
             return;
         }
+        // A phone's texts, calls and contacts: to the window only, never
+        // logged (not even the start of it in a debug build) or kept.
+        if let CoreEvent::PhoneData { .. } = &ev {
+            let _ = self.app.emit(ev.name(), ev.ui_payload());
+            return;
+        }
         // Screen snapshots, a phone's screen video (up to 60 frames a
         // second) and camera pictures: raw bytes to the window's channel
         // (`media_stream`), never logged, no JSON.
@@ -1735,6 +1741,25 @@ async fn list_gallery(
     .await
 }
 
+/// Ask a phone for its texts (`what` "sms_threads", "sms_thread"), calls
+/// ("call_log") or contacts ("contacts"), or to send a text ("sms_send");
+/// `args_json` as mdcore `features::phone_data` says. Returns the request
+/// id; the answer is a `phone-data` event with the same `req`.
+#[tauri::command]
+#[specta::specta]
+async fn phone_data_get(
+    node_id: String,
+    what: String,
+    args_json: String,
+    app: AppHandle,
+) -> Result<String, CoreError> {
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.phone_data_get(&node_id, &what, &args_json)
+    })
+    .await
+}
+
 /// Fetch a photo or video from a phone's gallery (`id` from the listing,
 /// `name` for the progress) into Downloads. Returns the transfer id.
 #[tauri::command]
@@ -1980,6 +2005,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         notifications_enabled,
         set_notifications_enabled,
         list_gallery,
+        phone_data_get,
         download_gallery_item,
         battery_alerts,
         set_battery_alerts,
@@ -2369,6 +2395,10 @@ pub fn run() {
                     // A mute left by a crash while the sound played on a
                     // phone (`mute_here.rs`).
                     mute_here::init(&handle);
+                    // Actions that press keys here or lock it: only from a
+                    // device allowed to control this computer (you're
+                    // asked, as for its touchpad).
+                    engine.guard_actions(device::GUARDED.iter().map(|n| n.to_string()).collect());
                     app.manage(engine);
                     // "Share my wallpaper with my devices" (`wallpaper.rs`).
                     wallpaper::init(&handle);

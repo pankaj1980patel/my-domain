@@ -109,6 +109,9 @@ object Controls {
         // Unlock it from a computer: you type the PIN, pattern or password
         // there; the helper enters it (PhoneUnlock.kt). Nothing is kept.
         put("unlock")
+        // Call a number from here (a computer's Calls tab, when it has no
+        // Bluetooth link to this phone).
+        if (hasPhone) put("call")
     }
 
     fun state(ctx: Context): JSONObject {
@@ -122,6 +125,8 @@ object Controls {
         DndWatch.state(ctx, o)
         // A TV with Shizuku plays keys, taps and swipes without the helper
         // (TvRemote, ScreenShare.canTouch): viewers may offer control.
+        // Texts, calls and contacts for computers allowed "phone" (PhoneData).
+        o.put("phone_data", hasPhone)
         o.put("helper", PhoneHelper.instance != null || (com.mydomain.android.ui.tv.FormFactor.isTv(ctx) && Privileged.ready()))
         // The helper is off on purpose (Secure mode, so banking apps work):
         // computers say so instead of "turn it on in Accessibility".
@@ -195,7 +200,22 @@ object Controls {
         }
     }
 
+    /** Actions from another device that act like its hands on this phone
+     *  (Back, Home, lock, media and volume keys): only from one allowed to
+     *  control this screen. A TV keeps taking them from its remotes. */
+    private val GUARDED = setOf("key", "media", "volume")
+
+    /** [from] may control this phone: allowed now while it watches, or
+     *  "Let … control this screen" on its page here. */
+    private fun mayControl(ctx: Context, from: String): Boolean =
+        ScreenShareService.current?.controls(from) == true ||
+            (PeerPerms.screenAllowed(from) && ScreenShare.controlAlways(ctx, from))
+
     fun run(ctx: Context, name: String, args: JSONObject, fromName: String = "", from: String = ""): Boolean {
+        if (from.isNotEmpty() && name in GUARDED && !FormFactor.isTv(ctx) && !mayControl(ctx, from)) {
+            Log.w(TAG, "$name from $fromName refused: not allowed to control this phone")
+            return false
+        }
         val am = ctx.getSystemService(AudioManager::class.java)
         val ok = runCatching {
             when (name) {
@@ -272,6 +292,9 @@ object Controls {
                 "locate" -> PhoneLocation.locate(ctx, fromName)
                 "screen_settings" -> ScreenSettings.run(ctx, args)
                 "unlock" -> PhoneUnlock.run(ctx, from, args.optString("kind"), args.optString("secret"))
+                // Only a device allowed "phone" (or to control this phone).
+                "call" -> (from.isNotEmpty() && (PeerPerms.phoneAllowed(from) || mayControl(ctx, from))) &&
+                    PhoneData.call(ctx, args.optString("number"))
                 "lost" -> LostMode.run(ctx, args, fromName)
                 else -> false
             }

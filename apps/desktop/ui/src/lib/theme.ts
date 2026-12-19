@@ -1,4 +1,4 @@
-// Themes: the five palettes from the brand kit (docs/design/theme.md). The
+// Themes: two, dark (the brand's cosmic look) and light. The
 // colours live in styles/tokens.css under <html data-theme="...">; this file
 // only picks one and remembers it (localStorage, like a cookie that never
 // leaves the machine).
@@ -9,7 +9,8 @@
 
 import { createSignal } from "solid-js";
 
-export type ThemeId = "cosmic-blue" | "aurora" | "ocean" | "midnight" | "light";
+/** "cosmic-blue" is Dark (the id stays: tokens.css and saved choices use it). */
+export type ThemeId = "cosmic-blue" | "light";
 
 export type ThemeInfo = {
   id: ThemeId;
@@ -19,12 +20,9 @@ export type ThemeInfo = {
   chrome: string;
 };
 
-/** In the kit's order. Cosmic Blue is the brand default. */
+/** Dark first: it is the brand default. */
 export const THEMES: ThemeInfo[] = [
   { id: "cosmic-blue", swatch: ["#050b18", "#0b1630", "#1455d9", "#22c7f2"], chrome: "#050b18" },
-  { id: "aurora", swatch: ["#090817", "#17152e", "#713bdb", "#42d9f5"], chrome: "#090817" },
-  { id: "ocean", swatch: ["#061321", "#0d2439", "#0759a6", "#00b8d9"], chrome: "#061321" },
-  { id: "midnight", swatch: ["#080b12", "#111827", "#2563eb", "#38bdf8"], chrome: "#080b12" },
   { id: "light", swatch: ["#f4f8ff", "#ffffff", "#1769e8", "#38bdf8"], chrome: "#f4f8ff" },
 ];
 
@@ -38,6 +36,7 @@ function isTheme(v: unknown): v is ThemeId {
 function saved(): ThemeId {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
+    // The retired dark palettes (aurora, ocean, midnight) become Dark.
     return isTheme(v) ? v : DEFAULT_THEME;
   } catch {
     return DEFAULT_THEME;
@@ -71,6 +70,11 @@ export function setTheme(id: ThemeId) {
   } catch {
     // Storage unavailable: the theme still applies for this session.
   }
+}
+
+/** Dark ⇄ Light (the button by the bell). */
+export function toggleTheme() {
+  setTheme(current() === "light" ? "cosmic-blue" : "light");
 }
 
 /** Apply the saved theme. Call once before the first render (index.tsx). */

@@ -125,6 +125,13 @@ impl<P: Platform> Engine<P> {
         crate::features::perms::of(&self.ctx, node_id)
     }
 
+    /// The device actions that need "control" here, like input (e.g.
+    /// "lock", "media", "slides"): from a device not allowed, refused and
+    /// you're asked. Set by the app at start; empty by default.
+    pub fn guard_actions(&self, names: Vec<String>) {
+        crate::features::perms::guard_actions(&self.ctx, &names);
+    }
+
     /// Every device allowed anything here.
     pub fn all_permissions(&self) -> Vec<crate::features::perms::PeerPermissions> {
         crate::features::perms::all(&self.ctx)

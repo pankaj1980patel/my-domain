@@ -1126,15 +1126,7 @@ export const mr: Partial<Messages> = {
   "settings.languageSystem": "सिस्टम ({name})",
 
   // Themes (the brand kit's five palettes)
-  "theme.cosmic-blue": "कॉस्मिक ब्लू",
   "theme.cosmic-blue.desc": "ब्रँडचा लुक: गडद नेव्ही, चमकदार निळा",
-  "theme.aurora": "ऑरोरा पर्पल",
-  "theme.aurora.desc": "ठळक जांभळा आणि गुलाबी",
-  "theme.ocean": "ओशन ब्लू",
-  "theme.ocean.desc": "शांत निळे आणि आकाशी रंग",
-  "theme.midnight": "मिनिमल मिडनाइट",
-  "theme.midnight.desc": "शांत, कमी चमकेसह",
-  "theme.light": "कॉस्मिक लाइट",
   "theme.light.desc": "उजळ आणि हलके",
 
   // Errors (friendlyError)

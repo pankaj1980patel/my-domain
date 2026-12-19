@@ -12,17 +12,41 @@ let tip: HTMLDivElement | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let target: Element | undefined;
 
+// A title of its own: shown in the same label (quick, styled) instead of
+// the system's slow one, which is held off meanwhile (put back after).
+// (A control named only by its title keeps that name meanwhile.)
+let heldTitle: { el: Element; text: string; named: boolean } | undefined;
+function holdTitle(el: Element) {
+  const text = el.getAttribute("title")?.trim();
+  if (!text) return undefined;
+  const named = !el.hasAttribute("aria-label") && !(el.textContent ?? "").trim() && el.matches(CONTROL);
+  if (named) el.setAttribute("aria-label", text);
+  el.removeAttribute("title");
+  heldTitle = { el, text, named };
+  return text;
+}
+function giveTitleBack() {
+  const h = heldTitle;
+  heldTitle = undefined;
+  if (!h) return;
+  if (!h.el.hasAttribute("title")) h.el.setAttribute("title", h.text);
+  if (h.named && h.el.getAttribute("aria-label") === h.text) h.el.removeAttribute("aria-label");
+}
+
 /** The control's name, if it is one that needs a tooltip. */
 function nameOf(el: Element): string | undefined {
-  if (el.hasAttribute("title") || el.closest("[data-no-tip]")) return undefined;
-  const label = el.getAttribute("aria-label")?.trim();
-  if (!label) return undefined;
-  // It shows its name already.
-  if ((el.textContent ?? "").trim() !== "") return undefined;
-  return label;
+  if (el.closest("[data-no-tip]")) return undefined;
+  if (el.hasAttribute("title")) return holdTitle(el);
+  // It shows its name already (words hidden by the layout don't count: a
+  // narrow window's icon-only tabs, the collapsed sidebar).
+  const shown = el instanceof HTMLElement ? el.innerText : el.textContent;
+  if ((shown ?? "").trim() !== "") return undefined;
+  const label = el.getAttribute("aria-label")?.trim() || (el.textContent ?? "").trim();
+  return label || undefined;
 }
 
 function hide() {
+  giveTitleBack();
   if (timer) clearTimeout(timer);
   timer = undefined;
   target = undefined;
@@ -50,13 +74,31 @@ function show(el: Element, text: string) {
   tip.style.left = `${Math.round(left)}px`;
 }
 
+// While a tip shows: gone with its control (a toolbar swapped, a dialog
+// closed) even when no pointer event says so.
+let watch: ReturnType<typeof setInterval> | undefined;
+function watchGone() {
+  if (watch) return;
+  watch = setInterval(() => {
+    if (target?.isConnected && tip && !tip.hidden) return;
+    if (tip && !tip.hidden && !target?.isConnected) hide();
+    if (!target) {
+      clearInterval(watch);
+      watch = undefined;
+    }
+  }, 300);
+}
+
 function arm(el: Element, now = false) {
   if (el === target) return;
   hide();
   const text = nameOf(el);
   if (!text) return;
   target = el;
-  timer = setTimeout(() => show(el, text), now ? 0 : DELAY_MS);
+  timer = setTimeout(() => {
+    show(el, text);
+    watchGone();
+  }, now ? 0 : DELAY_MS);
 }
 
 export function installTooltips() {
@@ -64,7 +106,8 @@ export function installTooltips() {
     "pointerover",
     (e) => {
       if ((e as PointerEvent).pointerType === "touch") return;
-      const el = (e.target as Element | null)?.closest?.(CONTROL);
+      const at = e.target as Element | null;
+      const el = at?.closest?.(`${CONTROL}, [title]`);
       if (el) arm(el);
       else if (target) hide();
     },
@@ -91,6 +134,11 @@ export function installTooltips() {
   document.addEventListener("focusout", hide, true);
   document.addEventListener("pointerdown", hide, true);
   document.addEventListener("keydown", (e) => e.key !== "Tab" && hide(), true);
-  window.addEventListener("scroll", hide, true);
+  // Scrolling under the control moves it; a list scrolling elsewhere
+  // (a log, the picture) doesn't.
+  window.addEventListener("scroll", (e) => {
+    const box = e.target;
+    if (target && (box === document || (box instanceof Node && box.contains(target)))) hide();
+  }, true);
   window.addEventListener("blur", hide);
 }

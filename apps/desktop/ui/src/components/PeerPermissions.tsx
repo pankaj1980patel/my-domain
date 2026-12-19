@@ -184,18 +184,16 @@ export function PermissionAsk() {
               }}
             >
               <h2 id="perm-ask-title">{t(`perm.ask.${a().perm}` as Key, { name: peerName(a().from) })}</h2>
-              <p id="perm-ask-body" class="muted small">
-                {t("perm.askBody")}
-              </p>
-              <div class="row">
+              <div class="row dialog-actions" id="perm-ask-body">
                 <button class="btn btn-ghost" type="button" ref={(el) => setTimeout(() => el.focus())} onClick={() => answer(a(), "deny")}>
                   {t("perm.deny")}
                 </button>
-                <button class="btn" type="button" onClick={() => answer(a(), "once")}>
-                  {t("perm.once")}
-                </button>
-                <button class="btn btn-primary" type="button" onClick={() => answer(a(), "always")}>
+                <span class="grow" />
+                <button class="btn btn-soft" type="button" title={t("perm.alwaysHint")} onClick={() => answer(a(), "always")}>
                   {t("perm.always")}
+                </button>
+                <button class="btn btn-primary" type="button" title={t("perm.onceHint")} onClick={() => answer(a(), "once")}>
+                  {t("perm.once")}
                 </button>
               </div>
             </div>

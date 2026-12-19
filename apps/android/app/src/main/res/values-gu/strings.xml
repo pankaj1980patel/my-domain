@@ -286,15 +286,7 @@
     <string name="settings_language_hint">my-domain તમારા ફોનની ભાષા વાપરે છે, જો તે ઉપલબ્ધ હોય. ફક્ત આ ઍપ માટે બીજી ભાષા વાપરવા, અહીં પસંદ કરો.</string>
     <string name="settings_language_hint_old">my-domain તમારા ફોનની ભાષા વાપરે છે, જો તે ઉપલબ્ધ હોય. મદદના વિષયો હાલ અંગ્રેજીમાં છે.</string>
     <!-- Themes: the brand kit's five palettes (docs/design/theme.md) -->
-    <string name="theme_cosmic_blue">કૉસ્મિક બ્લૂ</string>
     <string name="theme_cosmic_blue_desc">બ્રાન્ડનો દેખાવ: ઘેરો નેવી, ચમકતો વાદળી</string>
-    <string name="theme_aurora">ઑરોરા</string>
-    <string name="theme_aurora_desc">ભાવસભર જાંબલી અને ગુલાબી</string>
-    <string name="theme_ocean">ઓશન બ્લૂ</string>
-    <string name="theme_ocean_desc">શાંત વાદળી અને આછો લીલો-વાદળી</string>
-    <string name="theme_midnight">મિનિમલ મિડનાઇટ</string>
-    <string name="theme_midnight_desc">શાંત, ઓછી ચમક સાથે</string>
-    <string name="theme_light">કૉસ્મિક લાઇટ</string>
     <string name="theme_light_desc">તેજસ્વી અને હળવું</string>
 
     <!-- Connection status (core/Words.kt) -->

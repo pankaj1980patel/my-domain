@@ -63,14 +63,6 @@ class NetService : Service() {
         Core.init(this)
         // Also here: the update broadcast can come late, or not at all.
         SecureMode.restoreAfterUpdate(this)
-        // Debug builds: `am broadcast -a com.mydomain.android.UNLOCK_PROBE`.
-        if (BuildConfig.DEBUG) runCatching {
-            val probe = object : android.content.BroadcastReceiver() {
-                override fun onReceive(c: Context?, i: Intent?) = PhoneUnlock.probe(this@NetService)
-            }
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(probe, android.content.IntentFilter("com.mydomain.android.UNLOCK_PROBE"), RECEIVER_EXPORTED)
-            else registerReceiver(probe, android.content.IntentFilter("com.mydomain.android.UNLOCK_PROBE"))
-        }
         // Locked or unlocked: computers' Unlock button follows (status).
         runCatching {
             val lockChange = object : android.content.BroadcastReceiver() {
@@ -221,6 +213,7 @@ class NetService : Service() {
         // Your computers may look at the photos (we answer "no access" until
         // it's allowed), and the photo backup watches for new ones.
         ffi("setGalleryEnabled") { Core.engine()?.setGalleryEnabled(true) }
+        ffi("setPhoneDataEnabled") { Core.engine()?.setPhoneDataEnabled(true) }
         // A computer's sound plays here (any Android: ComputerAudio.kt);
         // this phone's audio on a computer: Android 10 or later.
         ffi("setAudioRoles") { Core.engine()?.setAudioRoles(true, PhoneAudio.supported) }
@@ -550,6 +543,8 @@ class NetService : Service() {
                         "file_failed" -> FileActions.onFailed(this@NetService, o)
                         "text_shared" -> onTextShared(o)
                         "gallery_request" -> Gallery.onRequest(this@NetService, o)
+                        // A computer allowed "phone" asks for texts, calls or contacts.
+                        "phone_data_request" -> PhoneData.onRequest(this@NetService, o)
                         "screen_watch" -> ScreenShare.onWatch(this@NetService, o.optString("from"), o.optBoolean("on"))
                         // A computer not allowed to see this screen asked: ask
                         // the owner (Allow once / Always / Don't allow).

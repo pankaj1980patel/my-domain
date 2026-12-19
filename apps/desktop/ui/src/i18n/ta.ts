@@ -1126,15 +1126,7 @@ export const ta: Partial<Messages> = {
   "settings.languageSystem": "சிஸ்டம் ({name})",
 
   // Themes (the brand kit's five palettes)
-  "theme.cosmic-blue": "காஸ்மிக் நீலம்",
   "theme.cosmic-blue.desc": "பிராண்ட் தோற்றம்: அடர் கடற்படை நீலம், பளிச்சிடும் நீலம்",
-  "theme.aurora": "அரோரா பர்ப்பிள்",
-  "theme.aurora.desc": "துடிப்பான ஊதா மற்றும் இளஞ்சிவப்பு",
-  "theme.ocean": "கடல் நீலம்",
-  "theme.ocean.desc": "அமைதியான நீலங்களும் நீர்ப்பச்சையும்",
-  "theme.midnight": "எளிய நள்ளிரவு",
-  "theme.midnight.desc": "அமைதியானது, குறைந்த ஒளிர்வுடன்",
-  "theme.light": "காஸ்மிக் ஒளி",
   "theme.light.desc": "பிரகாசமானது, இலகுவானது",
 
   // Errors (friendlyError)

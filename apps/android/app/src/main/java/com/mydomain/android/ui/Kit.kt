@@ -540,11 +540,26 @@ fun TopBar(title: String?, bellCount: Int, onBell: () -> Unit, onSettings: () ->
         } else {
             stringResource(R.string.top_bell)
         }
+        // Dark ⇄ Light, as next to the desktop's bell (not on a TV: always dark).
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        if (!com.mydomain.android.ui.tv.FormFactor.isTv(ctx)) {
+            val light = ThemeStore.current.tokens.isLight
+            val themeLabel = stringResource(if (light) R.string.theme_to_dark else R.string.theme_to_light)
+            IconButton(
+                onClick = {
+                    ThemeStore.set(
+                        ctx.getSharedPreferences("md", android.content.Context.MODE_PRIVATE),
+                        if (light) ThemeId.CosmicBlue else ThemeId.Light,
+                    )
+                },
+                modifier = Modifier.semantics { contentDescription = themeLabel },
+            ) { LIcon(if (light) R.drawable.ic_lucide_moon else R.drawable.ic_lucide_sun, T.text, 22.dp) }
+        }
         IconButton(onClick = onBell, modifier = Modifier.semantics { contentDescription = bellLabel }) {
             BadgedBox(badge = {
                 if (bellCount > 0) {
                     // White on the dark themes' danger pink is 2.7:1: a deeper red.
-                    Badge(containerColor = if (T.isLight) T.danger else Color(0xFFE11D48), contentColor = Color.White) {
+                    Badge(containerColor = if (T.isLight) T.danger else Color(0xFFE5484D), contentColor = Color.White) {
                         Text(if (bellCount > 99) "99+" else "$bellCount", style = MaterialTheme.typography.labelMedium)
                     }
                 }

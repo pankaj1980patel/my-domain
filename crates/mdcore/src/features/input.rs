@@ -482,8 +482,13 @@ impl<P: Platform> ControlHandler<P> for InputHandler {
         if from.is_empty() || !ctx.peers.lock().contains_key(&from) {
             return;
         }
+        // Moves only come from a device allowed control: one that isn't
+        // makes nobody wait (it can't hold this thread with a made-up
+        // `mseq`).
         if let Some(mseq) = msg.json("mseq").as_u64() {
-            wait_for_moves(ctx, &from, mseq);
+            if super::perms::allowed(ctx, Perm::Control, &from) {
+                wait_for_moves(ctx, &from, mseq);
+            }
         }
         let events: Vec<InputEvent> = match msg.json("events") {
             serde_json::Value::Array(list) => list

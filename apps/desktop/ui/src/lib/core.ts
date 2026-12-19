@@ -99,6 +99,8 @@ export type DeviceStatus = {
   /** Its owner allows control from the computers it shares its screen
    *  with now (`screen_control`, phones). */
   screenControl?: boolean;
+  /** A phone that reads its texts, calls and contacts for devices allowed "phone". */
+  phoneData?: boolean;
   /** A phone locked behind a PIN, pattern or password (`locked`): Unlock
    *  is offered on its screen tile. */
   locked?: boolean;
@@ -698,6 +700,7 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
         secureMode: status?.secure_mode === true,
         screenSend: status?.screen_send === true,
         screenControl: status?.screen_control === true,
+        phoneData: status?.phone_data === true,
         locked: status?.locked === true,
         audioBlocked: status?.audio_blocked === true,
         volumeFixed: status?.volume_fixed === true,

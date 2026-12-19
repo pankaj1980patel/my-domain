@@ -34,6 +34,7 @@ data class DevCredentials(val server: String, val user: String, val pass: String
 
 private const val ASK_WIFI_SCAN = 1002
 private const val ASK_PHOTOS = 1003
+private const val ASK_PHONE_DATA = 1004
 
 /** Debug builds' sample mode (screenshots): the screens' preferences, apart
  *  from the real ones. */
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) takeShare(intent)
         askWifiScan(intent)
         askPhotos(intent)
+        askPhoneData(intent)
         openSettings(intent)
         if (savedInstanceState == null) openDevice(intent)
         if (savedInstanceState == null) openChat(intent)
@@ -235,6 +237,14 @@ class MainActivity : ComponentActivity() {
 
     /** From the "wants to see your photos" notification (Gallery): ask
      *  for photo access. */
+    /** From the "wants to see your messages" notification (PhoneData):
+     *  ask for SMS, call log, contacts and calling. */
+    private fun askPhoneData(intent: Intent?) {
+        if (intent?.getBooleanExtra(PhoneData.EXTRA_ASK, false) != true) return
+        intent.removeExtra(PhoneData.EXTRA_ASK)
+        runCatching { ActivityCompat.requestPermissions(this, PhoneData.permissions(), ASK_PHONE_DATA) }
+    }
+
     private fun askPhotos(intent: Intent?) {
         if (intent?.getBooleanExtra(Gallery.EXTRA_ASK, false) != true) return
         intent.removeExtra(Gallery.EXTRA_ASK)
@@ -283,6 +293,7 @@ class MainActivity : ComponentActivity() {
         openSettings(intent)
         askWifiScan(intent)
         askPhotos(intent)
+        askPhoneData(intent)
         openDevice(intent)
         openChat(intent)
         takeDownloadLink(intent)

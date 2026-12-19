@@ -45,27 +45,23 @@ import com.mydomain.android.R
 
 // The same design tokens as the desktop (apps/desktop/ui/src/styles/tokens.css),
 // from the owner's brand kit (docs/design/my-domain-brand-theme-kit.html; the
-// rules are in docs/design/theme.md). Five themes; Cosmic Blue is the default.
+// rules are in docs/design/theme.md). Two themes, Dark (cosmic-blue, the
+// default) and Light, as on the desktop.
 
-/** The kit's five themes. `key` is what's stored in SharedPreferences and
+/** Dark and Light. `key` is what's stored in SharedPreferences and
  *  matches the desktop's data-theme value. */
 enum class ThemeId(val key: String, @StringRes val label: Int, @StringRes val desc: Int) {
     CosmicBlue("cosmic-blue", R.string.theme_cosmic_blue, R.string.theme_cosmic_blue_desc),
-    Aurora("aurora", R.string.theme_aurora, R.string.theme_aurora_desc),
-    Ocean("ocean", R.string.theme_ocean, R.string.theme_ocean_desc),
-    Midnight("midnight", R.string.theme_midnight, R.string.theme_midnight_desc),
     Light("light", R.string.theme_light, R.string.theme_light_desc);
 
     val tokens: Tokens
         get() = when (this) {
             CosmicBlue -> CosmicBlueTokens
-            Aurora -> AuroraTokens
-            Ocean -> OceanTokens
-            Midnight -> MidnightTokens
             Light -> LightTokens
         }
 
     companion object {
+        /** A retired dark theme (aurora, ocean, midnight) opens as Dark. */
         fun fromKey(key: String?): ThemeId = entries.firstOrNull { it.key == key } ?: CosmicBlue
     }
 }
@@ -135,83 +131,28 @@ data class Tokens(
         get() = Brush.linearGradient(*gradient.toTypedArray(), start = Offset.Zero, end = Offset.Infinite)
 }
 
-private val Gold = Color(0xFFFFC857)
-private val Success = Color(0xFF34D399)
-private val Danger = Color(0xFFFB7185)
+private val Gold = Color(0xFFF2C36B)
+private val Success = Color(0xFF4ADE9C)
+private val Danger = Color(0xFFF87185)
 
 /** Cosmic Blue: the brand default. Deep navy, Royal Blue actions, Electric
  *  Cyan for interaction, Cosmic Gold for highlights. */
 private val CosmicBlueTokens = Tokens(
-    bg = Color(0xFF050B18), surface = Color(0xE6060B16), surface2 = Color(0xEB0C1423), bar = Color(0xF5060B16),
-    border = Color(0x21FFFFFF), borderStrong = Color(0x38FFFFFF), controlBorder = Color(0xFF5D7598),
-    text = Color(0xFFE9EEF6), text2 = Color(0xFFAFBCCB), text3 = Color(0xFF94A3B8),
-    primary = Color(0xFF1A4CC4), onPrimary = Color.White,
-    gradient = listOf(0f to Color(0xFF1A4CC4), 0.55f to Color(0xFF1F78C9), 1f to Color(0xFF4A3CB8)),
-    // #22C7F2 alone is 2.0:1 under white.
-    primaryScrim = Color(0x66050B18),
-    secondaryButton = Color(0xFF111D32), secondaryButtonBorder = Color(0xFF1F3150),
-    accent = Color(0xFF22C7F2), onAccent = Color(0xFF041321), accentFg = Color(0xFF22C7F2),
-    accentBg = Color(0x1222C7F2), accentSoft = Color(0xFF64BFFF), highlight = Gold, highlightFg = Gold,
-    success = Success, successSoft = Color(0x2434D399), warning = Gold,
-    danger = Danger, dangerSoft = Color(0x21FB7185),
-    toastBg = Color(0xFFEAF7FF), toastFg = Color(0xFF071525),
+    bg = Color(0xFF060C1A), surface = Color(0xE6060B16), surface2 = Color(0xEB0C1423), bar = Color(0xFF0B1322),
+    border = Color(0x1AFFFFFF), borderStrong = Color(0x2EFFFFFF), controlBorder = Color(0xFF6B84A8),
+    text = Color(0xFFEAF0F8), text2 = Color(0xFFB4C1D3), text3 = Color(0xFF8D9DB5),
+    primary = Color(0xFF2563EB), onPrimary = Color.White,
+    // One calm blue (white on it is 5.2:1), no gradient, no veil.
+    gradient = listOf(0f to Color(0xFF2563EB), 1f to Color(0xFF2563EB)),
+    primaryScrim = Color.Transparent,
+    secondaryButton = Color(0x14FFFFFF), secondaryButtonBorder = Color(0x1FFFFFFF),
+    accent = Color(0xFF4CC9F0), onAccent = Color(0xFF041321), accentFg = Color(0xFF4CC9F0),
+    accentBg = Color(0x144CC9F0), accentSoft = Color(0xFF7FB0FF), highlight = Gold, highlightFg = Gold,
+    success = Success, successSoft = Color(0x244ADE9C), warning = Gold,
+    danger = Danger, dangerSoft = Color(0x21F87185),
+    toastBg = Color(0xFFEAF0F8), toastFg = Color(0xFF071525),
     starField = true, veil = Color(0x94040812), glow = Color(0x38123464), dotGlow = true, isLight = false,
     glass = true,
-)
-
-/** Aurora Purple: expressive violet, Aurora Cyan interaction, pink highlights. */
-private val AuroraTokens = Tokens(
-    bg = Color(0xFF090817), surface = Color(0xC717152E), surface2 = Color(0xDB201D3D), bar = Color(0xF017152E),
-    border = Color(0xFF2E2A52), borderStrong = Color(0xFF433C74), controlBorder = Color(0xFF6F679E),
-    text = Color(0xFFF7F4FF), text2 = Color(0xFFD6D0EA), text3 = Color(0xFFA8A2C2),
-    primary = Color(0xFF713BDB), onPrimary = Color.White,
-    gradient = listOf(0f to Color(0xFF312E81), 0.5f to Color(0xFF713BDB), 1f to Color(0xFFE879F9)),
-    // #E879F9 alone is 2.5:1 under white.
-    primaryScrim = Color(0x52050B18),
-    secondaryButton = Color(0xFF221F42), secondaryButtonBorder = Color(0xFF433C74),
-    accent = Color(0xFF42D9F5), onAccent = Color(0xFF041321), accentFg = Color(0xFF42D9F5),
-    accentBg = Color(0x1F42D9F5), accentSoft = Color(0xFF9B75FF), highlight = Color(0xFFE879F9), highlightFg = Color(0xFFE879F9),
-    success = Success, successSoft = Color(0x2434D399), warning = Gold,
-    danger = Danger, dangerSoft = Color(0x21FB7185),
-    toastBg = Color(0xFFF7F4FF), toastFg = Color(0xFF120F26),
-    starField = true, veil = Color(0x66090817), glow = Color(0x4D713BDB), dotGlow = true, isLight = false,
-)
-
-/** Ocean Blue: calm blues, Aqua interaction, Mint for "connected". */
-private val OceanTokens = Tokens(
-    bg = Color(0xFF061321), surface = Color(0xC70D2439), surface2 = Color(0xDB12304A), bar = Color(0xF00D2439),
-    border = Color(0xFF1D3D5A), borderStrong = Color(0xFF2A5578), controlBorder = Color(0xFF4F7A9C),
-    text = Color(0xFFF2FAFF), text2 = Color(0xFFC4DBE8), text3 = Color(0xFF98B4C6),
-    primary = Color(0xFF0759A6), onPrimary = Color.White,
-    gradient = listOf(0f to Color(0xFF0759A6), 0.6f to Color(0xFF0A8FC4), 1f to Color(0xFF00B8D9)),
-    // #00B8D9 alone is 2.4:1 under white.
-    primaryScrim = Color(0x57050B18),
-    secondaryButton = Color(0xFF11304B), secondaryButtonBorder = Color(0xFF2A5578),
-    accent = Color(0xFF00B8D9), onAccent = Color(0xFF03121F), accentFg = Color(0xFF00B8D9),
-    accentBg = Color(0x1F00B8D9), accentSoft = Color(0xFFA5E8FF), highlight = Gold, highlightFg = Gold,
-    success = Color(0xFF55E6C1), successSoft = Color(0x2455E6C1), warning = Gold,
-    danger = Danger, dangerSoft = Color(0x21FB7185),
-    toastBg = Color(0xFFF2FAFF), toastFg = Color(0xFF061321),
-    starField = true, veil = Color(0x66061321), glow = Color(0x3300B8D9), dotGlow = true, isLight = false,
-)
-
-/** Minimal Midnight: quiet and professional. Solid panels, no star field,
- *  no glow, flat primary buttons. */
-private val MidnightTokens = Tokens(
-    bg = Color(0xFF080B12), surface = Color(0xFF111827), surface2 = Color(0xFF1C2738), bar = Color(0xFF111827),
-    border = Color(0xFF29364A), borderStrong = Color(0xFF36465F), controlBorder = Color(0xFF64758F),
-    text = Color(0xFFF8FAFC), text2 = Color(0xFFCBD5E1), text3 = Color(0xFF94A3B8),
-    primary = Color(0xFF2563EB), onPrimary = Color.White,
-    gradient = listOf(0f to Color(0xFF2563EB), 1f to Color(0xFF2563EB)),
-    // Flat #2563EB is 5.2:1 already.
-    primaryScrim = Color.Transparent,
-    secondaryButton = Color(0xFF1C2738), secondaryButtonBorder = Color(0xFF36465F),
-    accent = Color(0xFF38BDF8), onAccent = Color(0xFF04131F), accentFg = Color(0xFF38BDF8),
-    accentBg = Color(0x1A38BDF8), accentSoft = Color(0xFF38BDF8), highlight = Gold, highlightFg = Gold,
-    success = Success, successSoft = Color(0x1F34D399), warning = Gold,
-    danger = Danger, dangerSoft = Color(0x1FFB7185),
-    toastBg = Color(0xFFF8FAFC), toastFg = Color(0xFF080B12),
-    starField = false, veil = Color.Transparent, glow = Color.Transparent, dotGlow = false, isLight = false,
 )
 
 /** Cosmic Light: the light-mode companion. Cloud background, white cards,
@@ -222,9 +163,9 @@ private val LightTokens = Tokens(
     // Muted Blue deepened to 4.5:1 on surface2 (was #61738D).
     text = Color(0xFF10213D), text2 = Color(0xFF33476A), text3 = Color(0xFF56677F),
     primary = Color(0xFF1769E8), onPrimary = Color.White,
-    gradient = listOf(0f to Color(0xFF1769E8), 0.55f to Color(0xFF38BDF8), 1f to Color(0xFF713BDB)),
+    gradient = listOf(0f to Color(0xFF1769E8), 1f to Color(0xFF1769E8)),
     // #38BDF8 alone is 2.1:1 under white.
-    primaryScrim = Color(0x61050B18),
+    primaryScrim = Color.Transparent,
     secondaryButton = Color.White, secondaryButtonBorder = Color(0xFFC3D5EC),
     // Accent was #38BDF8 (2.1:1 on white): switches, the battery line and
     // selection rings need 3:1. Status colours and the tagline darkened to

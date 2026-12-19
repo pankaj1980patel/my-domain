@@ -78,6 +78,9 @@ import MapPinIcon from "lucide-solid/icons/map-pin";
 import MessageSquareIcon from "lucide-solid/icons/message-square";
 import MicIcon from "lucide-solid/icons/mic";
 import MonitorIcon from "lucide-solid/icons/monitor";
+import LaptopIcon from "lucide-solid/icons/laptop";
+import SmartphoneIcon from "lucide-solid/icons/smartphone";
+import DeleteIcon from "lucide-solid/icons/delete";
 import MonitorSmartphoneIcon from "lucide-solid/icons/monitor-smartphone";
 import MoonIcon from "lucide-solid/icons/moon";
 import MouseIcon from "lucide-solid/icons/mouse";
@@ -132,6 +135,12 @@ import SquareIcon from "lucide-solid/icons/square";
 import EyeIcon from "lucide-solid/icons/eye";
 import EyeOffIcon from "lucide-solid/icons/eye-off";
 import PhoneOffIcon from "lucide-solid/icons/phone-off";
+import PhoneIncomingIcon from "lucide-solid/icons/phone-incoming";
+import PhoneMissedIcon from "lucide-solid/icons/phone-missed";
+import PhoneOutgoingIcon from "lucide-solid/icons/phone-outgoing";
+import ContactIcon from "lucide-solid/icons/contact";
+import StarIcon from "lucide-solid/icons/star";
+import MessageSquareTextIcon from "lucide-solid/icons/message-square-text";
 import CircleDotIcon from "lucide-solid/icons/circle-dot";
 import SkipBackIcon from "lucide-solid/icons/skip-back";
 import SkipForwardIcon from "lucide-solid/icons/skip-forward";
@@ -209,6 +218,9 @@ const ICONS = {
   key: KeyIcon,
   user: UserIcon,
   monitor: MonitorIcon,
+  laptop: LaptopIcon,
+  smartphone: SmartphoneIcon,
+  delete: DeleteIcon,
   "app-window": AppWindowIcon,
   moon: MoonIcon,
   battery: BatteryMediumIcon,
@@ -252,6 +264,12 @@ const ICONS = {
   eye: EyeIcon,
   "eye-off": EyeOffIcon,
   "phone-off": PhoneOffIcon,
+  "phone-incoming": PhoneIncomingIcon,
+  "phone-missed": PhoneMissedIcon,
+  "phone-outgoing": PhoneOutgoingIcon,
+  contact: ContactIcon,
+  star: StarIcon,
+  sms: MessageSquareTextIcon,
   "circle-dot": CircleDotIcon,
   "skip-back": SkipBackIcon,
   "skip-forward": SkipForwardIcon,

@@ -26,6 +26,16 @@ object PhoneUnlock {
 
     private const val TAG = "mydomain_unlock"
 
+    /** After this many unlocks in a row that left it locked, a pause
+     *  ([PAUSE_MS]) before the next: a wrong PIN sent again and again
+     *  could reach a wipe-after-N-tries policy. */
+    private const val MAX_MISSES = 3
+    private const val PAUSE_MS = 60_000L
+    /** One try at a time, at most this often. */
+    private const val GAP_MS = 5_000L
+    @Volatile private var misses = 0
+    @Volatile private var lastTry = 0L
+
     /** Locked behind a PIN, pattern or password. */
     fun locked(ctx: Context): Boolean {
         val km = ctx.getSystemService(KeyguardManager::class.java) ?: return false
@@ -44,12 +54,21 @@ object PhoneUnlock {
         if (kind !in setOf("pin", "pattern", "password") || secret.isEmpty() || secret.length > 64) return false
         if (!locked(ctx)) return true.also { note("not locked") }
         val dots = if (kind == "pattern") parsePattern(secret) ?: return false else emptyList()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val wait = if (misses >= MAX_MISSES) PAUSE_MS else GAP_MS
+        if (lastTry != 0L && now - lastTry < wait) {
+            note("refused: too soon after the last try ($misses missed)")
+            return false
+        }
+        if (misses >= MAX_MISSES) misses = MAX_MISSES - 1
+        lastTry = now
         note("unlock asked by ${Core.peerName(from)} ($kind)")
         // Wake the screen fully (some phones, vivo for one, stop at the
         // always-on display otherwise) and bring up the unlock screen.
         wake(ctx.applicationContext)
         helper.enterUnlock(kind, secret, dots) { ok ->
             note(if (ok) "unlocked" else "still locked")
+            misses = if (ok) 0 else misses + 1
             Controls.onChange()
         }
         return true

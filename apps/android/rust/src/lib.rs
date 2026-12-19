@@ -1889,6 +1889,35 @@ impl MdEngine {
             .send_text_marked(&node_id, &text, &mode, sensitive)?)
     }
 
+    // --- texts, calls and contacts (core `features::phone_data`) ---
+
+    /// This phone reads its texts, call history and contacts for devices
+    /// allowed "phone" (`phone-data-request` events).
+    pub fn set_phone_data_enabled(&self, on: bool) {
+        self.inner.set_phone_data_enabled(on);
+    }
+
+    /// Answer `phone-data-request` `req` from `node_id`: `items_json` a JSON
+    /// array (newest first), the next page's offset, or why there's none.
+    pub fn phone_data_reply(
+        &self,
+        node_id: String,
+        req: String,
+        what: String,
+        items_json: String,
+        next: Option<u64>,
+        error: Option<String>,
+    ) {
+        self.inner
+            .phone_data_reply(&node_id, &req, &what, &items_json, next, error.as_deref());
+    }
+
+    /// Ask another phone for its texts, calls or contacts, or to send a
+    /// text; the answer is a `phone-data` event with the returned `req`.
+    pub fn phone_data_get(&self, node_id: String, what: String, args_json: String) -> MdResult<String> {
+        Ok(self.inner.phone_data_get(&node_id, &what, &args_json)?)
+    }
+
     // --- gallery ---
 
     /// This phone lists its gallery (`gallery-request` events). Until set,
