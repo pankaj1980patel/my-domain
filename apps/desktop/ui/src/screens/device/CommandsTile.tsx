@@ -9,6 +9,7 @@ import { peerName, requestStatus, runAction, state } from "../../lib/core";
 import { friendlyError } from "../../lib/words";
 import { toast } from "../../components/ui";
 import { t } from "../../i18n";
+import { Icon } from "../../components/Icon";
 
 /** How often to ask for the result while one runs. */
 const POLL_MS = 1500;
@@ -66,6 +67,7 @@ export default function CommandsTile(props: { node: string }) {
             <li class="row">
               <span class="grow">{c.name}</span>
               <button class="btn btn-ghost btn-sm" disabled={running() !== null} onClick={() => run(c.id, c.name)}>
+                <Icon name="terminal" />
                 {running() === c.id ? t("run.running") : t("run.run")}
               </button>
             </li>

@@ -54,7 +54,8 @@ fun frameOf(icon: String): Frame = when {
     Regex("phone|foldable|watch").containsMatchIn(icon) -> Frame.Phone
     "tablet" in icon -> Frame.Tablet
     "laptop" in icon -> Frame.Laptop
-    icon == "unknown" -> Frame.Phone
+    // Nothing known: a screen, the same on both apps.
+    icon == "unknown" -> Frame.Monitor
     else -> Frame.Monitor
 }
 

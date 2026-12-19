@@ -158,9 +158,9 @@ pub fn control<P: Platform>(ctx: &NetCtx<P>, node: &str, op: &str, on: bool) -> 
     )
 }
 
-/// A camera frame from `from` (the JSON message's data, or a binary
-/// record's bytes as base64): shown only from a phone this computer asked.
-fn frame<P: Platform>(ctx: &NetCtx<P>, from: &str, seq: u64, jpeg: String) {
+/// A camera frame from `from` (the JSON message's data, decoded, or a binary
+/// record's bytes): shown only from a phone this computer asked.
+fn frame<P: Platform>(ctx: &NetCtx<P>, from: &str, seq: u64, jpeg: Vec<u8>) {
     if !cam(ctx).viewing.lock().contains(from) {
         return;
     }
@@ -176,13 +176,7 @@ pub(crate) fn deliver<P: Platform>(ctx: &NetCtx<P>, from: &str, seq: u64, jpeg: 
     if jpeg.is_empty() || jpeg.len() > MAX_FRAME_BYTES || !ctx.peers.lock().contains_key(from) {
         return;
     }
-    use base64::Engine as _;
-    frame(
-        ctx,
-        from,
-        seq,
-        base64::engine::general_purpose::STANDARD.encode(jpeg),
-    );
+    frame(ctx, from, seq, jpeg.to_vec());
 }
 
 // --- the phone's side ---------------------------------------------------------
@@ -292,6 +286,10 @@ pub(super) fn handle_screen<P: Platform>(ctx: &NetCtx<P>, from: String, msg: &Co
             if data.is_empty() || data.len() > MAX_FRAME_BYTES * 4 / 3 + 4 {
                 return;
             }
+            use base64::Engine as _;
+            let Ok(data) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()) else {
+                return;
+            };
             frame(ctx, &from, msg.json("seq").as_u64().unwrap_or(0), data);
         }
         _ => {}

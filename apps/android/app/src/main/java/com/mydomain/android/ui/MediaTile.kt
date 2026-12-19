@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -91,22 +92,31 @@ fun MediaTile(node: String, name: String) {
             return@Tile
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val art = remember(p.art) {
-                p.art?.let { b64 ->
-                    runCatching {
-                        val bytes = Base64.decode(b64, Base64.DEFAULT)
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                    }.getOrNull()
+            // Decoded off the main thread, down to the 64 dp it's shown at.
+            val artPx = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.roundToPx() }
+            val art by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, p.art, artPx) {
+                value = p.art?.let { b64 ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        runCatching {
+                            val bytes = Base64.decode(b64, Base64.DEFAULT)
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                            var sample = 1
+                            while (bounds.outWidth / (sample * 2) >= artPx && bounds.outHeight / (sample * 2) >= artPx) sample *= 2
+                            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+                        }.getOrNull()
+                    }
                 }
             }
-            if (art != null) {
+            art?.let { bmp ->
                 Image(
-                    art, stringResource(R.string.media_art, p.title),
+                    bmp, stringResource(R.string.media_art, p.title),
                     Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop,
                 )
             }
             Column(Modifier.weight(1f)) {
-                Text(p.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 p.artist?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Muted(
                     stringResource(

@@ -388,6 +388,7 @@ fn learn<P: Platform>(ctx: &NetCtx<P>, node: &str, kind: DeviceKind, said: bool)
             node: node.to_string(),
             device: kind,
         });
+        crate::features::presence::refresh(ctx, node);
     }
 }
 

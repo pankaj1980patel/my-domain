@@ -28,9 +28,18 @@
 //!   With no link, the send fails and the connect ladder starts, so the next
 //!   one goes.
 //! - Pointer moves and scrolls are batched: `Engine::input_move` and
-//!   `Engine::input_scroll` add up, and what's pending goes out every
-//!   `BATCH_EVERY` as one message. A click, text or key sends what's
-//!   pending first, so the order holds.
+//!   `Engine::input_scroll` add up and a sender thread (woken at once, not
+//!   on a timer) sends what's pending, then waits `BATCH_EVERY` (one frame)
+//!   collecting the next. Over QUIC they go as sealed DATAGRAMs
+//!   (`media::Format::Input`, payload: dx, dy, scroll dx, scroll dy, each
+//!   i16 big-endian, in pixels; the header's `seq` counts up), never behind
+//!   file chunks on the stream; over other links as `input` messages.
+//! - Everything else (click, text, key...) is reliable and ordered, sent
+//!   ahead of bulk frames, with whatever moves are still pending folded in
+//!   first and `mseq`: the `seq` of the last move datagram sent. The
+//!   computer waits (at most `MSEQ_WAIT`) until it has seen datagrams up
+//!   to `mseq` before playing the message, so a click lands after the moves
+//!   that preceded it, even when the stream beat the datagrams.
 //! - The computer plays back events only from your own devices (the message
 //!   decrypted with your key, from a device in its list) and only from a
 //!   device allowed to control it (`features::perms`, "control": off until
@@ -43,7 +52,9 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 
 use crate::engine::NetCtx;
@@ -55,8 +66,12 @@ use crate::platform::Platform;
 use super::perms::Perm;
 use super::{ControlHandler, ControlMsg};
 
-/// How often pending pointer moves and scrolls go out (about 50 a second).
-pub const BATCH_EVERY: Duration = Duration::from_millis(20);
+/// After sending, how long moves and scrolls are collected before the next
+/// send (about one frame at 120 Hz). The first one after a rest goes at once.
+pub const BATCH_EVERY: Duration = Duration::from_millis(8);
+/// How long the computer waits for move datagrams a click's `mseq` names
+/// (they may be lost: then it plays the click anyway).
+const MSEQ_WAIT: Duration = Duration::from_millis(15);
 /// Most events in one message; more are dropped.
 pub const MAX_EVENTS: usize = 64;
 /// Longest typed text in one event, in characters.
@@ -81,16 +96,16 @@ const CONNECT_EVERY: Duration = Duration::from_secs(5);
 
 /// Moves and scrolls added up for one device, not sent yet.
 #[derive(Default)]
-struct Pending {
-    move_x: i32,
-    move_y: i32,
-    scroll_x: i32,
-    scroll_y: i32,
+pub struct Pending {
+    pub move_x: i32,
+    pub move_y: i32,
+    pub scroll_x: i32,
+    pub scroll_y: i32,
 }
 
 impl Pending {
     /// As events (a move, then a scroll; zero ones left out).
-    fn events(&self) -> Vec<InputEvent> {
+    pub fn events(&self) -> Vec<InputEvent> {
         let mut out = Vec::new();
         if self.move_x != 0 || self.move_y != 0 {
             out.push(InputEvent::Move {
@@ -111,6 +126,8 @@ impl Pending {
 #[derive(Default)]
 struct Batch {
     pending: HashMap<String, Pending>,
+    /// The `seq` of the last move datagram sent to each device.
+    last_seq: HashMap<String, u64>,
     /// The batching thread is running.
     flushing: bool,
 }
@@ -119,7 +136,16 @@ struct Batch {
 #[derive(Default)]
 pub struct Input {
     batch: Mutex<Batch>,
+    /// Wakes the batching thread when something is pending.
+    wake: Condvar,
+    /// Next datagram `seq` (starts from the clock, so a restart's moves
+    /// are above the last run's).
+    seq: AtomicU64,
     connecting: Mutex<HashMap<String, Instant>>,
+    /// The highest move datagram `seq` seen from each device, and a bell
+    /// for a message waiting on one.
+    seen: Mutex<HashMap<String, u64>>,
+    seen_bell: Condvar,
 }
 
 /// Taps and swipes for a phone's screen: the phone's own call (see the
@@ -233,14 +259,49 @@ fn need_link<P: Platform>(ctx: &NetCtx<P>, node: &str) -> crate::Result<()> {
     Err(CoreError::NoLink("not connected yet: connecting".into()))
 }
 
-/// Send `events` to `node` over its link now.
-fn send_now<P: Platform>(ctx: &NetCtx<P>, node: &str, events: &[InputEvent]) -> crate::Result<()> {
+/// Send `events` to `node` over its link now, ahead of bulk frames.
+/// `mseq`: the last move datagram sent before them (see the module doc).
+fn send_now<P: Platform>(
+    ctx: &NetCtx<P>,
+    node: &str,
+    events: &[InputEvent],
+    mseq: u64,
+) -> crate::Result<()> {
     let (me, name) = {
         let id = ctx.identity.lock();
         (id.node_id.clone(), id.name.clone())
     };
-    let msg = json!({ "type": "input", "from": me, "events": events }).to_string();
-    crate::transport::send_payload(ctx, &name, node, &msg)
+    let mut msg = json!({ "type": "input", "from": me, "events": events });
+    if mseq != 0 {
+        msg["mseq"] = json!(mseq);
+    }
+    crate::transport::send_payload_urgent(ctx, &name, node, &msg.to_string())
+}
+
+/// `dx`, `dy`, scroll `dx`, `dy` as i16 big-endian (clamped).
+pub fn datagram_payload(p: &Pending) -> [u8; 8] {
+    let c = |v: i32| {
+        i16::try_from(v.clamp(-MAX_STEP, MAX_STEP))
+            .unwrap_or(0)
+            .to_be_bytes()
+    };
+    let mut b = [0u8; 8];
+    for (i, v) in [p.move_x, p.move_y, p.scroll_x, p.scroll_y].into_iter().enumerate() {
+        b[i * 2..i * 2 + 2].copy_from_slice(&c(v));
+    }
+    b
+}
+
+/// The other way: (move, scroll) as events.
+pub fn parse_datagram(payload: &[u8]) -> Option<Pending> {
+    let b: &[u8; 8] = payload.get(..8)?.try_into().ok()?;
+    let v = |i: usize| i32::from(i16::from_be_bytes([b[i * 2], b[i * 2 + 1]]));
+    Some(Pending {
+        move_x: v(0),
+        move_y: v(1),
+        scroll_x: v(2),
+        scroll_y: v(3),
+    })
 }
 
 /// Send `events` now, after any moves and scrolls still pending for `node`.
@@ -254,14 +315,22 @@ pub fn send<P: Platform>(
         return Err(CoreError::InvalidInput("nothing to send".into()));
     }
     need_link(ctx, node)?;
-    let pending = ctx.extras.input.batch.lock().pending.remove(node);
+    // Under the lock, so the sender thread is either done with its moves
+    // (their `seq` is the last) or hasn't taken them (they're folded in).
+    let (pending, mseq) = {
+        let mut b = ctx.extras.input.batch.lock();
+        (
+            b.pending.remove(node),
+            b.last_seq.get(node).copied().unwrap_or(0),
+        )
+    };
     let mut all = pending.map(|p| p.events()).unwrap_or_default();
     all.extend(events);
-    send_now(ctx, node, &all)
+    send_now(ctx, node, &all, mseq)
 }
 
 /// Add a pointer move (`scroll` false) or a scroll to what's pending for
-/// `node`; it goes out within `BATCH_EVERY`.
+/// `node`; the sender thread is woken to send it at once.
 pub fn add<P: Platform>(
     ctx: &NetCtx<P>,
     node: &str,
@@ -285,37 +354,116 @@ pub fn add<P: Platform>(
         }
         !std::mem::replace(&mut b.flushing, true)
     };
+    ctx.extras.input.wake.notify_one();
     if start {
-        let ctx = ctx.clone();
-        std::thread::Builder::new()
+        let c = ctx.clone();
+        let ok = std::thread::Builder::new()
             .name("input-batch".into())
-            .spawn(move || flush_loop(&ctx))
-            .ok();
+            .spawn(move || flush_loop(&c))
+            .is_ok();
+        if !ok {
+            ctx.extras.input.batch.lock().flushing = false;
+        }
     }
     Ok(())
 }
 
-/// Every `BATCH_EVERY`, send what's pending; stop after `IDLE_STOP` with
-/// nothing to send (the next move starts it again).
-fn flush_loop<P: Platform>(ctx: &NetCtx<P>) {
-    let mut last = Instant::now();
-    loop {
-        std::thread::sleep(BATCH_EVERY);
-        let due: Vec<(String, Pending)> = {
-            let mut b = ctx.extras.input.batch.lock();
-            if b.pending.is_empty() {
-                if last.elapsed() >= IDLE_STOP {
-                    b.flushing = false;
-                    return;
-                }
-                continue;
-            }
-            b.pending.drain().collect()
+/// Send what's pending as a DATAGRAM (QUIC) or an `input` message, with
+/// the batch lock held so a click can't slip between the `seq` and the send.
+fn send_pending<P: Platform>(ctx: &NetCtx<P>, b: &mut Batch, node: &str, p: &Pending) {
+    if crate::transport::media::binary_path(ctx, node) == Some(true) {
+        let counter = &ctx.extras.input.seq;
+        let _ = counter.compare_exchange(
+            0,
+            crate::transport::media::now_ms().saturating_mul(1000),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
+        let seq = counter.fetch_add(1, Ordering::Relaxed).max(1);
+        let h = crate::transport::media::Header {
+            session: 0,
+            seq,
+            ts_ms: crate::transport::media::now_ms(),
+            format: crate::transport::media::Format::Input,
         };
-        last = Instant::now();
-        for (node, p) in due {
-            // A link that died in between: these moves are stale anyway.
-            let _ = send_now(ctx, &node, &p.events());
+        // A DATAGRAM can't be queued: when the link won't take it, this
+        // one is dropped (moves are relative, a late one is worth less).
+        match crate::transport::media::send(ctx, node, &h, &datagram_payload(p)) {
+            crate::transport::media::Sent::Yes => {
+                b.last_seq.insert(node.to_string(), seq);
+                return;
+            }
+            crate::transport::media::Sent::Dropped => return,
+            crate::transport::media::Sent::NotBinary => {}
+        }
+    }
+    // A link that died in between: these moves are stale anyway.
+    let _ = send_now(ctx, node, &p.events(), 0);
+}
+
+/// Sleep until something is pending, send it at once, then collect for
+/// `BATCH_EVERY`; stop after `IDLE_STOP` with nothing (the next move
+/// starts it again). Never spins: it waits on the bell.
+fn flush_loop<P: Platform>(ctx: &NetCtx<P>) {
+    let input = &ctx.extras.input;
+    loop {
+        {
+            let mut b = input.batch.lock();
+            if b.pending.is_empty() {
+                let r = input.wake.wait_for(&mut b, IDLE_STOP);
+                if b.pending.is_empty() {
+                    if r.timed_out() {
+                        b.flushing = false;
+                        return;
+                    }
+                    continue;
+                }
+            }
+            let due: Vec<(String, Pending)> = b.pending.drain().collect();
+            for (node, p) in &due {
+                send_pending(ctx, &mut b, node, p);
+            }
+        }
+        std::thread::sleep(BATCH_EVERY);
+    }
+}
+
+/// A move datagram arrived from `from`: play it, if it's one of your own
+/// devices allowed to control this one.
+pub(crate) fn on_datagram<P: Platform>(ctx: &NetCtx<P>, from: &str, seq: u64, payload: &[u8]) {
+    let Some(p) = parse_datagram(payload) else {
+        return;
+    };
+    if from.is_empty() || !ctx.peers.lock().contains_key(from) {
+        return;
+    }
+    if !super::perms::allowed(ctx, Perm::Control, from) {
+        super::perms::refuse(ctx, Perm::Control, from, true);
+        return;
+    }
+    let events = clean(p.events());
+    if !events.is_empty() {
+        ctx.sink.emit(CoreEvent::Input {
+            from: from.to_string(),
+            events,
+        });
+    }
+    // After the emit: a message waiting on this `seq` plays after it.
+    let input = &ctx.extras.input;
+    let mut seen = input.seen.lock();
+    let e = seen.entry(from.to_string()).or_insert(0);
+    *e = (*e).max(seq);
+    input.seen_bell.notify_all();
+}
+
+/// Wait (briefly) until move datagrams up to `mseq` have been played.
+fn wait_for_moves<P: Platform>(ctx: &NetCtx<P>, from: &str, mseq: u64) {
+    let input = &ctx.extras.input;
+    let deadline = Instant::now() + MSEQ_WAIT;
+    let mut seen = input.seen.lock();
+    while seen.get(from).copied().unwrap_or(0) < mseq {
+        if input.seen_bell.wait_until(&mut seen, deadline).timed_out() {
+            break;
         }
     }
 }
@@ -333,6 +481,9 @@ impl<P: Platform> ControlHandler<P> for InputHandler {
         // here), and in this device's list.
         if from.is_empty() || !ctx.peers.lock().contains_key(&from) {
             return;
+        }
+        if let Some(mseq) = msg.json("mseq").as_u64() {
+            wait_for_moves(ctx, &from, mseq);
         }
         let events: Vec<InputEvent> = match msg.json("events") {
             serde_json::Value::Array(list) => list
@@ -580,6 +731,25 @@ mod tests {
             press(1000, 5000, 9000, 5000, 5),
             InputEvent::Swipe { ms: 40, .. }
         ));
+    }
+
+    #[test]
+    fn a_move_datagram_round_trips_and_is_clamped() {
+        let p = Pending {
+            move_x: -7,
+            move_y: 30_000,
+            scroll_x: 0,
+            scroll_y: -120,
+        };
+        let back = parse_datagram(&datagram_payload(&p)).unwrap();
+        assert_eq!(
+            back.events(),
+            [
+                InputEvent::Move { dx: -7, dy: MAX_STEP },
+                InputEvent::Scroll { dx: 0, dy: -120 }
+            ]
+        );
+        assert!(parse_datagram(&[0; 7]).is_none());
     }
 
     #[test]

@@ -557,7 +557,7 @@ pub fn link_down<P: Platform>(ctx: &NetCtx<P>, node: &str) {
 }
 
 /// When the link to `node` last went down (unix seconds).
-fn last_seen<P: Platform>(ctx: &NetCtx<P>, node: &str) -> Option<u64> {
+pub(crate) fn last_seen<P: Platform>(ctx: &NetCtx<P>, node: &str) -> Option<u64> {
     if let Some(at) = st(ctx).seen.lock().get(node) {
         return *at;
     }

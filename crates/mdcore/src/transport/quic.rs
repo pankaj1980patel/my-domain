@@ -94,9 +94,6 @@ struct PeerConn {
 /// opened on first use and fed by a bounded queue.
 #[derive(Default)]
 struct MediaLanes {
-    /// The link is on the local network (`features::nearby`): pictures
-    /// keep only the newest frame waiting.
-    local: bool,
     /// By `MediaKind` - 1: audio, screen, camera, (kvm: never a stream),
     /// video.
     lanes: Mutex<[Option<Lane>; 5]>,
@@ -109,21 +106,134 @@ enum Lane {
     /// The newest frame only: a new one replaces one not yet sent (on a
     /// local link a stale picture is worth less than a fresh one).
     Latest(tokio::sync::watch::Sender<Option<Vec<u8>>>),
+    /// Video: a few frames, latency first (see [`VideoLane`]).
+    Video(Arc<VideoLane>),
 }
+
+/// The video stream's queue. Each frame builds on the one before, so a
+/// frame can't just be skipped, but a backlog is worth nothing: when it
+/// overflows it is all dropped and so is every delta until the next key
+/// frame (the sender is told to make one: `take_key_wanted`).
+pub(crate) struct VideoLane {
+    q: Mutex<VideoQ>,
+    wake: tokio::sync::Notify,
+    /// Set when the backlog was dropped; the sender takes it and makes a
+    /// key frame.
+    key_wanted: std::sync::atomic::AtomicBool,
+}
+
+#[derive(Default)]
+struct VideoQ {
+    frames: std::collections::VecDeque<Vec<u8>>,
+    /// Deltas are dropped until a key frame comes.
+    need_key: bool,
+    closed: bool,
+}
+
+impl VideoLane {
+    fn new() -> Self {
+        Self {
+            q: Mutex::new(VideoQ::default()),
+            wake: tokio::sync::Notify::new(),
+            key_wanted: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// Queue a frame (`key`: a decoder can start from it).
+    fn push(&self, record: Vec<u8>, key: bool) -> Sent {
+        let mut q = self.q.lock();
+        if q.closed {
+            return Sent::NotBinary;
+        }
+        let sent = if key {
+            // Everything waiting is older than a picture that stands alone.
+            q.frames.clear();
+            q.need_key = false;
+            q.frames.push_back(record);
+            Sent::Yes
+        } else if q.need_key {
+            Sent::Dropped
+        } else if q.frames.len() >= VIDEO_LANE_DEPTH {
+            q.frames.clear();
+            q.need_key = true;
+            self.key_wanted
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            Sent::Dropped
+        } else {
+            q.frames.push_back(record);
+            Sent::Yes
+        };
+        drop(q);
+        self.wake.notify_one();
+        sent
+    }
+
+    /// The backlog was dropped since this was last called: make a key frame.
+    pub(crate) fn take_key_wanted(&self) -> bool {
+        self.key_wanted
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn pop(&self) -> Option<Vec<u8>> {
+        self.q.lock().frames.pop_front()
+    }
+}
+
+/// Video frames a lane holds before the backlog is dropped (about 100 ms
+/// at 30 frames a second, 70 at 60).
+const VIDEO_LANE_DEPTH: usize = 4;
 
 /// Frames a media lane holds before it drops new ones: a second of 20 ms
 /// audio, a few snapshots (`None`: the newest only).
-fn lane_depth(kind: MediaKind, local: bool) -> Option<usize> {
+fn lane_depth(kind: MediaKind) -> Option<usize> {
     match kind {
         MediaKind::Audio => Some(50),
-        MediaKind::Screen | MediaKind::Camera if local => None,
-        MediaKind::Screen | MediaKind::Camera => Some(8),
+        // Independent pictures: only the newest is worth sending, on any link.
+        MediaKind::Screen | MediaKind::Camera => None,
         // Never on a stream (see `send_media`).
-        MediaKind::Kvm => Some(1),
-        // Every frame, in order (each builds on the one before): about two
-        // seconds of it before a slow link drops one, and the viewer asks
-        // for a key frame (`features::screen`).
-        MediaKind::Video => Some(60),
+        MediaKind::Kvm | MediaKind::Input => Some(1),
+        // A queue of its own (`VideoLane`).
+        MediaKind::Video => Some(VIDEO_LANE_DEPTH),
+    }
+}
+
+/// What a file stream starts with (see `features::files`).
+pub(crate) const FILE_MAGIC: &[u8; 4] = b"MDF1";
+/// Records a file stream's writer holds before the sender waits.
+const FILE_QUEUE: usize = 4;
+
+/// A record for a file stream's writer.
+pub(crate) enum FileItem {
+    Data(Vec<u8>),
+    /// The last record: the stream is finished after it.
+    End(Vec<u8>),
+}
+
+/// The sending end of a file stream.
+pub(crate) struct FileTx {
+    tx: tokio::sync::mpsc::Sender<FileItem>,
+    rt: tokio::runtime::Handle,
+}
+
+/// Why `FileTx::push` didn't take a record.
+pub(crate) enum Push {
+    /// The queue stayed full for the whole wait: here it is again.
+    Full(FileItem),
+    /// The stream is gone (the link closed, or the peer stopped it).
+    Closed,
+}
+
+impl FileTx {
+    /// Queue `item`, waiting up to `wait` for room. Call from a normal
+    /// thread, not from inside the runtime.
+    pub(crate) fn push(&self, item: FileItem, wait: Duration) -> Result<(), Push> {
+        use tokio::sync::mpsc::error::SendTimeoutError;
+        self.rt
+            .block_on(self.tx.send_timeout(item, wait))
+            .map_err(|e| match e {
+                SendTimeoutError::Timeout(item) => Push::Full(item),
+                SendTimeoutError::Closed(_) => Push::Closed,
+            })
     }
 }
 
@@ -329,6 +439,7 @@ impl QuicLink {
         route: u64,
         kind: MediaKind,
         record: Vec<u8>,
+        key: bool,
     ) -> Sent {
         let (conn, lanes) = {
             let g = self.conns.lock();
@@ -342,7 +453,7 @@ impl QuicLink {
                 _ => return Sent::NotBinary,
             }
         };
-        if kind == MediaKind::Kvm {
+        if kind == MediaKind::Kvm || kind == MediaKind::Input {
             // Pointer motion only ever goes as a DATAGRAM: late motion is
             // worth nothing, and the JSON path carries it otherwise.
             let fits = conn
@@ -365,7 +476,7 @@ impl QuicLink {
         }
         let i = kind as usize - 1;
         let mut l = lanes.lanes.lock();
-        let lane = l[i].get_or_insert_with(|| self.open_lane(conn, kind, lanes.local));
+        let lane = l[i].get_or_insert_with(|| self.open_lane(conn, kind));
         let sent = match lane {
             Lane::Queue(tx) => match tx.try_send(record) {
                 Ok(()) => Sent::Yes,
@@ -376,6 +487,7 @@ impl QuicLink {
                 Ok(()) => Sent::Yes,
                 Err(_) => Sent::NotBinary,
             },
+            Lane::Video(v) => v.push(record, key),
         };
         if sent == Sent::NotBinary {
             // The stream failed (the connection is going): the JSON path
@@ -385,14 +497,51 @@ impl QuicLink {
         sent
     }
 
+    /// Whether any peer's video lane dropped its backlog since this was last
+    /// called: the encoder should make a key frame now.
+    pub(crate) fn take_video_key_wanted(&self) -> bool {
+        let conns = self.conns.lock();
+        let i = MediaKind::Video as usize - 1;
+        let mut any = false;
+        for pc in conns.values() {
+            let Some(m) = &pc.media else { continue };
+            if let Some(Lane::Video(v)) = &m.lanes.lock()[i] {
+                any |= v.take_key_wanted();
+            }
+        }
+        any
+    }
+
     /// Open a media stream on `conn` and feed it from the returned lane.
-    fn open_lane(&self, conn: Connection, kind: MediaKind, local: bool) -> Lane {
+    fn open_lane(&self, conn: Connection, kind: MediaKind) -> Lane {
         let start = |conn: Connection| async move {
             let mut s = conn.open_uni().await.ok()?;
             s.write_all(media::STREAM_MAGIC).await.ok()?;
             Some(s)
         };
-        match lane_depth(kind, local) {
+        if kind == MediaKind::Video {
+            let lane = Arc::new(VideoLane::new());
+            let q = lane.clone();
+            self.rt.spawn(async move {
+                let Some(mut s) = start(conn).await else {
+                    q.q.lock().closed = true;
+                    return;
+                };
+                loop {
+                    match q.pop() {
+                        Some(record) => {
+                            if write_frame(&mut s, &record).await.is_err() {
+                                q.q.lock().closed = true;
+                                return;
+                            }
+                        }
+                        None => q.wake.notified().await,
+                    }
+                }
+            });
+            return Lane::Video(lane);
+        }
+        match lane_depth(kind) {
             Some(depth) => {
                 let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(depth);
                 self.rt.spawn(async move {
@@ -427,6 +576,66 @@ impl QuicLink {
                 Lane::Latest(tx)
             }
         }
+    }
+
+    /// Open a file stream (see `features::files`) to `peer`: on its Wi-Fi
+    /// Direct lane when `lane` and one is up, otherwise on its QUIC link
+    /// `route` (the live link's id). `None` when neither is a QUIC
+    /// connection, so the file goes as messages. `header` is the stream's
+    /// first record (sealed by the caller).
+    pub(crate) fn open_file_stream(
+        &self,
+        peer: &str,
+        route: Option<u64>,
+        lane: bool,
+        header: Vec<u8>,
+    ) -> Option<FileTx> {
+        let conn = if lane {
+            self.lanes.lock().get(peer).map(|l| l.conn.clone())
+        } else {
+            None
+        }
+        .or_else(|| {
+            self.conns
+                .lock()
+                .get(peer)
+                .filter(|pc| Some(pc.id) == route)
+                .map(|pc| pc.conn.clone())
+        })?;
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<FileItem>(FILE_QUEUE);
+        self.rt.spawn(async move {
+            let Ok(mut s) = conn.open_uni().await else {
+                return; // `rx` drops: the sender sees the stream closed
+            };
+            if s.write_all(FILE_MAGIC).await.is_err() || write_frame(&mut s, &header).await.is_err()
+            {
+                return;
+            }
+            while let Some(item) = rx.recv().await {
+                match item {
+                    FileItem::Data(record) => {
+                        if write_frame(&mut s, &record).await.is_err() {
+                            return;
+                        }
+                    }
+                    FileItem::End(record) => {
+                        if write_frame(&mut s, &record).await.is_ok() {
+                            let _ = s.finish();
+                            // Keep the stream until its bytes are delivered.
+                            let _ = s.stopped().await;
+                        }
+                        return;
+                    }
+                }
+            }
+            // The sender went without an end (paused, cancelled): cut the
+            // stream, so the receiver doesn't wait for more.
+            let _ = s.reset(0u32.into());
+        });
+        Some(FileTx {
+            tx,
+            rt: self.rt.clone(),
+        })
     }
 
     /// Measured path stats of the QUIC link to `peer`: (RTT, lost packets,
@@ -767,6 +976,7 @@ async fn run_connection<P: Platform>(
     let remote = canonical(conn.remote_address());
     let me = ctx.identity.lock().node_id.clone();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (utx, mut urx) = tokio::sync::mpsc::unbounded_channel::<String>();
     // This link replaced another one, and whether the peer restarted since
     // (a new `boot`).
     let (mut replaced, mut restarted) = (false, false);
@@ -823,7 +1033,7 @@ async fn run_connection<P: Platform>(
         }
         g.insert(
             peer_id.clone(),
-            (my_conn_id, crate::engine::Route::direct(tx)),
+            (my_conn_id, crate::engine::Route::direct_urgent(tx, utx)),
         );
         // Record the QUIC side under the SAME lock: a second connection
         // registering in between would otherwise find a link with no QUIC
@@ -837,10 +1047,7 @@ async fn run_connection<P: Platform>(
                 dialed: dialer,
                 boot,
                 media: (ctx.config.bin_media && bin_media >= media::VERSION).then(|| {
-                    Arc::new(MediaLanes {
-                        local,
-                        ..Default::default()
-                    })
+                    Arc::new(MediaLanes::default())
                 }),
             },
         );
@@ -861,8 +1068,18 @@ async fn run_connection<P: Platform>(
 
     // Writer: the frames the engine queued for this peer (the queue closes
     // when the link is removed).
+    // The urgent queue (clicks, keys) goes first; a frame in the middle of
+    // being written finishes, so it waits at most one frame.
     let writer = tokio::spawn(async move {
-        while let Some(frame) = rx.recv().await {
+        loop {
+            let frame = tokio::select! {
+                biased;
+                Some(f) = urx.recv() => f,
+                f = rx.recv() => match f {
+                    Some(f) => f,
+                    None => break,
+                },
+            };
             if write_frame(&mut send, frame.as_bytes()).await.is_err() {
                 break;
             }
@@ -871,10 +1088,12 @@ async fn run_connection<P: Platform>(
 
     // Binary media frames from the peer, if this end reads them (it said so
     // in its `Hello`): DATAGRAMs, and the peer's media streams.
-    let media_reader = ctx
-        .config
-        .bin_media
-        .then(|| tokio::spawn(read_media(conn.clone(), ctx.clone(), peer_id.clone())));
+    let media_reader = Some(if ctx.config.bin_media {
+        tokio::spawn(read_media(conn.clone(), ctx.clone(), peer_id.clone()))
+    } else {
+        // Still takes the peer's file streams.
+        tokio::spawn(read_streams(conn.clone(), ctx.clone(), peer_id.clone()))
+    });
 
     // Reader: every `Msg` frame goes through the normal incoming path.
     let ip = remote.ip().to_string();
@@ -992,6 +1211,8 @@ async fn run_lane<P: Platform>(
             }
         }
     });
+    // The files that come on the lane's own streams.
+    let streams = tokio::spawn(read_streams(conn.clone(), ctx.clone(), peer_id.clone()));
     let ip = canonical(conn.remote_address()).ip().to_string();
     while let Ok(bytes) = read_frame(&mut recv).await {
         if let Ok(WsFrame::Msg(env)) = serde_json::from_slice::<WsFrame>(&bytes) {
@@ -1002,6 +1223,7 @@ async fn run_lane<P: Platform>(
         }
     }
     writer.abort();
+    streams.abort();
     let ours = {
         let mut l = ctx.quic.lanes.lock();
         let ours = l.get(&peer_id).is_some_and(|x| x.id == my_id);
@@ -1027,22 +1249,57 @@ async fn read_media<P: Platform>(conn: Connection, ctx: NetCtx<P>, peer: String)
             }
         }
     };
-    let streams = async move {
-        while let Ok(s) = conn.accept_uni().await {
-            tokio::spawn(read_media_stream(s, ctx.clone(), peer.clone()));
-        }
-    };
-    tokio::join!(datagrams, streams);
+    tokio::join!(datagrams, read_streams(conn, ctx, peer));
+}
+
+/// The peer's unidirectional streams on `conn`: media (`MDM1`) and file
+/// (`MDF1`) streams, told apart by their magic.
+async fn read_streams<P: Platform>(conn: Connection, ctx: NetCtx<P>, peer: String) {
+    while let Ok(s) = conn.accept_uni().await {
+        tokio::spawn(read_media_stream(s, ctx.clone(), peer.clone()));
+    }
 }
 
 /// One media stream: the magic, then length-prefixed records.
 async fn read_media_stream<P: Platform>(mut recv: RecvStream, ctx: NetCtx<P>, peer: String) {
     let mut magic = [0u8; 4];
-    if recv.read_exact(&mut magic).await.is_err() || &magic != media::STREAM_MAGIC {
+    if recv.read_exact(&mut magic).await.is_err() {
+        return;
+    }
+    if &magic == FILE_MAGIC {
+        return read_file_stream(recv, ctx, peer).await;
+    }
+    if &magic != media::STREAM_MAGIC || !ctx.config.bin_media {
         return;
     }
     while let Ok(record) = read_frame(&mut recv).await {
         tokio::task::block_in_place(|| media::on_record(&ctx, &peer, &record));
+    }
+}
+
+/// One file stream: the header (which transfer), then its records, until
+/// the end record, a bad record or the transfer going away.
+async fn read_file_stream<P: Platform>(mut recv: RecvStream, ctx: NetCtx<P>, peer: String) {
+    use crate::features::files::StreamStep;
+    let Ok(header) = read_frame(&mut recv).await else {
+        return;
+    };
+    let Some(id) = crate::features::files::open_stream_header(&ctx, &peer, &header) else {
+        let _ = recv.stop(1u32.into());
+        return;
+    };
+    while let Ok(record) = read_frame(&mut recv).await {
+        let step = tokio::task::block_in_place(|| {
+            crate::features::files::on_stream_record(&ctx, &peer, &id, &record)
+        });
+        match step {
+            StreamStep::More => {}
+            StreamStep::Done => return,
+            StreamStep::Stop => {
+                let _ = recv.stop(1u32.into());
+                return;
+            }
+        }
     }
 }
 
@@ -1097,6 +1354,12 @@ fn server_config(
     Ok(cfg)
 }
 
+/// A first guess at the round trip (see `transport_config`).
+const INITIAL_RTT: Duration = Duration::from_millis(20);
+/// Bytes one stream may have in flight, and all of a connection's.
+const STREAM_WINDOW: u32 = 16 * 1024 * 1024;
+const CONN_WINDOW: u32 = 32 * 1024 * 1024;
+
 fn transport_config(
     keepalive: KeepAlive,
 ) -> Result<Arc<quinn::TransportConfig>, Box<dyn std::error::Error + Send + Sync>> {
@@ -1105,6 +1368,17 @@ fn transport_config(
     let mut t = quinn::TransportConfig::default();
     t.keep_alive_interval(keepalive.interval);
     t.max_idle_timeout(Some(keepalive.idle_timeout.try_into()?));
+    // Local network first: the defaults assume a slow, far-away peer
+    // (333 ms first round trip, a 1.25 MB stream window), which caps a
+    // file at about window / RTT and slows a lossy first handshake. The
+    // round trip is measured after the first packets, so a far peer only
+    // pays a duplicate Initial.
+    t.initial_rtt(INITIAL_RTT);
+    t.stream_receive_window(quinn::VarInt::from_u32(STREAM_WINDOW));
+    t.receive_window(quinn::VarInt::from_u32(CONN_WINDOW));
+    t.send_window(u64::from(CONN_WINDOW));
+    // A stream per file in flight, beside the media streams.
+    t.max_concurrent_uni_streams(quinn::VarInt::from_u32(256));
     Ok(Arc::new(t))
 }
 

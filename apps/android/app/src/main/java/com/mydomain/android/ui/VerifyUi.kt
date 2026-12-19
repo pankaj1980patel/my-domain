@@ -53,7 +53,7 @@ fun VerifiedBadge(modifier: Modifier = Modifier) {
         Text(
             "✓ " + stringResource(R.string.verify_badge),
             Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelMedium, color = T.text, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.labelMedium, color = T.text, fontWeight = FontWeight.SemiBold,
         )
     }
 }
@@ -161,7 +161,7 @@ private fun VerifyDialog(v: KeyVerify, onChange: (KeyVerify?) -> Unit, close: ()
                 Muted(stringResource(R.string.verify_scan_hint, name))
                 Text(
                     stringResource(if (v.verified) R.string.verify_is_verified else R.string.verify_not_verified, name),
-                    color = T.text, fontWeight = FontWeight.Bold,
+                    color = T.text, fontWeight = FontWeight.SemiBold,
                 )
                 if (v.verified) {
                     GhostButton(stringResource(R.string.verify_unmark), { mark(false) }, small = true)

@@ -5,7 +5,7 @@
 // of them.
 
 import { Icon } from "../components/Icon";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { commands } from "../bindings";
 import { peerName, state } from "../lib/core";
 import {
@@ -32,11 +32,22 @@ import { ToolTabs, type Tool } from "../components/ToolTabs";
 
 const MINUTE = 60_000;
 
-/** Now, four times a second: the clocks tick with it. */
+/** Now, four times a second while a timer is counting down (and the window
+ *  is visible); otherwise it holds still. */
 function useNow() {
   const [now, setNow] = createSignal(Date.now());
-  const timer = window.setInterval(() => setNow(Date.now()), 250);
-  onCleanup(() => clearInterval(timer));
+  const counting = createMemo(() => Object.values(timers.byId).some((x) => x.state === "running"));
+  createEffect(() => {
+    if (!counting()) {
+      setNow(Date.now());
+      return;
+    }
+    setNow(Date.now());
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, 250);
+    onCleanup(() => clearInterval(timer));
+  });
   return now;
 }
 

@@ -175,8 +175,11 @@ export function KvmSetting() {
                 </ul>
               </Show>
 
-              <label class="switch-row">
-                <span>{t("kvm.enabled")}</span>
+              <label class="set-row switch-row">
+                <span class="set-text">
+                  <span class="set-label">{t("kvm.enabled")}</span>
+                  <span class="set-hint">{t("kvm.allowedHint")}</span>
+                </span>
                 <input
                   type="checkbox"
                   role="switch"
@@ -184,9 +187,11 @@ export function KvmSetting() {
                   onChange={(e) => apply(commands.kvmSetEnabled(e.currentTarget.checked))}
                 />
               </label>
-              <p class="muted small">{t("kvm.allowedHint")}</p>
-              <label class="switch-row">
-                <span>{t("kvm.clip")}</span>
+              <label class="set-row switch-row">
+                <span class="set-text">
+                  <span class="set-label">{t("kvm.clip")}</span>
+                  <span class="set-hint">{t("kvm.clipHint")}</span>
+                </span>
                 <input
                   type="checkbox"
                   role="switch"
@@ -194,9 +199,11 @@ export function KvmSetting() {
                   onChange={(e) => apply(commands.kvmSetClip(e.currentTarget.checked))}
                 />
               </label>
-              <p class="muted small">{t("kvm.clipHint")}</p>
-              <label class="switch-row">
-                <span>{t("kvm.swap")}</span>
+              <label class="set-row switch-row">
+                <span class="set-text">
+                  <span class="set-label">{t("kvm.swap")}</span>
+                  <span class="set-hint">{t("kvm.swapHint")}</span>
+                </span>
                 <input
                   type="checkbox"
                   role="switch"
@@ -204,7 +211,6 @@ export function KvmSetting() {
                   onChange={(e) => apply(commands.kvmSetSwap(e.currentTarget.checked))}
                 />
               </label>
-              <p class="muted small">{t("kvm.swapHint")}</p>
               <label class="row small">
                 <span class="grow">{t("kvm.hotkey")}</span>
                 <select aria-label={t("kvm.hotkey")} onChange={(e) => apply(commands.kvmSetHotkey(e.currentTarget.value))}>

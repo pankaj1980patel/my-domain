@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -57,6 +58,8 @@ import com.mydomain.android.core.Core
 import com.mydomain.android.core.DeviceKinds
 import com.mydomain.android.core.LinkState
 import com.mydomain.android.core.LinksMap
+import com.mydomain.android.core.Presences
+import com.mydomain.android.core.routeText
 import com.mydomain.android.core.linkLabel
 import com.mydomain.android.core.linkStateOf
 import com.mydomain.android.core.timeAgo
@@ -87,17 +90,13 @@ fun isOnline(node: String): Boolean = Core.links.containsKey(node)
  *  links map; null unless directly linked (the status already says
  *  "through the internet") or when not known. */
 @Composable
-fun viaText(node: String): String? {
-    if (linkStateOf(node) != LinkState.Direct) return null
-    val how = LinksMap.info?.devices?.firstOrNull { it.nodeId == node }?.link?.how ?: return null
-    return stringResource(howRes(how))
-}
+fun viaText(node: String): String? = routeText(node)
 
-/** "Last seen 2 h ago", from the links map, while it's offline. */
+/** "Last seen 2 h ago", from the core, while it's offline. */
 @Composable
 fun lastSeenText(node: String): String? {
     if (isOnline(node)) return null
-    val secs = LinksMap.info?.devices?.firstOrNull { it.nodeId == node }?.lastSeenAgoS ?: return null
+    val secs = Presences.map[node]?.lastSeenAgoS ?: LinksMap.info?.devices?.firstOrNull { it.nodeId == node }?.lastSeenAgoS ?: return null
     return stringResource(R.string.dev_last_seen, timeAgo(System.currentTimeMillis() - secs * 1000))
 }
 
@@ -113,8 +112,8 @@ fun stateColor(s: LinkState) = when (s) {
     LinkState.Direct -> T.success
     LinkState.Relay -> T.warning
     LinkState.Failed -> T.danger
-    LinkState.Connecting -> T.accent
-    LinkState.Offline -> T.text3
+    LinkState.Connecting, LinkState.Waking -> T.accent
+    LinkState.Asleep, LinkState.Offline -> T.text3
 }
 
 /** A battery level's colour: amber when low and not charging (an alert). */
@@ -128,8 +127,7 @@ fun batteryHue(level: Int, charging: Boolean?): Hue = if (level <= 20 && chargin
 fun FactChips(node: String) {
     val st = Core.deviceStatus[node]
     val os = osName(node)
-    val wifi = st?.wifiConnected == true
-    if (os == null && st?.battery == null && !wifi) return
+    if (os == null && st?.battery == null) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         os?.let {
             val k = DeviceKinds.kinds[node]
@@ -143,7 +141,7 @@ fun FactChips(node: String) {
                 batteryHue(b, st.charging),
             )
         }
-        if (wifi) InfoChip(R.drawable.ic_lucide_wifi, stringResource(R.string.dev_wifi), Hue.Blue)
+        // Wi-Fi isn't a chip: how it's reached is the route line's.
     }
 }
 
@@ -173,18 +171,19 @@ fun DeviceListRow(node: String, onOpen: () -> Unit) {
     val s = linkStateOf(node)
     val online = s == LinkState.Direct || s == LinkState.Relay
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().heightIn(min = if (online) 72.dp else 56.dp).clip(RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) { DeviceArt(node, 48.dp, maxWidth = 64.dp) }
+        // Not online: smaller and dimmed, so the online ones lead.
+        val dim = if (online) 1f else 0.62f
+        Box(Modifier.width(64.dp).alpha(dim), contentAlignment = Alignment.Center) { DeviceArt(node, if (online) 48.dp else 38.dp, maxWidth = 64.dp) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LabelDot(node)
                 Text(
-                    name, style = MaterialTheme.typography.titleSmall, color = T.text,
+                    name, Modifier.alpha(dim), style = MaterialTheme.typography.titleSmall, color = T.text,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -198,9 +197,11 @@ fun DeviceListRow(node: String, onOpen: () -> Unit) {
                 }
                 Box(Modifier.size(8.dp).background(stateColor(s), CircleShape))
                 Spacer(Modifier.width(6.dp))
+                // Online / Asleep / Offline (the same words as the desktop),
+                // then the route while online.
                 val words = when (s) {
-                    LinkState.Connecting, LinkState.Failed -> linkLabel(s)
-                    else -> listOfNotNull(stringResource(if (online) R.string.dev_online else R.string.dev_offline), viaText(node)).joinToString(" · ")
+                    LinkState.Connecting, LinkState.Waking, LinkState.Failed -> linkLabel(s)
+                    else -> listOfNotNull(linkLabel(s), viaText(node)).joinToString(" · ")
                 }
                 Text(
                     words, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium,
@@ -217,7 +218,7 @@ fun DeviceListRow(node: String, onOpen: () -> Unit) {
             ) { Text("$unread", color = T.onAccent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold) }
         }
         Spacer(Modifier.width(8.dp))
-        Chevron()
+        if (online) Chevron() else WakeSmall(node)
     }
 }
 

@@ -34,11 +34,13 @@ export function WifiDirectSetting() {
   return (
     <>
       <Show when={s()?.supported}>
-        <label class="switch-row">
-          <span>{t("settings.wifiDirect")}</span>
+        <label class="set-row switch-row">
+          <span class="set-text">
+            <span class="set-label">{t("settings.wifiDirect")}</span>
+            <span class="set-hint">{t("settings.wifiDirectHint")}</span>
+          </span>
           <input type="checkbox" role="switch" checked={s()?.on ?? true} onChange={(e) => change(e.currentTarget.checked)} />
         </label>
-        <p class="muted small">{t("settings.wifiDirectHint")}</p>
       </Show>
       <Show when={s()?.hotspot_supported}>
         <label class="row small">

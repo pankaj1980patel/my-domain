@@ -465,6 +465,16 @@ pub fn send<P: Platform>(ctx: &NetCtx<P>, node: &str, text: &str) -> bool {
     true
 }
 
+/// A file went out on `node`'s lane (on a stream of its own, not through
+/// `send`): the lane isn't idle.
+pub(crate) fn note_lane_used<P: Platform>(ctx: &NetCtx<P>, node: &str) {
+    st(ctx)
+        .lane_used
+        .lock()
+        .insert(node.to_string(), Instant::now());
+    transport::note_use(&ctx.p2p_conns, node);
+}
+
 // --- starting --------------------------------------------------------------
 
 /// A transfer to `node` with `left` bytes to go just started (or resumed):

@@ -93,7 +93,10 @@ class ServiceKeeperReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED -> ServiceKeeper.check(context.applicationContext, "boot")
-            Intent.ACTION_MY_PACKAGE_REPLACED -> ServiceKeeper.check(context.applicationContext, "update")
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                SecureMode.restoreAfterUpdate(context)
+                ServiceKeeper.check(context.applicationContext, "update")
+            }
             ServiceKeeper.ACTION_CHECK -> ServiceKeeper.check(context.applicationContext, "check")
         }
     }

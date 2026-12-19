@@ -12,6 +12,13 @@ use serde_json::Value;
 use crate::model::{IncomingMessage, Peer};
 use crate::transport::TransportKind;
 
+/// Picture and video bytes go to JSON consumers (mdctl, the Android event
+/// log path) as base64, as they always did; Rust consumers get the bytes.
+fn b64<S: serde::Serializer>(bytes: &[u8], s: S) -> Result<S::Ok, S::Error> {
+    use base64::Engine as _;
+    s.serialize_str(&base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
 /// Serializes as an *internally tagged* object: the variant name goes into a
 /// `"kind"` field next to the variant's own fields, e.g.
 /// `{"kind":"notification","from":"…","title":"…","body":"…","app":null}`.
@@ -400,6 +407,12 @@ pub enum CoreEvent {
         node: String,
         device: crate::model::DeviceKind,
     },
+    /// A device at a glance changed: its state, route, icon, or whether its
+    /// last seen is known (`features::presence`).
+    Presence {
+        node: String,
+        presence: crate::features::presence::Presence,
+    },
     /// A device shared a new wallpaper look, or stopped sharing it
     /// (`wallpaper: None`; `features::wallpaper`).
     Wallpaper {
@@ -521,15 +534,16 @@ pub enum CoreEvent {
     /// screen: while any does (`Engine::screen_watchers`), send snapshots
     /// with `Engine::screen_frame`.
     ScreenWatch { from: String, on: bool },
-    /// A snapshot of another device's screen you're watching: a JPEG,
-    /// base64 (`data:image/jpeg;base64,` + `jpeg` shows it). `seq` counts up.
+    /// A snapshot of another device's screen you're watching: a JPEG
+    /// (raw bytes in Rust; base64 in `to_json`). `seq` counts up.
     ScreenFrame {
         from: String,
         seq: u64,
-        jpeg: String,
+        #[serde(serialize_with = "b64")]
+        jpeg: Vec<u8>,
     },
     /// A frame of a screen's video you're watching (it said `video`):
-    /// H.264 in Annex B, base64; `key`: a decoder can start from it (its
+    /// H.264 in Annex B (raw bytes in Rust; base64 in `to_json`); `key`: a decoder can start from it (its
     /// SPS and PPS first). `seq` counts the video frames: a gap means one
     /// was missed, so wait for a key frame and ask for one
     /// (`Engine::screen_ask_key_frame`).
@@ -539,7 +553,8 @@ pub enum CoreEvent {
         key: bool,
         width: u16,
         height: u16,
-        data: String,
+        #[serde(serialize_with = "b64")]
+        data: Vec<u8>,
     },
     /// A device watching this screen's video asks for a key frame now.
     ScreenKeyFrame { from: String },
@@ -579,12 +594,13 @@ pub enum CoreEvent {
     /// with `Engine::camera_frame_to` while it watches
     /// (`Engine::camera_watchers`). A renewal is not reported.
     CameraWatch { from: String, on: bool },
-    /// A picture from a phone's camera this computer asked to see: a JPEG,
-    /// base64, as `ScreenFrame`.
+    /// A picture from a phone's camera this computer asked to see: a JPEG
+    /// (bytes), as `ScreenFrame`.
     CameraFrame {
         from: String,
         seq: u64,
-        jpeg: String,
+        #[serde(serialize_with = "b64")]
+        jpeg: Vec<u8>,
     },
     /// A phone's camera is on for this computer (`on`; its owner said yes),
     /// with which camera and the torch (`None`: it has none), or it's off
@@ -725,6 +741,7 @@ impl CoreEvent {
             CoreEvent::Dnd { .. } => "dnd-changed",
             CoreEvent::LabelsChanged { .. } => "labels-changed",
             CoreEvent::DeviceKind { .. } => "device-kind",
+            CoreEvent::Presence { .. } => "presence",
             CoreEvent::Wallpaper { .. } => "wallpaper-changed",
             CoreEvent::NotesChanged { .. } => "notes-changed",
             CoreEvent::TimersChanged { .. } => "timers-changed",

@@ -4,10 +4,10 @@
 // Screens read `state` and call the functions here; they never talk to Tauri
 // directly.
 
-import { createSignal } from "solid-js";
+import { createSignal, onCleanup } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
-import { commands, type ChatRecord_Serialize, type ClipPage_Serialize, type ComputerAudioStatus_Serialize, type DeviceKind_Serialize, type DeviceLabel_Serialize, type HistoryPage_Serialize, type Identity_Serialize, type NotifGroup_Serialize, type NotifPrefs, type Peer_Serialize, type Quality, type SyncPairView_Serialize, type TransportKind } from "../bindings";
+import { commands, type ChatRecord_Serialize, type ClipPage_Serialize, type ComputerAudioStatus_Serialize, type DeviceKind_Serialize, type DeviceLabel_Serialize, type HistoryPage_Serialize, type Identity_Serialize, type NotifGroup_Serialize, type NotifPrefs, type Peer_Serialize, type Presence, type Quality, type SyncPairView_Serialize, type TransportKind } from "../bindings";
 import { t, tn } from "../i18n";
 import { startRing, stopRing } from "./ring";
 import { onSpeedEvent, type SpeedRun } from "./diag";
@@ -99,6 +99,14 @@ export type DeviceStatus = {
   /** Its owner allows control from the computers it shares its screen
    *  with now (`screen_control`, phones). */
   screenControl?: boolean;
+  /** A phone locked behind a PIN, pattern or password (`locked`): Unlock
+   *  is offered on its screen tile. */
+  locked?: boolean;
+  /** Android 17 drops this app's volume changes (CONTROL_AUDIO not allowed). */
+  audioBlocked?: boolean;
+  /** The phone ignores every app's volume change (vivo OriginOS 7): no
+   *  volume buttons, a note instead. */
+  volumeFixed?: boolean;
   /** A phone that can play its media audio on this computer
    *  (`audio_source`: Android 10 or later, an up-to-date app). */
   audioSource?: boolean;
@@ -323,6 +331,9 @@ type State = {
   labels: Record<string, DeviceLabel>;
   /** What kind each device is (its automatic icon), by node id. */
   kinds: Record<string, DeviceKind_Serialize>;
+  /** Each device at a glance, from the core: state, route, last seen and
+   *  icon (the same on every app). */
+  presence: Record<string, Presence>;
   /** This computer's own icon. */
   ownIcon: string;
   /** node_id -> when a phone offered to share its screen with this
@@ -342,7 +353,6 @@ type State = {
   computerAudio: ComputerAudioStatus_Serialize | null;
   /** Synced folders on this computer, invitations included. */
   syncPairs: SyncPair[];
-  devLog: DevEvent[];
 };
 
 export const [state, setState] = createStore<State>({
@@ -366,6 +376,7 @@ export const [state, setState] = createStore<State>({
   wifiDirect: {},
   labels: {},
   kinds: {},
+  presence: {},
   ownIcon: "unknown",
   screenOffers: {},
   cameraPhotos: {},
@@ -373,7 +384,6 @@ export const [state, setState] = createStore<State>({
   playing: {},
   computerAudio: null,
   syncPairs: [],
-  devLog: [],
 });
 
 let seq = 0;
@@ -401,6 +411,9 @@ export function peerName(node: string | undefined): string {
 /** The icon drawn for a device on its own: what it said it is (a Mac
  *  laptop, an Android phone...; `features::device_kind`), else "unknown". */
 export function autoIcon(node: string): string {
+  const core = state.presence[node]?.icon;
+  if (core && core !== "unknown") return core;
+  if (core === "unknown" && !state.labels[node]?.nickname) return core;
   const said = state.kinds[node]?.icon;
   if (said && said !== "unknown") return said;
   const name = state.labels[node]?.nickname || state.peers.find((p) => p.node_id === node)?.name || "";
@@ -447,6 +460,12 @@ async function loadKinds() {
   setState("kinds", reconcile(kinds as Record<string, DeviceKind_Serialize>));
   const own = await commands.ownDeviceKind();
   if (own?.icon) setState("ownIcon", own.icon);
+  loadPresence().catch(() => {});
+}
+
+/** Every device at a glance, read once; "presence" events keep it. */
+async function loadPresence() {
+  setState("presence", reconcile((await commands.presences()) as Record<string, Presence>));
 }
 
 /** The icon and colour you gave a device here, if any. */
@@ -470,14 +489,25 @@ export function addActivity(item: Omit<ActivityItem, "id" | "ts">) {
   );
 }
 
+// Developer-screen event log: a plain ring buffer (newest first, 500), not
+// part of the reactive store, so the hot event path does no reactive work.
+// A version signal is bumped only while the Developer screen is watching.
+const devRing: DevEvent[] = [];
+const [devVersion, setDevVersion] = createSignal(0);
+let devWatchers = 0;
+
 function logDev(name: string, payload: unknown) {
-  setState(
-    "devLog",
-    produce((list) => {
-      list.unshift({ ts: now(), name, payload });
-      if (list.length > 500) list.length = 500;
-    }),
-  );
+  devRing.unshift({ ts: now(), name, payload });
+  if (devRing.length > 500) devRing.length = 500;
+  if (devWatchers > 0) setDevVersion((v) => v + 1);
+}
+
+/** The logged events, newest first; reactive. Call inside the Developer
+ *  screen's component body: it counts as watching until the owner is disposed. */
+export function useDevLog(): () => DevEvent[] {
+  devWatchers++;
+  onCleanup(() => devWatchers--);
+  return () => (devVersion(), devRing.slice());
 }
 
 // --- events ---------------------------------------------------------------
@@ -492,8 +522,9 @@ let secondary = false;
 
 /** Re-read every live link's quality (RTT + loss, rated by the core). */
 async function pollQuality() {
+  if (document.hidden) return; // nobody is looking; the visibility handler below catches up
   const stats = await commands.linkStats().catch(() => []);
-  setState("quality", Object.fromEntries(stats.map((s) => [s.node_id, s.quality])));
+  setState("quality", reconcile(Object.fromEntries(stats.map((s) => [s.node_id, s.quality]))));
   setState("rtt", reconcile(Object.fromEntries(stats.filter((s) => s.rtt_ms != null).map((s) => [s.node_id, s.rtt_ms as number]))));
 }
 
@@ -507,6 +538,9 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
   if (!secondary) {
     pollQuality();
     qualityTimer ??= setInterval(pollQuality, 5000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) pollQuality();
+    });
   }
 
   const on = <T>(name: string, f: (p: T) => void) =>
@@ -517,7 +551,7 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
 
   loadChatKeep().catch(() => {});
   await Promise.all([
-    on<Peer[]>("peers-updated", (peers) => setState("peers", peers)),
+    on<Peer[]>("peers-updated", (peers) => setState("peers", reconcile(peers, { key: "node_id" }))),
     on<{ node_id: string; transport: TransportKind }>("peer-connected", ({ node_id, transport }) => {
       const was = state.links[node_id];
       setState("links", node_id, transport);
@@ -617,6 +651,8 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
     on<{ node: string; device: DeviceKind_Serialize }>("device-kind", ({ node, device }) =>
       setState("kinds", node, reconcile(device)),
     ),
+    // A device's state, route or icon changed (the core says it).
+    on<{ node: string; presence: Presence }>("presence", ({ node, presence }) => setState("presence", node, reconcile(presence))),
     // Notes changed on your other devices (and ones deleted there).
     on<{ notes: Note[]; removed: string[] }>("notes-changed", applyNotesChanged),
     // Links saved to read later changed on your other devices (and ones
@@ -662,6 +698,9 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
         secureMode: status?.secure_mode === true,
         screenSend: status?.screen_send === true,
         screenControl: status?.screen_control === true,
+        locked: status?.locked === true,
+        audioBlocked: status?.audio_blocked === true,
+        volumeFixed: status?.volume_fixed === true,
         audioSource: status?.audio_source === true,
         audioSink: status?.audio_sink === true,
         cameraView: typeof status?.camera_view === "number" && status.camera_view >= 1,
@@ -876,9 +915,9 @@ export async function loadAll() {
   loadNotes().catch(() => {});
   loadTimers().catch(() => {});
   loadReadLater().catch(() => {});
+  setState("peers", reconcile(peers, { key: "node_id" }));
   setState({
     me,
-    peers,
     account: { username: info.username ?? "", server: info.server_url ?? "" },
     clipSync: clip,
   });
@@ -898,14 +937,15 @@ export async function loadPanel() {
   loadKinds().catch(() => {});
   setState("links", reconcile(Object.fromEntries(links.map((l) => [l.node_id, l.transport]))));
   setState("quality", reconcile(Object.fromEntries(links.map((l) => [l.node_id, l.quality]))));
-  setState({ peers, quietPhones: quiet });
+  setState("peers", reconcile(peers, { key: "node_id" }));
+  setState({ quietPhones: quiet });
   // Battery and the rest arrive as device-status-event.
   for (const l of links) commands.requestStatus(l.node_id).catch(() => {});
 }
 
 export async function refreshDevices() {
   await unwrap(commands.refreshFromServer());
-  setState("peers", await commands.getPeers());
+  setState("peers", reconcile(await commands.getPeers(), { key: "node_id" }));
 }
 
 export async function signIn(server: string, user: string, pass: string, key: string, create: boolean) {
@@ -1074,6 +1114,12 @@ export async function pullClipboard(node: string): Promise<string> {
 
 export async function shareNotification(title: string, body: string) {
   await commands.shareNotification(title, body, "my-domain");
+  addActivity({ icon: "🔔", tone: "ok", text: t("activity.notificationSent", { title }) });
+}
+
+/** Send a notification to one device only (its own page). */
+export async function sendNotificationTo(node: string, title: string, body: string) {
+  await commands.sendNotificationTo(node, title, body, "my-domain");
   addActivity({ icon: "🔔", tone: "ok", text: t("activity.notificationSent", { title }) });
 }
 

@@ -3,7 +3,7 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { peerIcon, peerName, state, type Peer } from "../lib/core";
 import { DeviceIcon } from "./DeviceIcon";
-import { linkLabel, linkState, qualityLabel, type LinkState, type Route } from "../lib/words";
+import { linkLabel, linkState, qualityLabel, routeOf, type LinkState, type Route } from "../lib/words";
 import type { Quality } from "../bindings";
 import { t, tn } from "../i18n";
 import { Icon, type IconName } from "./Icon";
@@ -81,8 +81,26 @@ export function Toasts() {
 
 // --- status -------------------------------------------------------------------
 
+/** A device's state: the core's presence (the same on every app), else
+ *  worked out from its link and connect progress until that arrives. */
 export function linkStateOf(node: string): LinkState {
-  return linkState(state.links[node], state.progress[node]);
+  const p = state.presence[node];
+  const link = state.links[node];
+  if (!p) return linkState(link, state.progress[node]);
+  switch (p.state) {
+    case "online":
+      return p.route === "relay" || p.route === "bluetooth" ? "relay" : "direct";
+    case "connecting":
+      return "connecting";
+    case "waking":
+      return "waking";
+    case "asleep":
+      return "asleep";
+    default:
+      // A link the event hasn't caught up with yet still counts.
+      if (link) return link === "relay" ? "relay" : "direct";
+      return state.progress[node] === "failed" ? "failed" : "offline";
+  }
 }
 
 export function StatusPill(props: { node: string }) {
@@ -101,13 +119,20 @@ export function StatusPill(props: { node: string }) {
 
 /** How a live link goes: Local network (wifi), Direct (globe) or Relay
  *  (server, the only one tinted amber). Nothing when not live. */
+/** The one line for how `node` is reached now ("Direct · Local network",
+ *  "Relay · Encrypted"), from the core's presence; null when not online. */
+export function routeFor(node: string): Route | null {
+  const r = state.presence[node]?.route;
+  return routeOf(linkStateOf(node), r === "bluetooth" ? "ble" : r ?? undefined);
+}
+
 export function RouteChip(props: { route: Route | null; compact?: boolean }) {
   return (
     <Show when={props.route}>
       {(r) => (
         <span
           class="chip chip-sm route-chip"
-          classList={{ "chip-amber": r().relay, "route-chip-icon": !!props.compact }}
+          classList={{ "chip-amber": r().relay, "chip-green": !r().relay, "route-chip-icon": !!props.compact }}
           title={t("route.title", { route: r().label })}
         >
           <Icon name={r().icon} size={14} />

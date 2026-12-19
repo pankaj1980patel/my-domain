@@ -4,12 +4,13 @@
 // after a crash, at the next start). Not offered on Windows, or where
 // muting would silence the phone too.
 
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onMount } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import { commands, type MuteHere as MuteHereState } from "../bindings";
 import { friendlyError } from "../lib/words";
 import { toast } from "./ui";
 import { t } from "../i18n";
+import { CtlSwitch } from "./CtlRow";
 
 /** Why it can't, in words. */
 export function whyText(why: string | null | undefined): string {
@@ -33,24 +34,13 @@ export function MuteHere(props: { node: string; name: string }) {
     refresh();
   };
   return (
-    <div class="stack">
-      <label class="row small">
-        <input
-          type="checkbox"
-          checked={!!st()?.on}
-          disabled={st()?.supported === false}
-          onChange={(e) => toggle(e.currentTarget.checked)}
-        />
-        <span>{t("muteHere.label", { name: props.name })}</span>
-      </label>
-      <Show when={st()?.active}>
-        <p class="muted small" aria-live="polite">
-          {t("muteHere.active")}
-        </p>
-      </Show>
-      <Show when={st()?.why}>
-        <p class="muted small">{whyText(st()?.why)}</p>
-      </Show>
-    </div>
+    <CtlSwitch
+      icon="volume-x"
+      label={t("muteHere.label", { name: props.name })}
+      hint={st()?.why ? whyText(st()?.why) : st()?.active ? <span aria-live="polite">{t("muteHere.active")}</span> : undefined}
+      checked={!!st()?.on}
+      disabled={st()?.supported === false}
+      onChange={toggle}
+    />
   );
 }

@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,9 +100,17 @@ fun ActivityScreen(onTransfers: () -> Unit, onOpen: (ActivityRow) -> Unit, state
     var choosing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
 
+    // What a transfer row shows, without its byte count: a progress tick
+    // (many a second) leaves this equal, so the page isn't rebuilt for it.
+    val transferSig by remember {
+        derivedStateOf {
+            TransferLog.list.map { listOf(it.id, it.state, it.total, it.started, it.ended, it.reason, it.via, it.link, it.name, it.node, it.incoming) }
+        }
+    }
+    val activeTransfers by remember { derivedStateOf { TransferLog.list.count { !it.finished } } }
     // Read here so the page is worked out again when any source changes.
     val sources = listOf(
-        ActivityLog.version, ChatHistory.version, ClipLog.list, TransferLog.list,
+        ActivityLog.version, ChatHistory.version, ClipLog.list, transferSig,
         Notes.byId.size, ReadLater.byId.size, Timers.byId.size, Core.peers,
     )
     // The pages loaded so far, each going on from the last row of the one
@@ -131,7 +140,7 @@ fun ActivityScreen(onTransfers: () -> Unit, onOpen: (ActivityRow) -> Unit, state
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // Transfers live in More → Files & transfers; here only while some run.
-        val active = TransferLog.list.count { !it.finished }
+        val active = activeTransfers
         if (active > 0) {
             item {
                 SoftCard(padding = PaddingValues(4.dp)) {
@@ -147,7 +156,7 @@ fun ActivityScreen(onTransfers: () -> Unit, onOpen: (ActivityRow) -> Unit, state
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     text, { text = it; pages = 1 },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusHalo(12.dp, labelTop = true),
                     label = { Text(stringResource(R.string.activity_search)) },
                     singleLine = true,
                     leadingIcon = { LIcon(R.drawable.ic_lucide_search, T.text3, 22.dp) },
@@ -156,9 +165,9 @@ fun ActivityScreen(onTransfers: () -> Unit, onOpen: (ActivityRow) -> Unit, state
                     },
                     shape = MaterialTheme.shapes.small,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = T.accent, unfocusedBorderColor = T.controlBorder,
+                        focusedBorderColor = focusEdge, unfocusedBorderColor = T.controlBorder,
                         focusedLabelColor = T.accentFg, unfocusedLabelColor = T.text3, cursorColor = T.accent,
-                        focusedContainerColor = T.surface2, unfocusedContainerColor = T.surface2,
+                        focusedContainerColor = focusFill, unfocusedContainerColor = T.surface2,
                         focusedTextColor = T.text, unfocusedTextColor = T.text,
                     ),
                 )

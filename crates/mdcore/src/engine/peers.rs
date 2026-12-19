@@ -69,6 +69,7 @@ pub(crate) fn learn_unknown<P: Platform>(ctx: &NetCtx<P>, node_id: &str) {
 pub(crate) fn emit_peers<P: Platform>(ctx: &NetCtx<P>) {
     let list: Vec<Peer> = ctx.peers.lock().values().cloned().collect();
     ctx.sink.emit(CoreEvent::PeersUpdated { peers: list });
+    crate::features::presence::refresh_all(ctx);
 }
 
 fn apply_registry_peers<P: Platform>(ctx: &NetCtx<P>, mut devices: Vec<RegistryDevice>) {

@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -99,22 +101,29 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val name = Core.peerName(node)
     val status = Core.deviceStatus[node]
-    val frame = Core.screens[node]
+    // Each new picture is read only where it's drawn (ScreenFrame below):
+    // here just whether there is one, so the bar and buttons don't redraw
+    // with every frame.
+    val hasFrame by remember(node) { derivedStateOf { Core.screens[node] != null } }
     val control = controlOf(status)
 
-    var lastFrameAt by remember { mutableLongStateOf(0L) }
+    // When the last picture came: not state (it changes every frame); read
+    // by the once-a-second `now` tick.
+    val lastFrame = remember { longArrayOf(0L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // Bumped by "Watch again": the watch starts over.
     var round by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(frame) { if (frame != null) lastFrameAt = System.currentTimeMillis() }
+    LaunchedEffect(node) {
+        snapshotFlow { Core.screens[node] }.collect { if (it != null) lastFrame[0] = System.currentTimeMillis() }
+    }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000)
             now = System.currentTimeMillis()
         }
     }
-    val ended = PhoneScreenPlan.stalled(lastFrameAt, now)
+    val ended = PhoneScreenPlan.stalled(lastFrame[0], now)
 
     // Watch while this shows and the phone still shares; stop renewing once
     // it stopped (a renewal would keep its old watch alive, and it would
@@ -133,7 +142,7 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
     }
     // Status is asked for, never pushed: once when the picture starts, so
     // this shows whether control is on for this share.
-    val showing = frame != null
+    val showing = hasFrame
     LaunchedEffect(node, round, showing) { if (showing) runCatching { Core.requestStatus(node) } }
     DisposableEffect(node) {
         onDispose {
@@ -164,9 +173,9 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
             style = MaterialTheme.typography.titleMedium, color = T.text,
         )
         var box by remember { mutableStateOf(0f to 0f) }
-        val shown = if (ended) null else frame
-        val shownNow = rememberUpdatedState(shown)
-        val canTouch = rememberUpdatedState(keys && shown != null)
+        val shows = !ended && hasFrame
+        val endedNow = rememberUpdatedState(ended)
+        val canTouch = rememberUpdatedState(keys && shows)
         val desc = stringResource(R.string.phone_screen_desc, name)
         Box(
             Modifier.fillMaxWidth().weight(1f)
@@ -181,7 +190,7 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
                             last = change
                             if (!change.pressed) break
                         }
-                        val img = shownNow.value
+                        val img = if (endedNow.value) null else Core.screens[node]
                         if (!canTouch.value || img == null) return@awaitEachGesture
                         val (vw, vh) = box
                         val from = PhoneScreenPlan.spot(down.position.x, down.position.y, vw, vh, img.width, img.height)
@@ -196,14 +205,14 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
                 },
             contentAlignment = Alignment.Center,
         ) {
-            if (shown != null) {
-                Image(shown, null, Modifier.fillMaxSize().semantics { contentDescription = desc }, contentScale = ContentScale.Fit)
+            if (shows) {
+                ScreenFrame(node, desc)
             } else if (ended) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.phone_screen_stopped, name), color = T.text, textAlign = TextAlign.Center, modifier = Modifier.announce())
                     Muted(stringResource(R.string.phone_screen_stopped_hint), center = true)
                     SoftButton(stringResource(R.string.phone_screen_again), {
-                        lastFrameAt = 0L
+                        lastFrame[0] = 0L
                         failure = null
                         round++
                     }, icon = R.drawable.ic_lucide_monitor_smartphone)
@@ -218,7 +227,7 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
                 }
             }
         }
-        val canAsk = control == PhoneScreenPlan.Control.NOT_ALLOWED && frame != null
+        val canAsk = control == PhoneScreenPlan.Control.NOT_ALLOWED && hasFrame
         if (!canAsk) controlHint(control, name)?.let { Muted(it, Modifier.fillMaxWidth(), center = true) }
         // Not allowed yet: ask for it. A TV allows it at once; a phone asks
         // its owner (then this checks back a few times while they answer).
@@ -265,4 +274,12 @@ private fun KeyButton(icon: Int, label: String, enabled: Boolean, onClick: () ->
     IconButton(onClick, enabled = enabled) {
         LIcon(icon, tint = if (enabled) T.text else T.text3, size = 26.dp, description = label)
     }
+}
+
+/** The newest picture of [node]'s screen: the only part that redraws with
+ *  each frame. */
+@Composable
+private fun ScreenFrame(node: String, desc: String) {
+    val img = Core.screens[node] ?: return
+    Image(img, null, Modifier.fillMaxSize().semantics { contentDescription = desc }, contentScale = ContentScale.Fit)
 }

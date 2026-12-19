@@ -7,6 +7,8 @@ import { listen } from "@tauri-apps/api/event";
 import { commands } from "../../bindings";
 import { friendlyError, humanSize } from "../../lib/words";
 import { toast } from "../../components/ui";
+import { Icon } from "../../components/Icon";
+import { peerName } from "../../lib/core";
 import { t, tn } from "../../i18n";
 
 /** One photo or video in the listing (core `GalleryEntry`). */
@@ -48,6 +50,8 @@ export default function PhotosTile(props: { node: string }) {
   const [next, setNext] = createSignal<number | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [problem, setProblem] = createSignal<string>();
+  // The phone says photo access isn't allowed (it asks its owner).
+  const [noAccess, setNoAccess] = createSignal(false);
   // Our requests: answers to others (or to a page we gave up on) are ignored.
   let asked = new Set<string>();
   let pending: string | undefined;
@@ -97,9 +101,13 @@ export default function PhotosTile(props: { node: string }) {
       stopWaiting();
       if (l.error) {
         // The phone says why in its own words; photo access is the usual one.
-        setProblem(/access|allow|permission/i.test(l.error) ? t("photos.noAccess") : t("photos.failed", { reason: l.error }));
+        if (/access|allow|permission/i.test(l.error)) {
+          setNoAccess(true);
+          setProblem(undefined);
+        } else setProblem(t("photos.failed", { reason: l.error }));
         return;
       }
+      setNoAccess(false);
       const have = new Set(items().map((i) => i.id));
       setItems([...items(), ...l.items.filter((i) => !have.has(i.id))]);
       setNext(l.next ?? null);
@@ -151,25 +159,39 @@ export default function PhotosTile(props: { node: string }) {
       <Show
         when={open()}
         fallback={
-          <button class="btn btn-soft btn-block" onClick={show}>
+          <button class="btn btn-primary" onClick={show}>
+            <Icon name="image" />
             {t("photos.show")}
           </button>
         }
       >
         <div class="row photos-bar">
           <button class="btn btn-ghost btn-sm" disabled={loading()} onClick={() => load(0)}>
+            <Icon name="refresh" />
             {t("photos.refresh")}
           </button>
           <Show when={picked().length}>
             <span class="muted small">{tn("photos.selected", picked().length)}</span>
             <button class="btn btn-ghost btn-sm" onClick={() => download(picked()).then(() => setSelected(reconcile({})))}>
+              <Icon name="download" />
               {t("photos.downloadSelected")}
             </button>
             <button class="btn btn-ghost btn-sm" onClick={() => setSelected(reconcile({}))}>
+              <Icon name="close" />
               {t("photos.clearSelection")}
             </button>
           </Show>
         </div>
+        <Show when={noAccess()}>
+          <div class="notice-row" role="status">
+            <Icon name="lock" tone="amber" />
+            <span class="grow small">{t("photos.noAccessAsked", { name: peerName(props.node) })}</span>
+            <button class="btn btn-soft btn-sm" disabled={loading()} onClick={() => load(0)}>
+              <Icon name="notifications" />
+              {t("photos.askAgain")}
+            </button>
+          </div>
+        </Show>
         <Show when={problem()}>
           <p class="small text-error">{problem()}</p>
         </Show>
@@ -200,6 +222,7 @@ export default function PhotosTile(props: { node: string }) {
                     aria-label={t("photos.downloadLabel", { name: i.name })}
                     onClick={() => download([i])}
                   >
+                    <Icon name="download" />
                     {t("photos.download")}
                   </button>
                 </li>
@@ -210,11 +233,12 @@ export default function PhotosTile(props: { node: string }) {
         <Show when={loading()}>
           <p class="muted small">{t("photos.loading")}</p>
         </Show>
-        <Show when={!loading() && !problem() && !items().length}>
+        <Show when={!loading() && !problem() && !noAccess() && !items().length}>
           <p class="muted small">{t("photos.empty")}</p>
         </Show>
         <Show when={!loading() && next() !== null}>
           <button class="btn btn-ghost btn-sm" onClick={() => load(next()!)}>
+            <Icon name="chevron-down" />
             {t("photos.more")}
           </button>
         </Show>

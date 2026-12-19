@@ -9,6 +9,7 @@
 import { Icon } from "../../components/Icon";
 import { createSignal, onCleanup, Show } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
+import { subscribeMedia } from "../../lib/mediaStream";
 import { commands } from "../../bindings";
 import { peerName, setState } from "../../lib/core";
 import { friendlyError } from "../../lib/words";
@@ -68,19 +69,21 @@ export default function CameraTile(props: { node: string }) {
   // Draw each picture as it comes; a newer one replaces it before it's
   // drawn if pictures arrive faster than they decode.
   let latest = 0;
-  const draw = (jpeg: string) => {
+  const draw = (jpeg: Uint8Array) => {
     const n = ++latest;
-    const img = new Image();
-    img.onload = () => {
-      if (n !== latest || !canvas) return;
-      if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
-      }
-      canvas.getContext("2d")?.drawImage(img, 0, 0);
-      setHasFrame(true);
-    };
-    img.src = `data:image/jpeg;base64,${jpeg}`;
+    createImageBitmap(new Blob([jpeg as BlobPart], { type: "image/jpeg" })).then(
+      (bmp) => {
+        if (n !== latest || !canvas) return bmp.close();
+        if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+          canvas.width = bmp.width;
+          canvas.height = bmp.height;
+        }
+        canvas.getContext("2d")?.drawImage(bmp, 0, 0);
+        bmp.close();
+        if (!hasFrame()) setHasFrame(true);
+      },
+      () => {},
+    );
   };
 
   const watch = async (on: boolean) => {
@@ -125,10 +128,10 @@ export default function CameraTile(props: { node: string }) {
     setPhase("asking");
     try {
       unlisten.push(
-        await listen<{ from: string; jpeg: string }>("camera-frame", (e) => {
-          if (e.payload.from !== props.node || phase() === "off") return;
-          setPhase("on");
-          draw(e.payload.jpeg);
+        subscribeMedia((f) => {
+          if (f.kind !== 4 || f.from !== props.node || phase() === "off") return;
+          if (phase() !== "on") setPhase("on");
+          draw(f.data);
         }),
         // The phone's answer, its state (camera, torch), or it went off.
         await listen<Offer>("camera-offer", (e) => {
@@ -175,6 +178,7 @@ export default function CameraTile(props: { node: string }) {
   const buttons = () => (
     <>
       <button class="btn btn-ghost btn-sm" onClick={() => control("switch")} disabled={phase() !== "on"}>
+        <Icon name="rotate" />
         {front() ? t("camera.useBack") : t("camera.useFront")}
       </button>
       <Show when={torch() !== null}>
@@ -184,10 +188,12 @@ export default function CameraTile(props: { node: string }) {
           onClick={() => control("torch", !torch())}
           disabled={phase() !== "on"}
         >
+          <Icon name="power" />
           {torch() ? t("camera.torchOff") : t("camera.torchOn")}
         </button>
       </Show>
       <button class="btn btn-soft btn-sm" onClick={takePhoto} disabled={phase() !== "on"}>
+        <Icon name="camera" />
         {t("camera.photo")}
       </button>
     </>
@@ -216,9 +222,11 @@ export default function CameraTile(props: { node: string }) {
               <span class="grow" />
               {buttons()}
               <button class="btn btn-ghost btn-sm" ref={exitFullButton} onClick={exitFull}>
+                <Icon name="zoom-out" />
                 {t("phoneScreen.exitFull")}
               </button>
               <button class="btn btn-ghost btn-sm" onClick={() => stop()}>
+                <Icon name="close" />
                 {t("screen.stop")}
               </button>
             </div>
@@ -251,17 +259,29 @@ export default function CameraTile(props: { node: string }) {
       <div class="row">
         <Show when={phase() !== "off"}>
           <button class="btn btn-ghost btn-sm" onClick={enterFull} disabled={!hasFrame()}>
+            <Icon name="zoom-in" />
             {t("phoneScreen.full")}
           </button>
         </Show>
-        <button
-          ref={toggleButton}
-          class={phase() !== "off" ? "btn btn-ghost btn-sm" : "btn btn-soft btn-block"}
-          onClick={() => (phase() !== "off" ? stop() : start())}
-        >
-          {phase() !== "off" ? t("screen.stop") : t("camera.ask")}
-        </button>
+        <Show when={phase() !== "off"}>
+          <button ref={toggleButton} class="btn btn-ghost btn-sm" onClick={() => stop()}>
+            <Icon name="close" />
+            {t("screen.stop")}
+          </button>
+        </Show>
       </div>
+      <Show when={phase() === "off"}>
+        {/* Nothing showing yet: an empty stage with the one thing to do. */}
+        <div class="stage-empty">
+          <span class="stage-empty-icon" aria-hidden="true">
+            <Icon name="camera" size={28} />
+          </span>
+          <button ref={toggleButton} class="btn btn-primary" onClick={() => start()}>
+            <Icon name="camera" />
+            {t("camera.ask")}
+          </button>
+        </div>
+      </Show>
     </article>
   );
 }

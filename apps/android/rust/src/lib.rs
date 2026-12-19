@@ -173,6 +173,10 @@ pub trait EventListener: Send + Sync {
     /// `channels` interleaved, at `rate` Hz), so the player never parses
     /// JSON or base64 per frame. Never comes as `on_event`.
     fn on_audio_frame(&self, from: String, seq: u64, rate: u32, channels: u8, pcm: Vec<u8>);
+    /// A `screen-frame` event (a snapshot of a watched computer's screen),
+    /// several a second: the JPEG as bytes, so the viewer never parses JSON
+    /// or base64 per frame. Never comes as `on_event`.
+    fn on_screen_frame(&self, from: String, seq: u64, jpeg: Vec<u8>);
 }
 
 /// The app's secure store for the session token and the derived device key
@@ -699,6 +703,10 @@ impl EventSink for ListenerSink {
                 if let Ok(pcm) = base64::engine::general_purpose::STANDARD.decode(pcm.as_bytes()) {
                     l.on_audio_frame(from, seq, rate, channels, pcm);
                 }
+                return;
+            }
+            if let CoreEvent::ScreenFrame { from, seq, jpeg } = ev {
+                l.on_screen_frame(from, seq, jpeg);
                 return;
             }
             l.on_event(name.to_string(), ev.to_json().to_string());
@@ -2103,6 +2111,12 @@ impl MdEngine {
         Ok(u32::try_from(sent).unwrap_or(u32::MAX))
     }
 
+    /// A viewer's video queue overflowed and dropped its backlog since this
+    /// was last called: make a key frame now.
+    pub fn screen_video_key_wanted(&self) -> bool {
+        self.inner.screen_video_key_wanted()
+    }
+
     /// Tell a computer this phone shares its screen with it (`on`: it
     /// starts watching), or stopped. Only to a computer whose status says
     /// `screen_view` (older ones would show it as chat). Fails when there's
@@ -2498,6 +2512,13 @@ impl MdEngine {
         serde_json::to_string(&self.inner.device_kinds()).unwrap_or_else(|_| "{}".into())
     }
 
+    /// Every device at a glance, as JSON: node id -> `{state, route,
+    /// last_seen_ago_s, icon}` (mdcore `features::presence`). Changes
+    /// arrive as `presence` events (`{node, presence}`).
+    pub fn presences_json(&self) -> String {
+        serde_json::to_string(&self.inner.presences()).unwrap_or_else(|_| "{}".into())
+    }
+
     // --- the wallpaper look (mdcore features::wallpaper) ---
 
     /// This phone's wallpaper look for your other devices: its colours
@@ -2774,6 +2795,7 @@ mod tests {
             }
         }
         fn on_audio_frame(&self, _: String, _: u64, _: u32, _: u8, _: Vec<u8>) {}
+        fn on_screen_frame(&self, _: String, _: u64, _: Vec<u8>) {}
     }
 
     fn event() -> CoreEvent {

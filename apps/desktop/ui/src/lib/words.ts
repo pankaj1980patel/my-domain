@@ -57,11 +57,12 @@ export function presenceTone(s: LinkState): "green" | "red" | "muted" {
   return isLive(s) ? "green" : s === "failed" ? "red" : "muted";
 }
 
-export type Route = { icon: "wifi" | "globe" | "server"; label: string; relay: boolean };
+export type Route = { icon: "wifi" | "globe" | "server" | "bluetooth"; label: string; relay: boolean };
 /** The route a live link takes: Local network (wifi), Direct (globe) or
  *  Relay (server; the only one tinted amber). `how` is the map's word for
  *  the link ("lan", "punched"...), when known. Null when not live. */
 export function routeOf(s: LinkState, how?: string): Route | null {
+  if (how === "ble" || how === "bluetooth") return isLive(s) ? { icon: "bluetooth", label: t("route.bluetooth"), relay: false } : null;
   if (s === "relay") return { icon: "server", label: t("route.relay"), relay: true };
   if (s !== "direct") return null;
   return how === "lan" ? { icon: "wifi", label: t("route.lan"), relay: false } : { icon: "globe", label: t("route.direct"), relay: false };

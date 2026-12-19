@@ -135,6 +135,7 @@ export default function NowPlayingTile(props: { node: string }) {
                 </button>
               </div>
 
+              <Show when={!state.status[props.node]?.volumeFixed}>
               <div class="row small np-volume">
                 <button
                   class="btn btn-ghost btn-sm"
@@ -167,6 +168,7 @@ export default function NowPlayingTile(props: { node: string }) {
                   <Icon name="speaker" size={18} />
                 </button>
               </div>
+              </Show>
 
               <Show when={cur().sessions.length > 1}>
                 <label class="row small np-sessions">

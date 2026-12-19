@@ -182,6 +182,7 @@ export default function ClipHistoryTile(props: { node: string }) {
                         </div>
                         <div class="clip-log-actions">
                           <button class="btn btn-ghost btn-sm" aria-label={t("clipHistory.copyLabel")} onClick={() => copy(e.text)}>
+                            <Icon name="clipboard" />
                             {t("clipHistory.copy")}
                           </button>
                           <button
@@ -189,6 +190,7 @@ export default function ClipHistoryTile(props: { node: string }) {
                             aria-label={t("clipHistory.sendAgainLabel", { name: name() })}
                             onClick={() => sendAgain(e.text)}
                           >
+                            <Icon name="send-clip" />
                             {t("clipHistory.sendAgain")}
                           </button>
                         </div>
@@ -219,6 +221,7 @@ export default function ClipHistoryTile(props: { node: string }) {
                             aria-label={t("clipHistory.copyPictureLabel")}
                             onClick={() => copyPicture(e.id)}
                           >
+                            <Icon name="clipboard" />
                             {t("clipHistory.copy")}
                           </button>
                           <button
@@ -226,6 +229,7 @@ export default function ClipHistoryTile(props: { node: string }) {
                             aria-label={t("clipHistory.sendAgainLabel", { name: name() })}
                             onClick={() => sendPicture(e.id)}
                           >
+                            <Icon name="send-clip" />
                             {t("clipHistory.sendAgain")}
                           </button>
                           <button
@@ -233,6 +237,7 @@ export default function ClipHistoryTile(props: { node: string }) {
                             aria-label={t("clipHistory.saveAsLabel")}
                             onClick={() => savePicture(e.id)}
                           >
+                            <Icon name="download" />
                             {t("clipHistory.saveAs")}
                           </button>
                           <button
@@ -240,6 +245,7 @@ export default function ClipHistoryTile(props: { node: string }) {
                             aria-label={t("clipHistory.openLabel")}
                             onClick={() => openPicture(pic(), e)}
                           >
+                            <Icon name="file" />
                             {t("clipHistory.open")}
                           </button>
                         </div>
@@ -256,6 +262,7 @@ export default function ClipHistoryTile(props: { node: string }) {
                 {t("clipHistory.showing", { shown: page().entries.length, total: page().total })}
               </span>
               <button class="btn btn-soft btn-sm" onClick={() => setLimit((l) => l + PAGE)}>
+                <Icon name="chevron-down" />
                 {t("clipHistory.more")}
               </button>
             </div>
@@ -309,6 +316,7 @@ function PicturePreview(props: { url: string; note: string; alt: string; onClose
               {t("clipHistory.picture")}
             </h2>
             <button class="btn btn-ghost btn-sm" onClick={close}>
+              <Icon name="close" />
               {t("clipHistory.close")}
             </button>
           </div>

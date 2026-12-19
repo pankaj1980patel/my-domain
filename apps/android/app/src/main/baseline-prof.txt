@@ -1,0 +1,36 @@
+# Hand-written baseline profile: the startup path, Compose runtime and
+# the screens people open first. A Macrobenchmark-generated profile would
+# be more precise; this makes ART compile these ahead of time.
+HSPLandroidx/compose/runtime/**->*(**)V
+HSPLandroidx/compose/runtime/**->*(**)Z
+HSPLandroidx/compose/runtime/**->*(**)I
+HSPLandroidx/compose/runtime/**->*(**)Ljava/lang/Object;
+HSPLandroidx/compose/ui/**->*(**)V
+HSPLandroidx/compose/ui/**->*(**)Z
+HSPLandroidx/compose/ui/**->*(**)Ljava/lang/Object;
+HSPLandroidx/compose/foundation/**->*(**)V
+HSPLandroidx/compose/foundation/**->*(**)Z
+HSPLandroidx/compose/foundation/**->*(**)Ljava/lang/Object;
+HSPLandroidx/compose/material3/**->*(**)V
+HSPLandroidx/compose/material3/**->*(**)Z
+HSPLandroidx/compose/material3/**->*(**)Ljava/lang/Object;
+HSPLandroidx/compose/animation/**->*(**)V
+HSPLandroidx/compose/animation/**->*(**)Ljava/lang/Object;
+HSPLandroidx/activity/compose/**->*(**)V
+HSPLdev/chrisbanes/haze/**->*(**)V
+HSPLdev/chrisbanes/haze/**->*(**)Ljava/lang/Object;
+HSPLcom/mydomain/android/MainActivity;->*(**)V
+HSPLcom/mydomain/android/core/Core;->*(**)V
+HSPLcom/mydomain/android/core/Core;->*(**)Ljava/lang/Object;
+HSPLcom/mydomain/android/core/**->*(**)V
+HSPLcom/mydomain/android/core/**->*(**)Ljava/lang/Object;
+HSPLcom/mydomain/android/ui/**->*(**)V
+HSPLcom/mydomain/android/ui/**->*(**)Z
+HSPLcom/mydomain/android/ui/**->*(**)Ljava/lang/Object;
+Landroidx/compose/runtime/**;
+Landroidx/compose/ui/**;
+Landroidx/compose/foundation/**;
+Landroidx/compose/material3/**;
+Lcom/mydomain/android/MainActivity;
+Lcom/mydomain/android/core/**;
+Lcom/mydomain/android/ui/**;

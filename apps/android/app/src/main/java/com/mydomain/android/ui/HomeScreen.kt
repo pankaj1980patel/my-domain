@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -17,6 +18,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -76,8 +79,9 @@ fun HomeScreen(
 ) {
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
-    val devices = sortedPeers()
-    val online = devices.count { Core.links.containsKey(it) }
+    // Re-sorted when peers, links or names change; the body only redraws if the order did.
+    val devices by remember { derivedStateOf { sortedPeers() } }
+    val online by remember { derivedStateOf { devices.count { Core.links.containsKey(it) } } }
     val hero = remember(Core.peers, ActivityLog.version) { heroPeer() }
     val send = rememberFileSender { hero }
     FollowLinksMap()
@@ -93,7 +97,7 @@ fun HomeScreen(
                 Column(Modifier.padding(horizontal = 4.dp)) {
                     Text(
                         stringResource(greeting()), Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineSmall, color = T.text, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.headlineSmall, color = T.text, fontWeight = FontWeight.SemiBold,
                     )
                     // Nothing until the list was read once (no "no devices" flash).
                     if (Core.peersLoaded) {
@@ -137,13 +141,15 @@ fun HomeScreen(
             // What you open most, one tap away (nothing until learnt).
             item(key = "frequent") { FrequentShortcuts(onOpenFocus) }
             if (hero != null) item(key = "stats") { StatRow(hero) { onOpen(hero) } }
-            if (devices.isNotEmpty()) {
+            if (devices.any { it != hero }) {
                 item {
                     SectionTitle(stringResource(R.string.home_title), stringResource(R.string.home_view_all), onDevices)
                 }
                 item {
                     SoftCard(padding = PaddingValues(4.dp)) {
-                        devices.take(4).forEach { n -> DeviceListRow(n) { onOpen(n) } }
+                        // The rest, at most three (the main one is the card above;
+                        // all of them are a tap away under Devices).
+                        devices.filter { it != hero }.take(3).forEach { n -> DeviceListRow(n) { onOpen(n) } }
                     }
                 }
                 item { SectionTitle(stringResource(R.string.home_recent), stringResource(R.string.home_view_all), onActivity) }
@@ -179,8 +185,9 @@ internal fun HomeQuickActions(hero: String, send: FileSender, onOpenFocus: (Stri
             }
         },
         if (st != null && (st.screenView || "input" in st.actions)) {
+            // Not online: wakes it first, then opens it.
             TileAction(R.drawable.ic_lucide_monitor, stringResource(R.string.home_q_screen), Hues.tools) {
-                onOpenFocus(hero, "tile:" + if (st.screenView) "screen-share" else "touchpad")
+                Waker.wake(hero, toast) { onOpenFocus(hero, "tile:" + if (st.screenView) "screen-share" else "touchpad") }
             }
         } else {
             null
@@ -211,10 +218,9 @@ internal fun HeroCard(node: String, onOpen: () -> Unit, onRename: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LabelDot(node)
                     Text(
                         name, Modifier.weight(1f, fill = false).semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge, color = T.text, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLarge, color = T.text, fontWeight = FontWeight.SemiBold,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     IconButton(onClick = onRename) {
@@ -226,5 +232,8 @@ internal fun HeroCard(node: String, onOpen: () -> Unit, onRename: () -> Unit) {
                 FactChips(node)
             }
         }
+        // Not online: Wake, on the card that says so (nothing when it's live).
+        Spacer(Modifier.height(4.dp))
+        WakeIt(node)
     }
 }

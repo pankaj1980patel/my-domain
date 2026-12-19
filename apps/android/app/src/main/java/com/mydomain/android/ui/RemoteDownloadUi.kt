@@ -184,8 +184,7 @@ fun RemoteDownloadSettingsTile() {
                 SoftButton(stringResource(label), { save(p.copy(policy = id)) }, selected = policy == id)
             }
         }
-        SwitchRow(stringResource(R.string.dl_settings_lan), p.allowLan) { save(p.copy(allowLan = it)) }
-        Muted(stringResource(R.string.dl_settings_max))
+        SwitchRow(stringResource(R.string.dl_settings_lan), p.allowLan, hint = stringResource(R.string.dl_settings_max)) { save(p.copy(allowLan = it)) }
         val max = RemoteDownloadPlan.nearestMax(p.maxMb)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RemoteDownloadPlan.MAX_CHOICES.forEach { mb ->

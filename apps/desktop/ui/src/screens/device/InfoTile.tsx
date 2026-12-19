@@ -9,10 +9,11 @@ import { peerName, state, type DeviceStatus, type Space } from "../../lib/core";
 import { humanSize } from "../../lib/words";
 import { t, tn } from "../../i18n";
 import BatteryChart from "./BatteryChart";
+import { Icon, type IconName } from "../../components/Icon";
 
 /** One line: a label, an optional bar (percent full) and the value; the
  *  battery's has its graph under it. */
-type Row = { label: string; value: string; pct?: number; battery?: boolean };
+type Row = { icon: IconName; label: string; value: string; pct?: number; battery?: boolean };
 
 export default function InfoTile(props: { node: string }) {
   const rows = () => rowsOf(state.status[props.node]);
@@ -34,7 +35,10 @@ export default function InfoTile(props: { node: string }) {
           <Index each={rows()}>
             {(r) => (
               <div class="info-row">
-                <dt class="small muted">{r().label}</dt>
+                <dt class="info-label">
+                  <Icon name={r().icon} size={18} class="ctl-icon" />
+                  {r().label}
+                </dt>
                 <dd class="small">{r().value}</dd>
                 {/* The bar repeats the value above (hidden from screen
                     readers); the battery graph has its own summary. In a
@@ -67,6 +71,7 @@ function rowsOf(st: DeviceStatus | undefined): Row[] {
   if (st.battery !== undefined) {
     const level = st.battery;
     rows.push({
+      icon: "battery",
       label: t("info.battery"),
       value: st.charging ? t("info.batteryCharging", { level }) : t("info.batteryLevel", { level }),
       pct: level,
@@ -74,23 +79,24 @@ function rowsOf(st: DeviceStatus | undefined): Row[] {
     });
   }
   // Disk and memory bars show how full they are.
-  const space = (label: string, s: Space | undefined) => {
+  const space = (icon: IconName, label: string, s: Space | undefined) => {
     if (!s) return;
     rows.push({
+      icon,
       label,
       value: t("info.free", { free: humanSize(s.free), total: humanSize(s.total) }),
       pct: Math.round(((s.total - s.free) / s.total) * 100),
     });
   };
-  space(t("info.storage"), st.storage);
-  space(t("info.memory"), st.ram);
-  if (st.cpu !== undefined) rows.push({ label: t("info.cpu"), value: t("info.cpuBusy", { pct: st.cpu }), pct: st.cpu });
+  space("storage", t("info.storage"), st.storage);
+  space("memory", t("info.memory"), st.ram);
+  if (st.cpu !== undefined) rows.push({ icon: "cpu", label: t("info.cpu"), value: t("info.cpuBusy", { pct: st.cpu }), pct: st.cpu });
   if (st.uptimeS !== undefined) {
     // It answered at `ts`: count the time since then too.
     const secs = st.uptimeS + Math.max(0, Math.round((Date.now() - st.ts) / 1000));
-    rows.push({ label: t("info.uptime"), value: uptimeText(secs) });
+    rows.push({ icon: "clock", label: t("info.uptime"), value: uptimeText(secs) });
   }
-  if (st.dnd !== undefined) rows.push({ label: t("info.dnd"), value: st.dnd ? t("info.dndOn") : t("info.dndOff") });
+  if (st.dnd !== undefined) rows.push({ icon: "moon", label: t("info.dnd"), value: st.dnd ? t("info.dndOn") : t("info.dndOff") });
   return rows;
 }
 

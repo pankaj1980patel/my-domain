@@ -3,9 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import "@fontsource-variable/inter"; // Inter, bundled (OFL: public/licenses/Inter-OFL.txt)
 import "./styles/tokens.css";
 import "./styles/app.css";
-import App from "./App";
-import QuickPanel from "./screens/QuickPanel";
-import KvmOverlay from "./screens/KvmOverlay";
+import { initLanguage } from "./i18n";
 import { followThemeChanges, initTheme } from "./lib/theme";
 
 initTheme();
@@ -25,4 +23,14 @@ if (panel) {
   followThemeChanges();
 }
 
-render(() => (kvmBar ? <KvmOverlay /> : panel ? <QuickPanel /> : <App />), document.getElementById("root")!);
+// Each window loads only its own screen, and the language catalogue is in
+// before any module that builds strings at load time is evaluated.
+(async () => {
+  await initLanguage();
+  const Root = kvmBar
+    ? (await import("./screens/KvmOverlay")).default
+    : panel
+      ? (await import("./screens/QuickPanel")).default
+      : (await import("./App")).default;
+  render(() => <Root />, document.getElementById("root")!);
+})();

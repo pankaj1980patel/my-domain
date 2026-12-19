@@ -720,9 +720,13 @@ fn kept_picture(history: &ClipHistory, id: u32) -> Result<PathBuf, String> {
 /// Kept picture `id` at full size, as a `data:image/png` URL (to look at it).
 #[tauri::command]
 #[specta::specta]
-pub fn clip_picture(id: u32, history: State<ClipHistory>) -> Result<String, String> {
-    let path = kept_picture(&history, id)?;
-    PictureStore::data_url(&path).ok_or_else(|| "Couldn't read the picture.".to_string())
+pub async fn clip_picture(id: u32, app: AppHandle) -> Result<String, String> {
+    crate::off_ui(move || {
+        let history = app.state::<ClipHistory>();
+        let path = kept_picture(&history, id)?;
+        PictureStore::data_url(&path).ok_or_else(|| "Couldn't read the picture.".to_string())
+    })
+    .await
 }
 
 /// Put kept picture `id` on this computer's clipboard.

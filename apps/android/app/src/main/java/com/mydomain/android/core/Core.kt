@@ -193,6 +193,70 @@ data class Playing(
         MediaPlan.positionNow(position, duration, playing, now - at)
 }
 
+/** A `device_status` event's `status` as a [DeviceStatus]; pure, so it runs on the core thread. */
+private fun parseDeviceStatus(st: JSONObject): DeviceStatus {
+    val acts = st.optJSONArray("actions")
+    return DeviceStatus(
+        battery = if (st.has("battery")) st.optInt("battery") else null,
+        charging = if (st.has("charging")) st.optBoolean("charging") else null,
+        actions = (0 until (acts?.length() ?: 0)).map { acts!!.optString(it) }.toSet(),
+        torch = if (st.has("torch")) st.optBoolean("torch") else null,
+        volume = if (st.has("volume")) st.optInt("volume") else null,
+        ringer = st.optString("ringer").ifEmpty { null },
+        muted = if (st.has("muted")) st.optBoolean("muted") else null,
+        batteryTemp = if (st.has("battery_temp")) st.optInt("battery_temp") else null,
+        batteryHealth = st.optString("battery_health").ifEmpty { null },
+        screenView = st.optBoolean("screen_view", false),
+        screenSend = st.optBoolean("screen_send", false),
+        helper = st.optBoolean("helper", false),
+        screenControl = st.optBoolean("screen_control", false),
+        storageFull = if (st.has("storage_full")) st.optBoolean("storage_full") else null,
+        fsops = st.optInt("fsops", 0) >= 1,
+        audioSink = st.optBoolean("audio_sink", false),
+        audioSource = st.optBoolean("audio_source", false),
+        platform = st.optString("platform").ifEmpty { null },
+        mediaCtl = st.optInt("media_ctl", 0) >= 1,
+        notifShare = if (st.has("notif_share")) st.optBoolean("notif_share") else null,
+        wifiOn = st.optJSONObject("wifi")?.let { if (it.has("on")) it.optBoolean("on") else null },
+        wifiConnected = st.optJSONObject("wifi")?.let { if (it.has("connected")) it.optBoolean("connected") else null },
+        ssid = st.optJSONObject("wifi")?.optString("ssid")?.ifEmpty { null },
+        wifiSignal = st.optJSONObject("wifi")?.let { if (it.has("signal")) it.optInt("signal") else null },
+        bluetooth = if (st.has("bluetooth")) st.optBoolean("bluetooth") else null,
+        slidesNeeds = st.optString("slides_needs").ifEmpty { null },
+        inputNeeds = st.optString("input_needs").ifEmpty { null },
+        screenNeeds = st.optString("screen_needs").ifEmpty { null },
+        ramFree = st.optJSONObject("ram")?.optLong("free"),
+        ramTotal = st.optJSONObject("ram")?.optLong("total"),
+        storageFree = st.optJSONObject("storage")?.optLong("free"),
+        storageTotal = st.optJSONObject("storage")?.optLong("total"),
+        locationSharing = st.optBoolean("location_sharing", false),
+        sharedFolders = if (st.has("shared_folders")) st.optInt("shared_folders") else null,
+        cpu = if (st.has("cpu")) st.optInt("cpu").coerceIn(0, 100) else null,
+        uptimeS = if (st.has("uptime_s")) st.optLong("uptime_s").coerceAtLeast(0) else null,
+        dnd = if (st.has("dnd")) st.optBoolean("dnd") else null,
+        commands = st.optJSONArray("commands")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.takeIf { it.has("id") && it.has("name") }
+                    ?.let { RemoteCommand(it.optString("id"), it.optString("name")) }
+            }
+        } ?: emptyList(),
+        lastRun = st.optJSONObject("last_run")?.takeIf { it.has("id") && it.has("at") }?.let {
+            LastRun(
+                id = it.optString("id"),
+                name = it.optString("name"),
+                code = if (it.has("code") && !it.isNull("code")) it.optInt("code") else null,
+                output = it.optString("output"),
+                timedOut = it.optBoolean("timed_out", false),
+                error = if (it.isNull("error")) null else it.optString("error").ifEmpty { null },
+                at = it.optLong("at"),
+            )
+        },
+        location = st.optJSONObject("location")?.takeIf { it.has("lat") && it.has("lon") }?.let {
+            Place(it.optDouble("lat"), it.optDouble("lon"), it.optDouble("acc", 0.0), it.optLong("at"))
+        },
+    )
+}
+
 private fun playingOf(o: JSONObject?): Playing? {
     val title = o?.optString("title").orEmpty()
     if (o == null || title.isEmpty()) return null
@@ -422,7 +486,7 @@ object Core {
         LinksMap.sample(null)
         // Read everything again (Notes, Timers and Read later too).
         AppScope.bg("end sample") {
-            engine()?.let { DeviceKinds.load(it); Wallpapers.load(it) }
+            engine()?.let { DeviceKinds.load(it); Presences.load(it); Wallpapers.load(it) }
             reload()
         }
     }
@@ -432,7 +496,7 @@ object Core {
 
     /** Events that change the share sheet's device targets (which devices,
      *  and which have a live link: those rank first). */
-    private val SHARE_TARGET_KINDS = setOf("peers_updated", "peer_connected", "peer_disconnected", "device_kind")
+    private val SHARE_TARGET_KINDS = setOf("peers_updated", "peer_connected", "peer_disconnected", "device_kind", "presence")
     /** Events after which "How your devices are connected" reads its map again. */
     private val MAP_KINDS = setOf("peers_updated", "peer_connected", "peer_disconnected", "links_map_changed", "labels_changed", "nearby_media", "device_kind")
 
@@ -574,8 +638,10 @@ object Core {
     fun pollQuality() {
         val stats = engine()?.linkStats() ?: return
         onMain {
-            quality.clear()
-            stats.forEach { quality[it.nodeId] = it.quality }
+            // Only what changed is written (a clear + refill redraws every reader).
+            val now = stats.associate { it.nodeId to it.quality }
+            quality.keys.toList().forEach { if (it !in now) quality.remove(it) }
+            now.forEach { (k, v) -> if (quality[k] != v) quality[k] = v }
         }
     }
 
@@ -641,21 +707,33 @@ object Core {
         }
     }
 
+    /** A screen snapshot (a JPEG), decoded here, off the main thread, and
+     *  kept out of the logs (it's a big picture, several a second). */
+    fun onScreenFrame(from: String, jpeg: ByteArray) {
+        if (sample) return
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap() ?: return
+        onMain { screens[from] = bmp }
+    }
+
+    private val lastProgressAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Should this progress tick go to the UI? At most every 200 ms per
+     *  transfer; the finishing one (done >= total) always does. */
+    private fun progressDue(id: String, done: Long, total: Long): Boolean {
+        if (total > 0 && done >= total) { lastProgressAt.remove(id); return true }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val last = lastProgressAt[id]
+        if (last != null && now - last < 200) return false
+        if (lastProgressAt.size > 200) lastProgressAt.clear()
+        lastProgressAt[id] = now
+        return true
+    }
+
     /** Every core event, from NetService's listener (core threads). */
     fun onEvent(name: String, payloadJson: String) {
         // Sample mode (debug screenshots): the screens show made-up devices;
         // the real ones' events would mix in.
         if (sample) return
-        // A screen snapshot: decoded here, off the main thread, and kept out
-        // of the logs (it's a big picture, twice a second).
-        if (name == "screen-frame") {
-            val o = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return
-            val bytes = runCatching { android.util.Base64.decode(o.optString("jpeg"), android.util.Base64.DEFAULT) }.getOrNull() ?: return
-            val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return
-            val from = o.optString("from")
-            onMain { screens[from] = bmp }
-            return
-        }
         // A computer watching this phone's screen video missed a frame (or
         // is starting): the share makes a key frame.
         if (name == "screen-key-frame") {
@@ -691,7 +769,12 @@ object Core {
         labLog(if (name.startsWith("code")) name else "$name ${redacted.take(200)}")
         val o = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return
         val kind = o.optString("kind")
+        // Progress is absolute (done/total), so a skipped tick loses nothing:
+        // about 5 a second per transfer reach the screens; the last one always.
+        if (kind == "file_progress" && !progressDue(o.optString("id"), o.optLong("done"), o.optLong("total"))) return
         val peersNow = if (kind == "peers_updated") engine()?.peers() else null
+        // Built here, off the main thread (a 40-field object); main only stores it.
+        val status = if (kind == "device_status") parseDeviceStatus(o.optJSONObject("status") ?: JSONObject()) else null
         if (kind == "backup_state") engine()?.let { e -> runCatching { e.backupState() }.getOrNull()?.let { s -> onMain { backup = s } } }
         if (kind == "sync_pairs") refreshSync()
         // An outgoing transfer ended: its cache copy can go (a folder's, once
@@ -706,14 +789,14 @@ object Core {
                 devLog.add(0, DevEvent(System.currentTimeMillis(), name, redacted))
                 if (devLog.size > 500) devLog.removeRange(500, devLog.size)
             }
-            apply(o, peersNow)
+            apply(o, peersNow, status)
             if (kind in WIDGET_KINDS) HomeWidget.refresh(app)
             if (kind in SHARE_TARGET_KINDS) ShareTargets.refresh(app)
             if (kind in MAP_KINDS) LinksMap.changed()
         }
     }
 
-    private fun apply(o: JSONObject, peersNow: List<PeerInfo>?) {
+    private fun apply(o: JSONObject, peersNow: List<PeerInfo>?, status: DeviceStatus? = null) {
         val node = o.optString("node_id")
         // What the Activity timeline keeps that no history does.
         ActivityLog.onEvent(o)
@@ -727,6 +810,8 @@ object Core {
             }
             // A device said what kind it is (its icon).
             "device_kind" -> DeviceKinds.apply(o)
+            // A device's state, route or icon changed (the core says it).
+            "presence" -> Presences.apply(o)
             // Notes changed on your other devices (and ones deleted there).
             "notes_changed" -> Notes.applyChanged(o)
             // Timers started or changed on your other devices (every timer shown).
@@ -789,68 +874,9 @@ object Core {
                 val st = o.optJSONObject("status") ?: JSONObject()
                 val from = o.optString("from")
                 playingOf(st.optJSONObject("now_playing"))?.let { nowPlaying[from] = it } ?: nowPlaying.remove(from)
-                val acts = st.optJSONArray("actions")
                 // A sample for its battery graph (InfoTile).
                 if (st.has("battery")) BatteryLog.record(from, st.optInt("battery"), st.optBoolean("charging", false))
-                deviceStatus[o.optString("from")] = DeviceStatus(
-                    battery = if (st.has("battery")) st.optInt("battery") else null,
-                    charging = if (st.has("charging")) st.optBoolean("charging") else null,
-                    actions = (0 until (acts?.length() ?: 0)).map { acts!!.optString(it) }.toSet(),
-                    torch = if (st.has("torch")) st.optBoolean("torch") else null,
-                    volume = if (st.has("volume")) st.optInt("volume") else null,
-                    ringer = st.optString("ringer").ifEmpty { null },
-                    muted = if (st.has("muted")) st.optBoolean("muted") else null,
-                    batteryTemp = if (st.has("battery_temp")) st.optInt("battery_temp") else null,
-                    batteryHealth = st.optString("battery_health").ifEmpty { null },
-                    screenView = st.optBoolean("screen_view", false),
-                    screenSend = st.optBoolean("screen_send", false),
-                    helper = st.optBoolean("helper", false),
-                    screenControl = st.optBoolean("screen_control", false),
-                    storageFull = if (st.has("storage_full")) st.optBoolean("storage_full") else null,
-                    fsops = st.optInt("fsops", 0) >= 1,
-                    audioSink = st.optBoolean("audio_sink", false),
-                    audioSource = st.optBoolean("audio_source", false),
-                    platform = st.optString("platform").ifEmpty { null },
-                    mediaCtl = st.optInt("media_ctl", 0) >= 1,
-                    notifShare = if (st.has("notif_share")) st.optBoolean("notif_share") else null,
-                    wifiOn = st.optJSONObject("wifi")?.let { if (it.has("on")) it.optBoolean("on") else null },
-                    wifiConnected = st.optJSONObject("wifi")?.let { if (it.has("connected")) it.optBoolean("connected") else null },
-                    ssid = st.optJSONObject("wifi")?.optString("ssid")?.ifEmpty { null },
-                    wifiSignal = st.optJSONObject("wifi")?.let { if (it.has("signal")) it.optInt("signal") else null },
-                    bluetooth = if (st.has("bluetooth")) st.optBoolean("bluetooth") else null,
-                    slidesNeeds = st.optString("slides_needs").ifEmpty { null },
-                    inputNeeds = st.optString("input_needs").ifEmpty { null },
-                    screenNeeds = st.optString("screen_needs").ifEmpty { null },
-                    ramFree = st.optJSONObject("ram")?.optLong("free"),
-                    ramTotal = st.optJSONObject("ram")?.optLong("total"),
-                    storageFree = st.optJSONObject("storage")?.optLong("free"),
-                    storageTotal = st.optJSONObject("storage")?.optLong("total"),
-                    locationSharing = st.optBoolean("location_sharing", false),
-                    sharedFolders = if (st.has("shared_folders")) st.optInt("shared_folders") else null,
-                    cpu = if (st.has("cpu")) st.optInt("cpu").coerceIn(0, 100) else null,
-                    uptimeS = if (st.has("uptime_s")) st.optLong("uptime_s").coerceAtLeast(0) else null,
-                    dnd = if (st.has("dnd")) st.optBoolean("dnd") else null,
-                    commands = st.optJSONArray("commands")?.let { arr ->
-                        (0 until arr.length()).mapNotNull { i ->
-                            arr.optJSONObject(i)?.takeIf { it.has("id") && it.has("name") }
-                                ?.let { RemoteCommand(it.optString("id"), it.optString("name")) }
-                        }
-                    } ?: emptyList(),
-                    lastRun = st.optJSONObject("last_run")?.takeIf { it.has("id") && it.has("at") }?.let {
-                        LastRun(
-                            id = it.optString("id"),
-                            name = it.optString("name"),
-                            code = if (it.has("code") && !it.isNull("code")) it.optInt("code") else null,
-                            output = it.optString("output"),
-                            timedOut = it.optBoolean("timed_out", false),
-                            error = if (it.isNull("error")) null else it.optString("error").ifEmpty { null },
-                            at = it.optLong("at"),
-                        )
-                    },
-                    location = st.optJSONObject("location")?.takeIf { it.has("lat") && it.has("lon") }?.let {
-                        Place(it.optDouble("lat"), it.optDouble("lon"), it.optDouble("acc", 0.0), it.optLong("at"))
-                    },
-                )
+                if (status != null && deviceStatus[from] != status) deviceStatus[from] = status
             }
             "ring" -> addActivity(str(R.string.act_ring, peerName(o.optString("from"))), Tone.Warn)
             // A media stream moved to (or off) a local link, or its latency.
@@ -1472,30 +1498,80 @@ object Core {
 
     // --- touchpad and keyboard for a computer -----------------------------------
 
-    /** Move [node]'s pointer by [dx], [dy] pixels. Not a suspend call: the
-     *  core only adds it to what's pending and sends that about 50 times a
-     *  second, so call it for every touch move. Returns the error, if any
-     *  (no link yet: the core starts connecting). */
-    fun inputMove(node: String, dx: Int, dy: Int): Throwable? =
-        runCatching { engine()?.inputMove(node, dx, dy) }.exceptionOrNull()
+    // Touchpad moves and scrolls: added up in plain counters on the caller's
+    // (UI) thread, sent by one worker, so a 120-240 Hz touch stream costs the
+    // UI thread two atomic adds and never an FFI call or a lock held by
+    // the network. Order with clicks and keys: those call [flushPad] first.
+    private val padLock = Any()
+    private var padNode = ""
+    private var padMx = 0
+    private var padMy = 0
+    private var padSx = 0
+    private var padSy = 0
+    private var padQueued = false
+    private val padError = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
 
-    /** Scroll [node] by [dx], [dy] pixels (positive [dy]: down). Batched like moves. */
-    fun inputScroll(node: String, dx: Int, dy: Int): Throwable? =
-        runCatching { engine()?.inputScroll(node, dx, dy) }.exceptionOrNull()
+    private fun takePad(): IntArray? = synchronized(padLock) {
+        padQueued = false
+        if (padNode.isEmpty() || (padMx == 0 && padMy == 0 && padSx == 0 && padSy == 0)) return null
+        val out = intArrayOf(padMx, padMy, padSx, padSy)
+        padMx = 0; padMy = 0; padSx = 0; padSy = 0
+        out
+    }
+
+    /** Hand what the touchpad has added up to the core now (in order, before
+     *  a click or key). Runs on the caller's thread: call off the UI thread. */
+    private fun flushPad() {
+        val node = synchronized(padLock) { padNode }
+        val v = takePad() ?: return
+        val e = engine() ?: return
+        try {
+            if (v[0] != 0 || v[1] != 0) e.inputMove(node, v[0], v[1])
+            if (v[2] != 0 || v[3] != 0) e.inputScroll(node, v[2], v[3])
+        } catch (t: Throwable) {
+            padError.set(t)
+        }
+    }
+
+    private fun padAdd(node: String, mx: Int, my: Int, sx: Int, sy: Int): Throwable? {
+        val wake = synchronized(padLock) {
+            if (padNode != node) {
+                // Another computer: what was pending belongs to the old one.
+                padMx = 0; padMy = 0; padSx = 0; padSy = 0
+                padNode = node
+            }
+            padMx += mx; padMy += my; padSx += sx; padSy += sy
+            val w = !padQueued
+            padQueued = true
+            w
+        }
+        if (wake) AppScope.scope.launch(Dispatchers.IO) { flushPad() }
+        return padError.getAndSet(null)
+    }
+
+    /** Move [node]'s pointer by [dx], [dy] pixels. Not a suspend call and
+     *  never blocks: it adds to a counter a worker sends right away (the core
+     *  then sends it at once, as a datagram where it can), so call it for
+     *  every touch move. Returns an error from an earlier send, if any (no
+     *  link yet: the core starts connecting). */
+    fun inputMove(node: String, dx: Int, dy: Int): Throwable? = padAdd(node, dx, dy, 0, 0)
+
+    /** Scroll [node] by [dx], [dy] pixels (positive [dy]: down). Same as moves. */
+    fun inputScroll(node: String, dx: Int, dy: Int): Throwable? = padAdd(node, 0, 0, dx, dy)
 
     /** Click "left", "right" or "middle" on [node]. */
-    suspend fun inputClick(node: String, button: String) = call { it.inputClick(node, button) }
+    suspend fun inputClick(node: String, button: String) = call { flushPad(); it.inputClick(node, button) }
 
     /** Type [text] on [node]. */
-    suspend fun inputText(node: String, text: String) = call { it.inputText(node, text) }
+    suspend fun inputText(node: String, text: String) = call { flushPad(); it.inputText(node, text) }
 
     /** Press "enter", "backspace", "left", "right", "up", "down" or "esc" on [node]. */
-    suspend fun inputKey(node: String, key: String) = call { it.inputKey(node, key) }
+    suspend fun inputKey(node: String, key: String) = call { flushPad(); it.inputKey(node, key) }
 
     /** Press [key] (a USB HID code; 0: none) on [node] with the modifier
      *  keys [mods] (HID codes) held round it: the full keyboard. */
     suspend fun inputCombo(node: String, mods: List<Int>, key: Int) =
-        call { it.inputCombo(node, mods.map { m -> m.toUShort() }, key.toUShort()) }
+        call { flushPad(); it.inputCombo(node, mods.map { m -> m.toUShort() }, key.toUShort()) }
 
     /**
      * Send the picture on this phone's clipboard to [node]'s clipboard (as a
@@ -1588,7 +1664,7 @@ object Core {
 
     /** Put [node]'s pointer at [x], [y] (0 to 10000 across its screen). */
     suspend fun inputPoint(node: String, x: Int, y: Int) =
-        call { it.inputPoint(node, x.toUShort(), y.toUShort()) }
+        call { flushPad(); it.inputPoint(node, x.toUShort(), y.toUShort()) }
 
     /** A press on phone [node]'s picture of its screen: from ([x], [y]) down to
      *  ([x2], [y2]) up, 0 to 10000 across the picture, held [ms]. Core makes
@@ -1599,7 +1675,7 @@ object Core {
 
     /** A [fingers]-finger swipe (3 or 4) on [node]; [dir] is "left", "right", "up" or "down". */
     suspend fun inputGesture(node: String, fingers: Int, dir: String) =
-        call { it.inputGesture(node, fingers.toUByte(), dir) }
+        call { flushPad(); it.inputGesture(node, fingers.toUByte(), dir) }
 
     suspend fun toggleApp(node: String, pkg: String) {
         val cur = apps[node] ?: return

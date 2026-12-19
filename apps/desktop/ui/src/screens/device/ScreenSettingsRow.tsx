@@ -5,6 +5,8 @@ import { peerName, runAction, type DeviceStatus } from "../../lib/core";
 import { friendlyError } from "../../lib/words";
 import { Gate, toast } from "../../components/ui";
 import { t } from "../../i18n";
+import { Icon } from "../../components/Icon";
+import { CtlRow, CtlSwitch } from "../../components/CtlRow";
 
 /** Screen timeouts offered, in seconds. */
 const TIMEOUTS = [15, 30, 60, 120, 300, 600];
@@ -38,16 +40,19 @@ export default function ScreenSettingsRow(props: { node: string; st: DeviceStatu
   };
 
   return (
-    <div class="stack screen-set">
-      <div class="row screen-bright">
-        <span class="small muted">
-          {props.st.brightness !== undefined || drag() !== null
+    <>
+      <CtlRow
+        icon="sun"
+        label={
+          props.st.brightness !== undefined || drag() !== null
             ? t("screenSettings.brightnessLevel", { level: level() })
-            : t("screenSettings.brightness")}
-        </span>
+            : t("screenSettings.brightness")
+        }
+      >
         <Gate reason={off()}>
           <input
             type="range"
+            class="ctl-range"
             min="0"
             max="100"
             step="1"
@@ -60,7 +65,7 @@ export default function ScreenSettingsRow(props: { node: string; st: DeviceStatu
         </Gate>
         <Show when={props.st.autoBrightness !== undefined}>
           <Gate reason={off()}>
-            <label class="row small" title={t("screenSettings.autoHint")}>
+            <label class="ctl-inline" title={t("screenSettings.autoHint")}>
               <span>{t("screenSettings.auto")}</span>
               <input
                 type="checkbox"
@@ -72,10 +77,9 @@ export default function ScreenSettingsRow(props: { node: string; st: DeviceStatu
             </label>
           </Gate>
         </Show>
-      </div>
-      <div class="row">
-        <Show when={props.st.screenTimeoutS !== undefined}>
-          <span class="small muted">{t("screenSettings.timeout")}</span>
+      </CtlRow>
+      <Show when={props.st.screenTimeoutS !== undefined}>
+        <CtlRow icon="clock" label={t("screenSettings.timeout")}>
           <Gate reason={off()}>
             <select
               aria-label={t("screenSettings.timeout")}
@@ -89,33 +93,30 @@ export default function ScreenSettingsRow(props: { node: string; st: DeviceStatu
                 )}</For>
             </select>
           </Gate>
-        </Show>
-        <span class="grow" />
-        <Show when={props.st.autoRotate !== undefined}>
-          <Gate reason={off()}>
-            <label class="row small">
-              <span>{t("screenSettings.rotate")}</span>
-              <input
-                type="checkbox"
-                role="switch"
-                disabled={!!off()}
-                checked={props.st.autoRotate}
-                onChange={(e) => send({ rotate: e.currentTarget.checked })}
-              />
-            </label>
-          </Gate>
-        </Show>
-      </div>
+        </CtlRow>
+      </Show>
+      <Show when={props.st.autoRotate !== undefined}>
+        <CtlSwitch
+          icon="rotate"
+          label={t("screenSettings.rotate")}
+          disabled={!!off()}
+          title={off()}
+          checked={!!props.st.autoRotate}
+          onChange={(on) => send({ rotate: on })}
+        />
+      </Show>
       <Show when={off()}>
         {(reason) => (
-          <div class="row">
-            <span class="muted small grow">{reason()}</span>
-            <button class="btn btn-ghost btn-sm" onClick={allow}>
+          <div class="notice-row">
+            <Icon name="lock" size={16} />
+            <span class="grow">{reason()}</span>
+            <button class="btn btn-soft btn-sm" onClick={allow}>
+              <Icon name="check" />
               {t("screenSettings.allow")}
             </button>
           </div>
         )}
       </Show>
-    </div>
+    </>
   );
 }

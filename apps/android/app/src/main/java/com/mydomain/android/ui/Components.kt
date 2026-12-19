@@ -1,5 +1,9 @@
 package com.mydomain.android.ui
 
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.selected
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -147,6 +151,8 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     selected: Boolean? = null,
+    /** An icon before the text (a drawable). */
+    @androidx.annotation.DrawableRes icon: Int? = null,
 ) {
     val shape = MaterialTheme.shapes.small
     // The gradient is drawn on the button's own modifier, so Material's
@@ -165,7 +171,15 @@ fun PrimaryButton(
                     disabledContainerColor = Color.Transparent, disabledContentColor = T.onPrimary,
                 ),
                 elevation = null, contentPadding = PaddingValues(horizontal = 18.dp),
-            ) { Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold) }
+            ) {
+                if (icon != null) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.ui.res.painterResource(icon), contentDescription = null, Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
@@ -186,7 +200,8 @@ fun SoftButton(
     // Material keeps a 48 dp touch target around the 44 dp button.
     Button(
         onClick, modifier = modifier.heightIn(min = 44.dp).selectedState(selected), enabled = enabled, shape = MaterialTheme.shapes.small,
-        colors = ButtonDefaults.buttonColors(containerColor = T.secondaryButton, contentColor = T.text),
+        colors = ButtonDefaults.buttonColors(containerColor = if (T.glass) controlFill else T.secondaryButton, contentColor = T.text),
+        border = controlEdge,
         elevation = null, contentPadding = PaddingValues(horizontal = 16.dp),
     ) {
         if (deviceIcon != null) {
@@ -204,16 +219,31 @@ fun SoftButton(
 }
 
 @Composable
-fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, small: Boolean = false) {
+fun GhostButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    small: Boolean = false,
+    /** An icon before the text (a drawable). */
+    @androidx.annotation.DrawableRes icon: Int? = null,
+) {
     OutlinedButton(
         // A minimum, so large text still fits; Material keeps a 48 dp touch
         // target around it.
         onClick, modifier = modifier.heightIn(min = if (small) 40.dp else 44.dp), shape = MaterialTheme.shapes.small,
-        // Quiet: a soft fill, no outline.
-        border = null,
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = T.surface2.copy(alpha = 0.55f), contentColor = T.text),
+        // Quiet: a soft fill, no outline (on glass: a frosted pane, a hairline).
+        border = controlEdge,
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (T.glass) controlFill else T.surface2.copy(alpha = 0.55f), contentColor = T.text),
         contentPadding = PaddingValues(horizontal = if (small) 12.dp else 16.dp),
-    ) { Text(text, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge) }
+    ) {
+        if (icon != null) {
+            androidx.compose.material3.Icon(
+                androidx.compose.ui.res.painterResource(icon), contentDescription = null, Modifier.size(if (small) 16.dp else 18.dp),
+            )
+            Spacer(Modifier.width(if (small) 6.dp else 8.dp))
+        }
+        Text(text, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
+    }
 }
 
 @Composable
@@ -227,34 +257,61 @@ fun Field(
     onDone: (() -> Unit)? = null,
 ) {
     OutlinedTextField(
-        value, onChange, modifier = modifier.fillMaxWidth(), label = { Text(label) }, singleLine = singleLine,
+        value, onChange, modifier = modifier.fillMaxWidth().focusHalo(12.dp, labelTop = true), label = { Text(label) }, singleLine = singleLine,
         // Enter on the keyboard (or a TV remote's OK there) confirms.
         keyboardOptions = if (onDone != null) androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done) else androidx.compose.foundation.text.KeyboardOptions.Default,
         keyboardActions = if (onDone != null) androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }) else androidx.compose.foundation.text.KeyboardActions.Default,
         shape = MaterialTheme.shapes.small,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = T.accent, unfocusedBorderColor = T.controlBorder,
+            focusedBorderColor = focusEdge, unfocusedBorderColor = T.controlBorder,
             focusedLabelColor = T.accentFg, unfocusedLabelColor = T.text3, cursorColor = T.accent,
-            focusedContainerColor = T.surface2, unfocusedContainerColor = T.surface2,
+            focusedContainerColor = focusFill, unfocusedContainerColor = T.surface2,
             focusedTextColor = T.text, unfocusedTextColor = T.text,
         ),
     )
 }
 
 /** A label and its switch as one control: one TalkBack stop that reads
- *  "[label], switch, on", and the whole row (48 dp at least) toggles. */
+ *  "[label], switch, on", and the whole row (48 dp at least) toggles.
+ *  [hint]: what it does, under the label in the same row (read after the
+ *  label); [icon]: a drawable before the text. */
 @Composable
-fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    hint: String? = null,
+    @androidx.annotation.DrawableRes icon: Int? = null,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 4.dp),
+            .clip(MaterialTheme.shapes.small)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = if (hint != null) 10.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = T.text)
+        if (icon != null) {
+            androidx.compose.material3.Icon(
+                androidx.compose.ui.res.painterResource(icon), contentDescription = null,
+                Modifier.padding(end = 12.dp).size(20.dp).align(if (hint != null) Alignment.Top else Alignment.CenterVertically),
+                tint = T.text2,
+            )
+        }
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                label, style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (hint != null) FontWeight.SemiBold else null,
+                color = if (enabled) T.text else T.text3,
+            )
+            if (hint != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = T.text3)
+            }
+        }
         Switch(
-            checked, onCheckedChange = null,
+            checked, onCheckedChange = null, enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = T.accent, checkedThumbColor = T.onPrimary, checkedBorderColor = T.accent,
                 uncheckedTrackColor = T.surface2, uncheckedBorderColor = T.controlBorder, uncheckedThumbColor = T.text2,
@@ -359,3 +416,46 @@ fun boldArg(@StringRes id: Int, arg: String): AnnotatedString {
         if (parts.size > 1) append(parts[1])
     }
 }
+
+/** A focused field's edge, as on the desktop: the accent muted towards the
+ *  background (Cosmic Blue: about #15728F), not the bright accent. */
+val focusEdge: Color
+    @Composable get() = if (T.isLight) androidx.compose.ui.graphics.lerp(T.accent, T.controlBorder, 0.3f)
+    else androidx.compose.ui.graphics.lerp(T.accent, T.bg, 0.45f)
+
+/** A focused field's fill: a shade darker than at rest (Cosmic Blue ≈ #0A0F1C). */
+val focusFill: Color
+    @Composable get() = if (T.isLight) T.surface2
+    else androidx.compose.ui.graphics.lerp(T.bg, T.surface2.copy(alpha = 1f), 0.5f)
+
+/** The faint halo outside a focused field, as on the desktop: 3 dp of the
+ *  accent at 10 %. [corner]: the field's corner radius. [labelTop]: an
+ *  outlined field with a label keeps 8 dp above its border for the label,
+ *  so the halo starts there. Put it last in the field's modifier. */
+fun Modifier.focusHalo(corner: Dp, labelTop: Boolean = false): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    val halo = T.accent.copy(alpha = if (T.isLight) 0.14f else 0.10f)
+    this
+        .onFocusChanged { focused = it.hasFocus }
+        .drawBehind {
+            if (!focused) return@drawBehind
+            val o = 3.dp.toPx()
+            val top = if (labelTop) 8.dp.toPx() else 0f
+            drawRoundRect(
+                color = halo,
+                topLeft = androidx.compose.ui.geometry.Offset(-o, top - o),
+                size = androidx.compose.ui.geometry.Size(size.width + 2 * o, size.height - top + 2 * o),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.toPx() + o),
+            )
+        }
+}
+
+/** A control's fill on a card (buttons, action tiles, chips). On glass: a
+ *  frosted pane lighter than the card (white 9 %), so it never sinks into
+ *  the card behind it; otherwise the raised surface. */
+val controlFill: Color
+    @Composable get() = if (T.glass) Color.White.copy(alpha = 0.09f) else T.surface2
+
+/** A control's hairline edge on glass (none elsewhere: quiet borders). */
+val controlEdge: androidx.compose.foundation.BorderStroke?
+    @Composable get() = if (T.glass) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)) else null

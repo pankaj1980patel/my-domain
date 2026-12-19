@@ -61,6 +61,30 @@ class NetService : Service() {
     override fun onCreate() {
         super.onCreate()
         Core.init(this)
+        // Also here: the update broadcast can come late, or not at all.
+        SecureMode.restoreAfterUpdate(this)
+        // Debug builds: `am broadcast -a com.mydomain.android.UNLOCK_PROBE`.
+        if (BuildConfig.DEBUG) runCatching {
+            val probe = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context?, i: Intent?) = PhoneUnlock.probe(this@NetService)
+            }
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(probe, android.content.IntentFilter("com.mydomain.android.UNLOCK_PROBE"), RECEIVER_EXPORTED)
+            else registerReceiver(probe, android.content.IntentFilter("com.mydomain.android.UNLOCK_PROBE"))
+        }
+        // Locked or unlocked: computers' Unlock button follows (status).
+        runCatching {
+            val lockChange = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context?, i: Intent?) {
+                    Controls.onChange()
+                    // The lock can come a moment after the screen goes off.
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Controls.onChange() }, 6_000)
+                }
+            }
+            registerReceiver(lockChange, android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            })
+        }
         // A mute left by a crash while this phone's audio played on a
         // computer (MuteHere.kt); nothing plays in a fresh process.
         if (!PhoneAudioService.running) MuteHere.restore(this)
@@ -452,6 +476,16 @@ class NetService : Service() {
             }
         }
 
+        // A snapshot of a watched computer's screen, as bytes (no JSON or
+        // base64): decoded off the main thread by [Core].
+        override fun onScreenFrame(from: String, seq: ULong, jpeg: ByteArray) {
+            try {
+                Core.onScreenFrame(from, jpeg)
+            } catch (e: Throwable) {
+                Log.e("NetService", "screen frame from $from failed", e)
+            }
+        }
+
         override fun onEvent(name: String, payloadJson: String) {
             try {
                 handleEvent(name, payloadJson)
@@ -469,8 +503,6 @@ class NetService : Service() {
                 }
                 return
             }
-            // A screen snapshot is for the UI alone (and big): don't parse it again.
-            if (name == "screen-frame") return
             serviceScope.launch {
                 try {
                     val o = JSONObject(payloadJson)

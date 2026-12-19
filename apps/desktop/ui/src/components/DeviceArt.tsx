@@ -167,8 +167,7 @@ export function frameOf(icon: string): Frame {
   if (/phone|foldable|watch/.test(icon)) return "phone";
   if (/tablet/.test(icon)) return "tablet";
   if (/laptop/.test(icon)) return "laptop";
-  // Nothing known: a laptop, the most common other device for a computer.
-  if (icon === "unknown") return "laptop";
+  // Nothing known: a screen, the same on both apps.
   return "monitor";
 }
 
@@ -415,8 +414,11 @@ export function WallpaperShareSetting() {
   };
   return (
     <>
-      <label class="switch-row">
-        <span>{t("wallpaper.setting")}</span>
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">{t("wallpaper.setting")}</span>
+          <span class="set-hint">{t("wallpaper.settingHint")}</span>
+        </span>
         <input
           type="checkbox"
           role="switch"
@@ -425,7 +427,6 @@ export function WallpaperShareSetting() {
           onChange={(e) => save(e.currentTarget.checked)}
         />
       </label>
-      <p class="muted small">{t("wallpaper.settingHint")}</p>
     </>
   );
 }

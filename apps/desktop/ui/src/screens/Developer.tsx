@@ -2,7 +2,7 @@
 
 import { createResource, createSignal, For, Show } from "solid-js";
 import { commands } from "../bindings";
-import { refreshDevices, state, unwrap } from "../lib/core";
+import { refreshDevices, state, unwrap, useDevLog } from "../lib/core";
 import { diag, diagnose } from "../lib/diag";
 import { friendlyError } from "../lib/words";
 import { toast } from "../components/ui";
@@ -17,7 +17,8 @@ export default function Developer(props: { onBack: () => void }) {
   const [diagNode, setDiagNode] = createSignal(Object.keys(diag.reports)[0] ?? "");
   const [diagBusy, setDiagBusy] = createSignal(false);
 
-  const events = () => state.devLog.filter((e) => !filter() || e.name.includes(filter())).slice(0, 200);
+  const devLog = useDevLog();
+  const events = () => devLog().filter((e) => !filter() || e.name.includes(filter())).slice(0, 200);
 
   return (
     <section class="page">
@@ -215,7 +216,7 @@ export default function Developer(props: { onBack: () => void }) {
 
           <button
             class="btn btn-ghost btn-sm"
-            onClick={() => navigator.clipboard.writeText(JSON.stringify(state.devLog, null, 2)).then(() => toast("Copied", "ok"))}
+            onClick={() => navigator.clipboard.writeText(JSON.stringify(devLog(), null, 2)).then(() => toast("Copied", "ok"))}
           >
             Copy all
           </button>

@@ -185,8 +185,11 @@ export default function Setup(props: { onClose: () => void; nav: HealthNav }) {
             <For each={GROUPS}>
               {(g) => (
                 <>
-                  <label class="switch-row">
-                    <span>{t(`setup.group.${g}` as Key)}</span>
+                  <label class="set-row switch-row">
+                    <span class="set-text">
+                      <span class="set-label">{t(`setup.group.${g}` as Key)}</span>
+                      <span class="set-hint">{t(`setup.why.${g}` as Key)}</span>
+                    </span>
                     <input
                       type="checkbox"
                       role="switch"
@@ -194,7 +197,6 @@ export default function Setup(props: { onClose: () => void; nav: HealthNav }) {
                       onChange={(e) => toggle(g, e.currentTarget.checked)}
                     />
                   </label>
-                  <p class="muted small">{t(`setup.why.${g}` as Key)}</p>
                 </>
               )}
             </For>

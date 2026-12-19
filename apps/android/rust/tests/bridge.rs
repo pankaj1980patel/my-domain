@@ -30,6 +30,11 @@ impl EventListener for Recorder {
         });
         self.0.lock().unwrap().push(("audio-frame".into(), v));
     }
+
+    fn on_screen_frame(&self, from: String, seq: u64, jpeg: Vec<u8>) {
+        let v = serde_json::json!({ "from": from, "seq": seq, "jpeg": jpeg });
+        self.0.lock().unwrap().push(("screen-frame".into(), v));
+    }
 }
 
 impl Recorder {

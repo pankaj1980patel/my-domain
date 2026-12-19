@@ -10,6 +10,7 @@ import { peerName, setState, state, unwrap } from "../../lib/core";
 import { friendlyError, humanSize } from "../../lib/words";
 import { toast } from "../../components/ui";
 import { t } from "../../i18n";
+import { Icon } from "../../components/Icon";
 
 /** One item in a listing (mdcore `RemoteEntry`): `modified` is unix seconds, 0 if unknown. */
 type Entry = { name: string; dir: boolean; size: number; modified: number };
@@ -194,9 +195,11 @@ function Browser(props: { node: string }) {
         <Show when={open()}>
           <div class="row">
             <button class="btn btn-ghost btn-sm" disabled={!root() || loading()} onClick={up} aria-label={t("browse.upLabel")}>
+              <Icon name="arrow-left" />
               {t("browse.up")}
             </button>
             <button class="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
+              <Icon name="close" />
               {t("browse.close")}
             </button>
           </div>
@@ -207,6 +210,7 @@ function Browser(props: { node: string }) {
         when={open()}
         fallback={
           <button class="btn btn-soft" onClick={start}>
+            <Icon name="folder-open" />
             {t("browse.open", { name: name() })}
           </button>
         }
@@ -235,6 +239,7 @@ function Browser(props: { node: string }) {
               <p class="small text-error">{problem()}</p>
               <div class="row">
                 <button class="btn btn-ghost btn-sm" onClick={() => ask(root(), path())}>
+                  <Icon name="refresh" />
                   {t("browse.retry")}
                 </button>
               </div>
@@ -259,6 +264,7 @@ function Browser(props: { node: string }) {
                           onClick={() => download(e)}
                           aria-label={t("browse.downloadLabel", { file: e.name })}
                         >
+                          <Icon name="download" />
                           {busy(e) ? t("browse.downloading") : t("browse.download")}
                         </button>
                       </>
@@ -285,6 +291,7 @@ function Browser(props: { node: string }) {
           </Show>
           <Show when={!loading() && next() !== undefined}>
             <button class="btn btn-ghost btn-sm" onClick={() => ask(root(), path(), next())}>
+              <Icon name="chevron-down" />
               {t("browse.loadMore")}
             </button>
           </Show>

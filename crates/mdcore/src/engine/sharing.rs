@@ -16,6 +16,18 @@ impl<P: Platform> Engine<P> {
         transport::broadcast_control(&self.net_ctx(), &msg);
     }
 
+    /// Send a notification to one device (a device's own page): the same
+    /// message as `share_notification`, held until it's delivered (it
+    /// connects, or wakes the device, when there's no link yet).
+    pub fn send_notification_to(&self, node_id: &str, title: &str, body: &str, app: Option<&str>) {
+        let from = self.ctx.identity.lock().node_id.clone();
+        let msg = serde_json::json!({
+            "type": "notification", "title": title, "body": body, "app": app, "from": from,
+        })
+        .to_string();
+        crate::engine::send_reliably(&self.ctx, node_id, &msg);
+    }
+
     /// Share a verification code (found by the host in a notification) with
     /// your other devices; those with a clipboard copy it
     /// (`CoreEvent::CodeCopied`). Sent the reliable way (it connects if

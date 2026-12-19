@@ -1,6 +1,10 @@
 package com.mydomain.android
 
 import android.Manifest
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.core.app.NotificationCompat
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
@@ -41,6 +45,38 @@ object Gallery {
         } else {
             granted(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+    }
+
+    /** Extra on MainActivity's intent: ask for photo access (from the
+     *  "wants to see your photos" notification). */
+    const val EXTRA_ASK = "ask_photos"
+    private const val NOTE_ID = 7311
+    private const val ASK_EVERY_MS = 60_000L
+    @Volatile private var askedAt = 0L
+
+    /** A device asked for photos and access isn't allowed: ask the phone's
+     *  owner. The prompt straight away when Android lets this app open a
+     *  screen (it's on screen, or its helper is on); else a notification
+     *  that opens it with a tap. At most once a minute. */
+    fun askAccess(ctx: Context, from: String) {
+        val now = System.currentTimeMillis()
+        if (now - askedAt < ASK_EVERY_MS) return
+        askedAt = now
+        val app = ctx.applicationContext
+        val open = Intent(app, MainActivity::class.java).putExtra(EXTRA_ASK, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if ((Core.visible || PhoneHelper.instance != null) && runCatching { app.startActivity(open) }.isSuccess) return
+        val who = Core.peerName(from).ifBlank { app.getString(R.string.gallery_ask_someone) }
+        val text = app.getString(R.string.gallery_ask_text, who)
+        val pi = PendingIntent.getActivity(app, NOTE_ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(app, DeviceActions.CH_LINKS)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(app.getString(R.string.gallery_ask_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        runCatching { app.getSystemService(NotificationManager::class.java)?.notify(NOTE_ID, n) }
     }
 
     /** The permissions to ask for photo access. */
@@ -160,6 +196,7 @@ object Gallery {
         val req = o.optString("req")
         if (from.isEmpty() || req.isEmpty()) return
         if (!canRead(ctx)) {
+            askAccess(ctx, from)
             engine.galleryReply(from, req, emptyList(), null, ctx.getString(R.string.gallery_no_access))
             return
         }

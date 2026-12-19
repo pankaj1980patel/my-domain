@@ -53,6 +53,7 @@ pub mod p2p_ping;
 pub mod perms;
 pub mod print;
 pub mod read_later;
+pub mod presence;
 pub mod reconnect;
 pub mod rekey;
 pub mod remote_download;

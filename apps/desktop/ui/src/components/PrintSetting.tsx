@@ -34,8 +34,11 @@ export function PrintSetting() {
       </h2>
       <Show when={s()} fallback={<p class="muted small">{t("print.loading")}</p>}>
         <Show when={s()?.supported} fallback={<p class="muted small">{t("print.unsupported")}</p>}>
-          <label class="switch-row">
-            <span>{t("print.allow")}</span>
+          <label class="set-row switch-row">
+            <span class="set-text">
+              <span class="set-label">{t("print.allow")}</span>
+              <span class="set-hint">{t("print.allowHint")}</span>
+            </span>
             <input
               type="checkbox"
               role="switch"
@@ -47,10 +50,12 @@ export function PrintSetting() {
               }}
             />
           </label>
-          <p class="muted small">{t("print.allowHint")}</p>
           <Show when={s()?.allow}>
-            <label class="switch-row">
-              <span>{t("print.ask")}</span>
+            <label class="set-row switch-row">
+              <span class="set-text">
+                <span class="set-label">{t("print.ask")}</span>
+                <span class="set-hint">{t("print.askHint")}</span>
+              </span>
               <input
                 type="checkbox"
                 role="switch"
@@ -62,7 +67,6 @@ export function PrintSetting() {
                 }}
               />
             </label>
-            <p class="muted small">{t("print.askHint")}</p>
             <h3 class="small">{t("print.printers")}</h3>
             <Show when={(s()?.printers ?? []).length > 0} fallback={<p class="muted small">{t("print.none")}</p>}>
               <ul class="plain small">

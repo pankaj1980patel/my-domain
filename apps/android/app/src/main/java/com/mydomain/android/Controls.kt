@@ -5,11 +5,13 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import com.mydomain.android.core.Core
 import com.mydomain.android.core.TvPlan
 import com.mydomain.android.core.TvRemotePlan
 import com.mydomain.android.ui.tv.FormFactor
@@ -58,6 +60,7 @@ object Controls {
     fun init(ctx: Context) {
         hidden = if (FormFactor.isTv(ctx)) TvPlan.hiddenActions(FormFactor.hardware(ctx)) else emptySet()
         hasPhone = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+        loadVolumeFixed(ctx)
         if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) return
         val cm = ctx.getSystemService(CameraManager::class.java) ?: return
         torchId = runCatching {
@@ -86,7 +89,8 @@ object Controls {
 
     private fun allActions(): JSONArray = JSONArray().apply {
         if (torchId != null) put("flashlight")
-        put("volume"); put("media"); put("ringer"); put("launch"); put("search"); put("screen_control"); put("storage_access")
+        if (!volumeFixed) put("volume")
+        put("media"); put("ringer"); put("launch"); put("search"); put("screen_control"); put("storage_access")
         if (hasPhone) put("dial")
         put("keep_awake")
         put("radio")
@@ -102,6 +106,9 @@ object Controls {
         put("gallery")
         put("screen_settings")
         put("lost")
+        // Unlock it from a computer: you type the PIN, pattern or password
+        // there; the helper enters it (PhoneUnlock.kt). Nothing is kept.
+        put("unlock")
     }
 
     fun state(ctx: Context): JSONObject {
@@ -125,6 +132,14 @@ object Controls {
         // All of its storage can be browsed (or "storage_access" asks).
         o.put("storage_full", FileActions.fullAccess(ctx))
         o.put("screen_control", ScreenShareService.current?.controlAllowed == true)
+        // Locked with a PIN, pattern or password: computers offer Unlock.
+        o.put("locked", PhoneUnlock.locked(ctx))
+        // Android 17 drops volume changes from an app that isn't on screen
+        // unless CONTROL_AUDIO is allowed (adb): computers say so.
+        if (audioBlocked(ctx)) o.put("audio_blocked", true)
+        // Apps can't change this phone's volume at all: computers hide their
+        // volume buttons and say so.
+        if (volumeFixed) o.put("volume_fixed", true)
         if (torchId != null) o.put("torch", torchOn)
         DeviceActions.awakeUntil.takeIf { it > System.currentTimeMillis() }?.let { o.put("awake_until", it / 1000) }
         if (am != null) {
@@ -140,6 +155,46 @@ object Controls {
     }
 
     /** Run action [name]; returns false if it's unknown or couldn't be done. */
+    /** This phone silently ignores every app's volume change (seen on vivo
+     *  OriginOS 7, where only System UI and the volume keys move it; even
+     *  adb's `cmd media_session volume` is ignored). Found out the first
+     *  time a change from a computer doesn't take, and kept for this
+     *  system build: an update may fix it, so a new build tries again. */
+    @Volatile private var volumeFixed = false
+
+    private const val PREFS = "controls"
+    private const val PREF_VOLUME_FIXED = "volume_fixed_build"
+
+    fun loadVolumeFixed(ctx: Context) {
+        volumeFixed = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(PREF_VOLUME_FIXED, null) == Build.FINGERPRINT
+    }
+
+    private fun noteVolumeFixed(ctx: Context) {
+        if (volumeFixed) return
+        volumeFixed = true
+        Log.w(TAG, "volume: this phone ignores apps' volume changes; no longer offered")
+        Core.labLog("volume: this phone ignores apps' volume changes; no longer offered")
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PREF_VOLUME_FIXED, Build.FINGERPRINT).apply()
+        onChange()
+    }
+
+    /** Android 17+: volume changes from this app are silently ignored
+     *  while it isn't on screen, unless the CONTROL_AUDIO app ops are
+     *  allowed (`appops set com.mydomain.android CONTROL_AUDIO allow`). */
+    fun audioBlocked(ctx: Context): Boolean {
+        if (Core.visible) return false
+        val ops = ctx.getSystemService(android.app.AppOpsManager::class.java) ?: return false
+        return listOf("android:control_audio", "android:control_audio_partial").any { op ->
+            runCatching {
+                @Suppress("DEPRECATION")
+                val mode = if (Build.VERSION.SDK_INT >= 29) ops.unsafeCheckOpNoThrow(op, ctx.applicationInfo.uid, ctx.packageName)
+                    else ops.checkOpNoThrow(op, ctx.applicationInfo.uid, ctx.packageName)
+                mode != android.app.AppOpsManager.MODE_ALLOWED && mode != android.app.AppOpsManager.MODE_DEFAULT
+            }.getOrDefault(false) // an op this Android doesn't have: not blocked
+        }
+    }
+
     fun run(ctx: Context, name: String, args: JSONObject, fromName: String = "", from: String = ""): Boolean {
         val am = ctx.getSystemService(AudioManager::class.java)
         val ok = runCatching {
@@ -150,9 +205,19 @@ object Controls {
                     true
                 }
                 "volume" -> {
-                    val dir = if (args.optInt("step", 1) < 0) AudioManager.ADJUST_LOWER else AudioManager.ADJUST_RAISE
-                    am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0)
-                    am != null
+                    if (audioBlocked(ctx)) return false.also { Log.w(TAG, "volume: blocked (CONTROL_AUDIO)") }
+                    val up = args.optInt("step", 1) >= 0
+                    if (am == null) return false
+                    val before = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
+                    val atEnd = if (up) before >= am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) else before <= 0
+                    if (!atEnd && am.getStreamVolume(AudioManager.STREAM_MUSIC) == before) {
+                        // Ignored without a word: this phone doesn't let apps
+                        // change its volume (vivo OriginOS 7). Stop offering it.
+                        noteVolumeFixed(ctx)
+                        return false
+                    }
+                    true
                 }
                 "media" -> {
                     val code = when (args.optString("key")) {
@@ -206,6 +271,7 @@ object Controls {
                 "wifi" -> WifiNetworks.run(ctx, args)
                 "locate" -> PhoneLocation.locate(ctx, fromName)
                 "screen_settings" -> ScreenSettings.run(ctx, args)
+                "unlock" -> PhoneUnlock.run(ctx, from, args.optString("kind"), args.optString("secret"))
                 "lost" -> LostMode.run(ctx, args, fromName)
                 else -> false
             }

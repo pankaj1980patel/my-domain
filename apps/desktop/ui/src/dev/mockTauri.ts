@@ -860,6 +860,8 @@ const FIXTURES: Record<string, Handler> = {
   get_peers: () => PEERS,
   refresh_from_server: () => null,
   device_kinds: () => KINDS,
+  // No presence in the mock: screens work it out from links and progress.
+  presences: () => ({}),
   own_device_kind: () => ({ os: "macos", form: "desktop", model: "Mac mini", maker: "Apple", icon: "mac_desktop" }),
   get_device_labels: () => ({ [PIXEL]: { color: "teal" } }),
   // Wallpaper looks (DeviceArt): the phone shares only its colours (a

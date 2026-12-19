@@ -1,0 +1,231 @@
+// A phone's screen tile: unlock it from here (you type its PIN, draw its
+// pattern or type its password; it's sent once and never kept, and the
+// phone's helper enters it), and the adb commands for sharing its screen
+// without Android's prompt.
+
+import { createSignal, For, Show } from "solid-js";
+import { Icon } from "./Icon";
+import { copyText, runAction } from "../lib/core";
+import { toast } from "./ui";
+import { t } from "../i18n";
+
+type Kind = "pin" | "pattern" | "password";
+
+/** Unlock: the phone is locked; what you enter goes to it once. */
+export function PhoneUnlock(props: { node: string }) {
+  const kindKey = `unlock.kind.${props.node}`;
+  // Only which kind the phone uses is remembered, never what you type.
+  const [kind, setKindNow] = createSignal<Kind>((localStorage.getItem(kindKey) as Kind) ?? "pin");
+  const setKind = (k: Kind) => {
+    setKindNow(k);
+    localStorage.setItem(kindKey, k);
+    setSecret("");
+    setDots([]);
+  };
+  const [secret, setSecret] = createSignal("");
+  const [dots, setDots] = createSignal<number[]>([]);
+  const [busy, setBusy] = createSignal(false);
+
+  const ready = () => (kind() === "pattern" ? dots().length >= 4 : secret().length >= (kind() === "pin" ? 4 : 1));
+  const send = async () => {
+    if (!ready() || busy()) return;
+    const value = kind() === "pattern" ? dots().join(",") : secret();
+    // Cleared at once: nothing stays on this side.
+    setSecret("");
+    setDots([]);
+    setBusy(true);
+    try {
+      await runAction(props.node, "unlock", { kind: kind(), secret: value });
+      toast(t("unlock.sent"), "ok");
+    } catch {
+      toast(t("unlock.failed"), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div class="unlock-panel">
+      <div class="row unlock-head">
+        <Icon name="lock" size={18} />
+        <strong>{t("unlock.title")}</strong>
+      </div>
+      <div class="row unlock-kinds" role="radiogroup" aria-label={t("unlock.kind")}>
+        <For each={["pin", "pattern", "password"] as Kind[]}>
+          {(k) => (
+            <button class="filter-chip" role="radio" aria-checked={kind() === k} aria-pressed={kind() === k} onClick={() => setKind(k)}>
+              {t(`unlock.${k}` as "unlock.pin")}
+            </button>
+          )}
+        </For>
+      </div>
+      <Show when={kind() === "pattern"} fallback={
+        <form class="row unlock-form" onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <input
+            class="input"
+            type="password"
+            autocomplete="off"
+            inputMode={kind() === "pin" ? "numeric" : "text"}
+            placeholder={t(kind() === "pin" ? "unlock.pinHint" : "unlock.passwordHint")}
+            aria-label={t(kind() === "pin" ? "unlock.pinHint" : "unlock.passwordHint")}
+            value={secret()}
+            maxLength={64}
+            onInput={(e) => setSecret(kind() === "pin" ? e.currentTarget.value.replace(/\D/g, "") : e.currentTarget.value)}
+          />
+          <button class="btn btn-primary btn-sm" type="submit" disabled={!ready() || busy()}>
+            <Icon name="unlock" />
+            {t("unlock.go")}
+          </button>
+        </form>
+      }>
+        <PatternPad dots={dots()} onChange={setDots} />
+        <div class="row unlock-form">
+          <button class="btn btn-ghost btn-sm" disabled={dots().length === 0} onClick={() => setDots([])}>
+            {t("unlock.clear")}
+          </button>
+          <button class="btn btn-primary btn-sm" disabled={!ready() || busy()} onClick={send}>
+            <Icon name="unlock" />
+            {t("unlock.go")}
+          </button>
+        </div>
+      </Show>
+      <p class="muted small">{t("unlock.hint")}</p>
+    </div>
+  );
+}
+
+/** A 3×3 pattern: press on a dot and drag through the others (each once),
+ *  as on the phone. Dots are 1-9, row by row. */
+function PatternPad(props: { dots: number[]; onChange: (d: number[]) => void }) {
+  let svg: SVGSVGElement | undefined;
+  const [drawing, setDrawing] = createSignal(false);
+  const [tip, setTip] = createSignal<{ x: number; y: number } | null>(null);
+  const at = (d: number) => ({ x: 50 + ((d - 1) % 3) * 100, y: 50 + Math.floor((d - 1) / 3) * 100 });
+  const point = (e: PointerEvent) => {
+    const r = svg!.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * 300, y: ((e.clientY - r.top) / r.height) * 300 };
+  };
+  const hit = (p: { x: number; y: number }) => {
+    for (let d = 1; d <= 9; d++) {
+      const c = at(d);
+      if (Math.hypot(c.x - p.x, c.y - p.y) < 34) return d;
+    }
+    return 0;
+  };
+  let last: { x: number; y: number } | null = null;
+  /** The dot added as the phone would: a dot passed over between two
+   *  samples is caught too, and a dot jumped over in a straight line (1 to
+   *  3 passes 2) comes in between, unless it's already in. */
+  const take = (dots: number[], d: number) => {
+    if (!d || dots.includes(d)) return dots;
+    const prev = dots[dots.length - 1];
+    if (prev) {
+      const a = at(prev);
+      const b = at(d);
+      const mid = hit({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      const straight = (a.x - b.x) % 200 === 0 && (a.y - b.y) % 200 === 0;
+      if (straight && mid && mid !== prev && mid !== d && !dots.includes(mid)) dots = [...dots, mid];
+    }
+    return [...dots, d];
+  };
+  const add = (p: { x: number; y: number }) => {
+    let dots = props.dots;
+    const from = last ?? p;
+    // Every few units along the way since the last sample.
+    const steps = Math.max(1, Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / 8));
+    for (let i = 1; i <= steps; i++) {
+      dots = take(dots, hit({ x: from.x + ((p.x - from.x) * i) / steps, y: from.y + ((p.y - from.y) * i) / steps }));
+    }
+    last = p;
+    if (dots !== props.dots) props.onChange(dots);
+  };
+  return (
+    <svg
+      ref={svg}
+      class="pattern-pad"
+      viewBox="0 0 300 300"
+      role="img"
+      aria-label={t("unlock.patternHint", { n: props.dots.length })}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        props.onChange([]);
+        setDrawing(true);
+        const p = point(e);
+        const d = hit(p);
+        props.onChange(d ? [d] : []);
+        last = p;
+        setTip(p);
+      }}
+      onPointerMove={(e) => {
+        if (!drawing()) return;
+        const p = point(e);
+        add(p);
+        setTip(p);
+      }}
+      onPointerUp={() => {
+        last = null;
+        setDrawing(false);
+        setTip(null);
+      }}
+    >
+      <polyline
+        class="pattern-line"
+        points={[...props.dots.map((d) => at(d)), ...(drawing() && tip() ? [tip()!] : [])].map((p) => `${p.x},${p.y}`).join(" ")}
+      />
+      <For each={[1, 2, 3, 4, 5, 6, 7, 8, 9]}>
+        {(d) => (
+          <circle class="pattern-dot" classList={{ on: props.dots.includes(d) }} cx={at(d).x} cy={at(d).y} r={props.dots.includes(d) ? 14 : 10} />
+        )}
+      </For>
+    </svg>
+  );
+}
+
+/** The "i" next to the tile's title: the adb commands that turn screen
+ *  sharing without Android's prompt on and off (and the helper's
+ *  turn-itself-back-on-after-updates permission). */
+export function PhoneAdbInfo() {
+  const [open, setOpen] = createSignal(false);
+  const rows: { label: string; cmd: string }[] = [
+    { label: "adb.noPromptOn", cmd: "adb shell appops set com.mydomain.android PROJECT_MEDIA allow" },
+    { label: "adb.noPromptOff", cmd: "adb shell appops set com.mydomain.android PROJECT_MEDIA default" },
+    { label: "adb.volumeOn", cmd: "adb shell appops set com.mydomain.android CONTROL_AUDIO allow && adb shell appops set com.mydomain.android CONTROL_AUDIO_PARTIAL allow" },
+    { label: "adb.volumeOff", cmd: "adb shell appops set com.mydomain.android CONTROL_AUDIO default && adb shell appops set com.mydomain.android CONTROL_AUDIO_PARTIAL default" },
+    { label: "adb.helperOn", cmd: "adb shell pm grant com.mydomain.android android.permission.WRITE_SECURE_SETTINGS" },
+    { label: "adb.helperOff", cmd: "adb shell pm revoke com.mydomain.android android.permission.WRITE_SECURE_SETTINGS" },
+  ];
+  return (
+    <>
+      <button
+        class="btn btn-ghost btn-sm btn-icon adb-info-btn"
+        aria-label={t("adb.title")}
+        title={t("adb.title")}
+        aria-expanded={open()}
+        onClick={() => setOpen(!open())}
+      >
+        <Icon name="info" size={18} />
+      </button>
+      <Show when={open()}>
+        <div class="adb-info" role="region" aria-label={t("adb.title")}>
+          <p class="muted small">{t("adb.hint")}</p>
+          <For each={rows}>
+            {(r) => (
+              <div class="adb-row">
+                <span class="small">{t(r.label as "adb.noPromptOn")}</span>
+                <code class="adb-cmd">{r.cmd}</code>
+                <button
+                  class="btn btn-ghost btn-sm btn-icon"
+                  aria-label={t("adb.copy")}
+                  title={t("adb.copy")}
+                  onClick={() => copyText(r.cmd).then(() => toast(t("adb.copied"), "ok"), () => {})}
+                >
+                  <Icon name="copy" size={16} />
+                </button>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+    </>
+  );
+}

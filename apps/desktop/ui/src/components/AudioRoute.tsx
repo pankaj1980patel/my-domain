@@ -6,6 +6,7 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { commands } from "../bindings";
 import { t } from "../i18n";
+import { CtlRow } from "./CtlRow";
 
 export const ROUTES = ["auto", "wifi", "bluetooth"] as const;
 export type Route = (typeof ROUTES)[number];
@@ -46,8 +47,7 @@ export function AudioRoutePicker(props: { node: string }) {
     commands.setAudioRoute(props.node, r);
   };
   return (
-    <label class="row small">
-      <span class="muted">{t("audioRoute.label")}</span>
+    <CtlRow icon="connect" label={t("audioRoute.label")}>
       <select aria-label={t("audioRoute.label")} onChange={(e) => choose(e.currentTarget.value)}>
         <option value="auto" selected={route() === "auto"}>
           {t("audioRoute.auto")}
@@ -59,6 +59,6 @@ export function AudioRoutePicker(props: { node: string }) {
           {t("audioRoute.bluetooth")}
         </option>
       </select>
-    </label>
+    </CtlRow>
   );
 }

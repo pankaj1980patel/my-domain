@@ -38,8 +38,7 @@ fun SaveBatteryTile() {
                 PowerSaver.setThreshold(ctx, it)
             }
         }
-        SwitchRow(stringResource(R.string.save_battery_mobile_data), s.mobileData) { PowerSaver.setMobileData(ctx, it) }
-        Muted(stringResource(R.string.save_battery_mobile_data_hint))
+        SwitchRow(stringResource(R.string.save_battery_mobile_data), s.mobileData, hint = stringResource(R.string.save_battery_mobile_data_hint)) { PowerSaver.setMobileData(ctx, it) }
         Muted(saveBatteryLine(PowerSaver.plan, s), Modifier.announce())
     }
 }

@@ -20,8 +20,8 @@
 //   (a Mac: the app's windows, App Exposé).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender};
-use std::sync::{Mutex, OnceLock};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::OnceLock;
 
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use mdcore::model::{InputEvent, InputKey, MouseButton, SwipeDir};
@@ -61,25 +61,84 @@ pub(crate) fn wayland_input() -> bool {
     md_portal::Session::wayland() && md_portal::service::input_way().is_ok()
 }
 
+/// Messages waiting for the input thread; a full queue drops pure
+/// pointer motion (it's relative and stale by then), never a click or key.
+const QUEUE: usize = 256;
+
+/// Only pointer moves and scrolls.
+fn motion_only(events: &[InputEvent]) -> bool {
+    events
+        .iter()
+        .all(|e| matches!(e, InputEvent::Move { .. } | InputEvent::Scroll { .. }))
+}
+
+/// Pointer moves and scrolls added up: one move, one scroll.
+fn merge_motion(events: Vec<InputEvent>) -> Vec<InputEvent> {
+    let (mut mx, mut my, mut sx, mut sy) = (0i32, 0i32, 0i32, 0i32);
+    for e in &events {
+        match e {
+            InputEvent::Move { dx, dy } => {
+                mx = mx.saturating_add(*dx);
+                my = my.saturating_add(*dy);
+            }
+            InputEvent::Scroll { dx, dy } => {
+                sx = sx.saturating_add(*dx);
+                sy = sy.saturating_add(*dy);
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::with_capacity(2);
+    if mx != 0 || my != 0 {
+        out.push(InputEvent::Move { dx: mx, dy: my });
+    }
+    if sx != 0 || sy != 0 {
+        out.push(InputEvent::Scroll { dx: sx, dy: sy });
+    }
+    out
+}
+
+/// The input thread: take what's queued and play it, adding up consecutive
+/// motion-only messages first (a backlog of moves is one move, applied once).
+fn run(app: AppHandle, rx: Receiver<Vec<InputEvent>>) {
+    let mut player = Player::default();
+    while let Ok(first) = rx.recv() {
+        let mut batch = first;
+        while let Ok(next) = rx.try_recv() {
+            if motion_only(&batch) && motion_only(&next) {
+                batch.extend(next);
+            } else {
+                let b = if motion_only(&batch) { merge_motion(batch) } else { batch };
+                player.play(&app, &b);
+                batch = next;
+            }
+        }
+        let b = if motion_only(&batch) { merge_motion(batch) } else { batch };
+        if !b.is_empty() {
+            player.play(&app, &b);
+        }
+    }
+}
+
 /// Play `events` back, in order, on the input thread.
 pub fn play(app: &AppHandle, events: Vec<InputEvent>) {
-    static TX: OnceLock<Mutex<Sender<Vec<InputEvent>>>> = OnceLock::new();
+    static TX: OnceLock<SyncSender<Vec<InputEvent>>> = OnceLock::new();
     let tx = TX.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<Vec<InputEvent>>();
+        let (tx, rx) = mpsc::sync_channel::<Vec<InputEvent>>(QUEUE);
         let app = app.clone();
         std::thread::Builder::new()
             .name("remote-input".into())
-            .spawn(move || {
-                let mut player = Player::default();
-                for events in rx {
-                    player.play(&app, &events);
-                }
-            })
+            .spawn(move || run(app, rx))
             .ok();
-        Mutex::new(tx)
+        tx
     });
-    if let Ok(tx) = tx.lock() {
-        let _ = tx.send(events);
+    match tx.try_send(events) {
+        Ok(()) | Err(TrySendError::Disconnected(_)) => {}
+        Err(TrySendError::Full(events)) => {
+            if !motion_only(&events) {
+                let _ = tx.send(events);
+            }
+        }
     }
 }
 
@@ -206,7 +265,11 @@ impl Player {
                 if *down {
                     self.held.push(*code);
                 }
-                let dir = if *down { Direction::Press } else { Direction::Release };
+                let dir = if *down {
+                    Direction::Press
+                } else {
+                    Direction::Release
+                };
                 crate::kvm::press(enigo, *code, dir)
             }
             InputEvent::Point { x, y } => {

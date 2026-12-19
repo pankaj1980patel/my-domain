@@ -247,6 +247,12 @@ impl<P: Platform> Engine<P> {
         crate::features::screen::send_video_to(&self.ctx, h264, only, width, height, key)
     }
 
+    /// A viewer's video queue overflowed and dropped its backlog since this
+    /// was last called: make a key frame now (the viewer waits for one).
+    pub fn screen_video_key_wanted(&self) -> bool {
+        crate::features::screen::video_key_wanted(&self.ctx)
+    }
+
     /// Ask `node_id`, whose screen's video this device plays, for a key frame.
     pub fn screen_ask_key_frame(&self, node_id: &str) -> crate::Result<()> {
         crate::features::screen::ask_key_frame(&self.ctx, node_id)

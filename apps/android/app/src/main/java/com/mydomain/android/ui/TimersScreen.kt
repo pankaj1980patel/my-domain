@@ -152,14 +152,14 @@ private fun RingPicker(devices: List<String>, me: String, value: List<String>, o
 @Composable
 private fun NumberBox(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier) {
     OutlinedTextField(
-        value, { v -> onChange(v.filter { it.isDigit() }.take(3)) }, modifier = modifier,
+        value, { v -> onChange(v.filter { it.isDigit() }.take(3)) }, modifier = modifier.focusHalo(12.dp, labelTop = true),
         label = { Text(label) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         shape = MaterialTheme.shapes.small,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = T.accent, unfocusedBorderColor = T.controlBorder,
+            focusedBorderColor = focusEdge, unfocusedBorderColor = T.controlBorder,
             focusedLabelColor = T.accentFg, unfocusedLabelColor = T.text3, cursorColor = T.accent,
-            focusedContainerColor = T.surface2, unfocusedContainerColor = T.surface2,
+            focusedContainerColor = focusFill, unfocusedContainerColor = T.surface2,
             focusedTextColor = T.text, unfocusedTextColor = T.text,
         ),
     )
@@ -249,7 +249,7 @@ private fun TimerRow(x: TimerItem, now: Long, devices: List<String>, me: String)
         Text(
             if (ended) "0:00" else left,
             Modifier.semantics { contentDescription = if (ended) status else leftLabel },
-            fontSize = 40.sp, fontWeight = FontWeight.Bold,
+            fontSize = 40.sp, fontWeight = FontWeight.SemiBold,
             color = when {
                 ended -> T.warning
                 paused -> T.text2

@@ -83,19 +83,39 @@ pub type WsConns = Arc<Mutex<HashMap<String, (u64, Route)>>>;
 #[derive(Clone)]
 pub struct Route {
     tx: tokio::sync::mpsc::UnboundedSender<String>,
+    /// A second queue the writer serves first (small, time-critical frames:
+    /// clicks and keys must not wait behind file chunks). `None`: one queue.
+    urgent: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     to: Option<String>,
 }
 
 impl Route {
     /// A link of its own.
     pub fn direct(tx: tokio::sync::mpsc::UnboundedSender<String>) -> Self {
-        Route { tx, to: None }
+        Route {
+            tx,
+            urgent: None,
+            to: None,
+        }
+    }
+
+    /// A link of its own whose writer also serves `urgent` first.
+    pub fn direct_urgent(
+        tx: tokio::sync::mpsc::UnboundedSender<String>,
+        urgent: tokio::sync::mpsc::UnboundedSender<String>,
+    ) -> Self {
+        Route {
+            tx,
+            urgent: Some(urgent),
+            to: None,
+        }
     }
 
     /// Through the relay socket whose queue is `tx`, to `peer`.
     pub fn relayed(tx: tokio::sync::mpsc::UnboundedSender<String>, peer: &str) -> Self {
         Route {
             tx,
+            urgent: None,
             to: Some(peer.to_string()),
         }
     }
@@ -107,6 +127,15 @@ impl Route {
             None => frame,
         };
         self.tx.send(frame).is_ok()
+    }
+
+    /// As `send`, but ahead of bulk frames already queued, where the link
+    /// has a second queue (QUIC); else the one queue.
+    pub fn send_urgent(&self, frame: String) -> bool {
+        match (&self.urgent, &self.to) {
+            (Some(u), None) => u.send(frame).is_ok(),
+            _ => self.send(frame),
+        }
     }
 }
 /// node_id -> sender awaiting that peer's clipboard pull response.

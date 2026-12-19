@@ -76,6 +76,8 @@ pub enum MediaKind {
     Camera = 3,
     Kvm = 4,
     Video = 5,
+    /// Touchpad moves and scrolls (`features::input`): DATAGRAMs only.
+    Input = 6,
 }
 
 /// What the payload is.
@@ -106,6 +108,8 @@ pub enum Format {
     /// A screen's video: H.264, Annex B; `key` for a frame the decoder can
     /// start from.
     H264 { width: u16, height: u16, key: bool },
+    /// Touchpad pointer moves and scrolls (`features::input`).
+    Input,
 }
 
 impl Format {
@@ -116,6 +120,7 @@ impl Format {
             Format::Camera { .. } => MediaKind::Camera,
             Format::Kvm => MediaKind::Kvm,
             Format::H264 { .. } => MediaKind::Video,
+            Format::Input => MediaKind::Input,
         }
     }
 }
@@ -159,6 +164,7 @@ fn header_bytes(h: &Header) -> [u8; HEADER_LEN] {
             quality,
         } => (MediaKind::Camera, quality, width, u32::from(height)),
         Format::Kvm => (MediaKind::Kvm, 0, 0, 0),
+        Format::Input => (MediaKind::Input, 0, 0, 0),
         Format::H264 { width, height, key } => (MediaKind::Video, u8::from(key), width, u32::from(height)),
     };
     let mut b = [0u8; HEADER_LEN];
@@ -198,6 +204,7 @@ fn parse_header(b: &[u8]) -> Option<Header> {
             quality: b[1],
         },
         4 => Format::Kvm,
+        6 => Format::Input,
         5 => Format::H264 {
             width: u16_at(2),
             height: u16::try_from(u32_at(4)).ok()?,
@@ -283,7 +290,13 @@ pub(crate) fn send<P: Platform>(ctx: &NetCtx<P>, node: &str, h: &Header, payload
         return Sent::NotBinary;
     };
     let sent = if quic {
-        ctx.quic.send_media(node, route, h.format.kind(), record)
+        ctx.quic.send_media(
+            node,
+            route,
+            h.format.kind(),
+            record,
+            matches!(h.format, Format::H264 { key: true, .. }),
+        )
     } else {
         super::relay::send_media(ctx, node, route, &record)
     };
@@ -330,6 +343,7 @@ pub(crate) fn on_record_via<P: Platform>(ctx: &NetCtx<P>, from: &str, record: &[
         Format::Jpeg { .. } => crate::features::screen::deliver(ctx, from, h.seq, &payload),
         Format::Camera { .. } => crate::features::camera::deliver(ctx, from, h.seq, &payload),
         Format::Kvm => crate::features::kvm::on_motion(ctx, from, &payload),
+        Format::Input => crate::features::input::on_datagram(ctx, from, h.seq, &payload),
         Format::H264 { width, height, key } => {
             crate::features::screen::deliver_video(ctx, from, h.seq, key, width, height, &payload)
         }

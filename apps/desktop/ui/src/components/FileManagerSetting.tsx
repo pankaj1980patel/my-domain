@@ -42,8 +42,11 @@ export function FileManagerSetting() {
               </Show>
             }
           >
-            <label class="switch-row">
-              <span>{cur().os === "windows" ? t("sendTo.settingWindows") : t("sendTo.settingLinux")}</span>
+            <label class="set-row switch-row">
+              <span class="set-text">
+                <span class="set-label">{cur().os === "windows" ? t("sendTo.settingWindows") : t("sendTo.settingLinux")}</span>
+                <span class="set-hint">{cur().os === "windows" ? t("sendTo.settingWindowsHint") : t("sendTo.settingLinuxHint")}</span>
+              </span>
               <input
                 type="checkbox"
                 role="switch"
@@ -52,7 +55,6 @@ export function FileManagerSetting() {
                 onChange={(e) => toggle(e.currentTarget.checked)}
               />
             </label>
-            <p class="muted small">{cur().os === "windows" ? t("sendTo.settingWindowsHint") : t("sendTo.settingLinuxHint")}</p>
           </Show>
         )}
       </Show>

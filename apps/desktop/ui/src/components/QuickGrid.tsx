@@ -1,7 +1,8 @@
 // "Quick actions": big tiles for one device (send a file, send the
 // clipboard, its screen, a call, ring, find). An action it can't do at all
-// isn't shown; one it can't do right now is greyed, with the reason as its
-// tooltip and in words for screen readers.
+// isn't shown; one that needs it online wakes it first ("Wake I2405 and
+// view screen"); one it can't do for another reason is greyed, with the
+// reason as its tooltip and in words for screen readers.
 
 import { For, Show } from "solid-js";
 import { peerName, runAction, state } from "../lib/core";
@@ -9,12 +10,13 @@ import { friendlyError } from "../lib/words";
 import { quickRing, quickSendClipboard, quickSendFile } from "../lib/quickActions";
 import { Icon, type IconName, type Tone } from "./Icon";
 import { toast } from "./ui";
+import { isOnlineNow, isWaking, wake } from "../lib/wake";
 import { t } from "../i18n";
 
 /** `hidden`: the device can't do it at all (no Call on a laptop): not
  *  shown. `off`: it can, but not right now (offline, location sharing off):
  *  greyed, with the reason. */
-type Action = { icon: IconName; tone: Tone; label: string; run: () => unknown; off?: string; hidden?: boolean };
+type Action = { icon: IconName; tone: Tone; label: string; run: () => unknown; off?: string; hidden?: boolean; online?: boolean; wakeLabel?: string };
 
 export function QuickGrid(props: {
   node: string;
@@ -26,8 +28,7 @@ export function QuickGrid(props: {
   const st = () => state.status[props.node];
   const name = () => peerName(props.node);
   const has = (a: string) => !!st()?.actions.includes(a);
-  const live = () => !!state.links[props.node];
-  const offline = () => (live() ? undefined : t("palette.offline", { name: name() }));
+  const live = () => isOnlineNow(props.node);
   const locate = () =>
     runAction(props.node, "locate", {})
       .then(() => toast(t("locate.asking")))
@@ -37,8 +38,8 @@ export function QuickGrid(props: {
   const all = (): Action[] => [
     { icon: "send-file", tone: "blue", label: t("quick.sendFile"), run: () => quickSendFile(props.node) },
     { icon: "send-clip", tone: "cyan", label: t("quick.sendClipboard"), run: () => quickSendClipboard(props.node) },
-    { icon: "screen", tone: "cyan", label: t("quick.viewScreen"), run: () => props.onGo("remote", "screen"), hidden: !has("screen"), off: offline() },
-    { icon: "call", tone: "green", label: t("control.dial"), run: () => props.onGo("remote", "control"), hidden: !has("dial"), off: offline() },
+    { icon: "screen", tone: "cyan", label: t("quick.viewScreen"), run: () => props.onGo("remote", "screen"), hidden: !has("screen"), online: true, wakeLabel: t("wake.andViewScreen", { name: name() }) },
+    { icon: "call", tone: "green", label: t("control.dial"), run: () => props.onGo("remote", "control"), hidden: !has("dial"), online: true, wakeLabel: t("wake.andCall", { name: name() }) },
     { icon: "ring", tone: "amber", label: t("control.ring"), run: () => quickRing(props.node) },
     {
       icon: "find",
@@ -46,7 +47,9 @@ export function QuickGrid(props: {
       label: t("quick.find"),
       run: locate,
       hidden: !has("locate"),
-      off: offline() ?? (st()?.locationSharing ? undefined : t("locate.offOn", { name: name() })),
+      online: true,
+      wakeLabel: t("wake.andFind", { name: name() }),
+      off: st()?.locationSharing ? undefined : t("locate.offOn", { name: name() }),
     },
   ];
   const actions = (): Action[] => {
@@ -60,7 +63,13 @@ export function QuickGrid(props: {
     <div class="quick-grid" classList={{ "quick-list": !!props.vertical }}>
       <For each={actions()}>
         {(a) => (
-          <button class="quick-tile" disabled={!!a.off} title={a.off ?? a.label} onClick={() => a.run()}>
+          <button
+            class="quick-tile"
+            disabled={!!a.off || (a.online && isWaking(props.node))}
+            title={a.off ?? (a.online && !live() ? a.wakeLabel : undefined)}
+            aria-label={a.online && !live() && !a.off ? a.wakeLabel : undefined}
+            onClick={() => (a.online && !live() ? wake(props.node, () => a.run()) : a.run())}
+          >
             <Icon name={a.icon} tone={a.off ? undefined : a.tone} size={24} />
             <span>{a.label}</span>
             <Show when={a.off}>

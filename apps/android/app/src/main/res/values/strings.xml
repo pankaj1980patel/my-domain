@@ -14,10 +14,10 @@
     <!-- Shared -->
     <string name="back">Back</string>
     <string name="connect">Connect</string>
-    <string name="wake_it">Wake it</string>
+    <string name="wake_it">Connect</string>
     <string name="wake_sent">Sent the wake-up on this network.</string>
     <string name="wake_sent_relayed">Sent the wake-up, also through %1$s.</string>
-    <string name="wake_waking">Waking…</string>
+    <string name="wake_waking">Connecting…</string>
     <string name="wake_hint">It looks asleep. Wake it sends a wake-up over your home network; it connects again once it’s awake.</string>
     <string name="wake_awake">%1$s is awake.</string>
     <string name="wake_no_answer">%1$s didn’t wake up. It needs to be on this network, set to wake for network access.</string>
@@ -296,11 +296,11 @@
     <string name="theme_light_desc">Bright and airy</string>
 
     <!-- Connection status (core/Words.kt) -->
-    <string name="link_direct">Connected directly</string>
-    <string name="link_relay">Connected through the internet</string>
+    <string name="link_direct">Online</string>
+    <string name="link_relay">Online</string>
     <string name="link_connecting">Connecting…</string>
     <string name="link_failed">Couldn\'t reach it</string>
-    <string name="link_offline">Not connected</string>
+    <string name="link_offline">Offline</string>
     <string name="quality_excellent">Excellent connection</string>
     <string name="quality_good">Good connection</string>
     <string name="quality_weak">Weak connection</string>
@@ -308,7 +308,7 @@
     <string name="progress_signaled">Asking it to connect back…</string>
     <string name="progress_relay">Connecting through the internet…</string>
     <string name="progress_punching">Finding a faster direct route…</string>
-    <string name="progress_waking">Waking it with a push…</string>
+    <string name="progress_waking">Connecting with a push…</string>
     <string name="progress_asleep">Asleep: it wakes by push when something needs it.</string>
     <string name="progress_failed">Make sure my-domain is open on it and it\'s online.</string>
 
@@ -1087,6 +1087,13 @@
     <string name="search_screen_title">Search</string>
     <string name="search_field">Search devices, messages, notes, files…</string>
     <string name="search_clear">Clear search</string>
+    <string name="settings_search_hint">Search settings</string>
+    <string name="helper_no_prompt_on">Screen sharing without Android\'s prompt: on. Your computers allowed to see this screen start it at once, also while the phone is locked (it wakes, and shows the lock screen until you unlock it from the computer).</string>
+    <string name="helper_no_prompt_off">Screen sharing without Android\'s prompt: off (it can only be turned on from a computer, with adb).</string>
+    <string name="helper_auto_screen">Start screen sharing for my computers</string>
+    <string name="helper_auto_screen_hint">When a computer you allowed to see this screen asks, the helper picks the whole screen and taps Android\'s share prompt for you, while the phone is unlocked. The sharing notification still shows while it watches. Off: you tap the prompt yourself.</string>
+    <string name="location_allow_in_app_info">Tap Permissions, then Location, then Allow.</string>
+    <string name="settings_search_none">No setting matches “%1$s”.</string>
     <string name="search_intro">Finds your devices, messages, notes, the clipboard history, transfers, synced folders, automations, Settings and Help. Only what’s on this phone; nothing is sent anywhere.</string>
     <string name="search_none">Nothing on this phone matches “%1$s”.</string>
     <plurals name="search_results">
@@ -1329,7 +1336,7 @@
     <string name="conn_drop_peer_quit">its app was closed</string>
     <string name="conn_drop_closed">closed by the other side</string>
     <string name="conn_drop_lost">lost</string>
-    <string name="conn_reach_waking">Waking %1$s with a push…</string>
+    <string name="conn_reach_waking">Connecting to %1$s with a push…</string>
     <string name="conn_reach_asleep">%1$s is asleep: it wakes by push when something needs it.</string>
     <string name="conn_reach_unreachable">The push that wakes %1$s couldn’t be sent.</string>
     <string name="dur_ms">%1$d ms</string>
@@ -1882,6 +1889,8 @@
     <string name="health_allowed">%1$s has permissions here</string>
     <string name="perm_section">Permissions</string>
     <string name="perm_screen_switch">Allow %1$s to see this screen</string>
+    <string name="perm_control_always_switch">Let %1$s control this screen</string>
+    <string name="perm_control_always_hint">On: while it sees this screen, %1$s can tap and swipe at once, without “Allow control” each time (the phone helper must be on). Tapping “View only” in the sharing notification turns this off.</string>
     <string name="perm_screen_hint">Off: %1$s sees this screen only when you share it from here. On: it can also ask to watch. Android asks every time either way.</string>
     <string name="perm_ask_screen">%1$s wants to see this screen</string>
     <string name="perm_ask_body">Android asks before anything is shared. Allow once: just this time. Always: whenever it asks (turn it off on its page).</string>
@@ -2313,4 +2322,19 @@
     <string name="remote_kb_nav_full">Nav keys</string>
     <string name="remote_kb_nav_arrows">Arrows only</string>
     <string name="remote_kb_nav_off">No arrows</string>
+    <string name="link_asleep">Asleep</string>
+    <string name="link_waking">Connecting…</string>
+    <string name="route_lan">Direct · Local network</string>
+    <string name="route_direct">Direct · Internet</string>
+    <string name="route_relay">Relay · Encrypted</string>
+    <string name="route_bluetooth">Direct · Bluetooth</string>
+    <string name="wake_button">Connect</string>
+    <string name="wake_via_push">Connecting to %1$s via push…</string>
+    <string name="wake_connected">%1$s is connected.</string>
+    <string name="wake_still_asleep">%1$s is still asleep. Try again in a moment.</string>
+    <string name="wake_no_answer_push">%1$s didn’t answer. It may be switched off or offline.</string>
+    <string name="frequent_title_for">Frequently used on %1$s</string>
+    <string name="gallery_ask_title">Allow photo access</string>
+    <string name="gallery_ask_text">%1$s wants to see your photos. Tap to allow photo access.</string>
+    <string name="gallery_ask_someone">A device</string>
 </resources>

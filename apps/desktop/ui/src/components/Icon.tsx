@@ -11,6 +11,12 @@ import ActivityIcon from "lucide-solid/icons/activity";
 import ListIcon from "lucide-solid/icons/list";
 import ZoomInIcon from "lucide-solid/icons/zoom-in";
 import ZoomOutIcon from "lucide-solid/icons/zoom-out";
+import UnfoldVerticalIcon from "lucide-solid/icons/unfold-vertical";
+import LockOpenIcon from "lucide-solid/icons/lock-open";
+import CopyIcon from "lucide-solid/icons/copy";
+import FoldVerticalIcon from "lucide-solid/icons/fold-vertical";
+import PanelLeftCloseIcon from "lucide-solid/icons/panel-left-close";
+import PanelLeftOpenIcon from "lucide-solid/icons/panel-left-open";
 import RotateCwSquareIcon from "lucide-solid/icons/rotate-cw-square";
 import ChevronDownIcon from "lucide-solid/icons/chevron-down";
 import ChevronRightIcon from "lucide-solid/icons/chevron-right";
@@ -108,6 +114,15 @@ import ServerIcon from "lucide-solid/icons/server";
 import ArrowLeftIcon from "lucide-solid/icons/arrow-left";
 import PlusIcon from "lucide-solid/icons/plus";
 import Volume1Icon from "lucide-solid/icons/volume-1";
+import FlashlightIcon from "lucide-solid/icons/flashlight";
+import SunIcon from "lucide-solid/icons/sun";
+import VibrateIcon from "lucide-solid/icons/vibrate";
+import BellOffIcon from "lucide-solid/icons/bell-off";
+import PlaneIcon from "lucide-solid/icons/plane";
+import RadioTowerIcon from "lucide-solid/icons/radio-tower";
+import SignalIcon from "lucide-solid/icons/signal";
+import Grid3x3Icon from "lucide-solid/icons/grid-3x3";
+import VolumeXIcon from "lucide-solid/icons/volume-x";
 import ImageUpIcon from "lucide-solid/icons/image-up";
 import SquareCheckIcon from "lucide-solid/icons/square-check";
 import SquareIcon from "lucide-solid/icons/square";
@@ -242,7 +257,22 @@ const ICONS = {
   file: FileIcon,
   "zoom-in": ZoomInIcon,
   "zoom-out": ZoomOutIcon,
+  "fit-height": UnfoldVerticalIcon,
+  unlock: LockOpenIcon,
+  copy: CopyIcon,
+  "fit-tile": FoldVerticalIcon,
+  "panel-close": PanelLeftCloseIcon,
+  "panel-open": PanelLeftOpenIcon,
   rotate: RotateCwSquareIcon,
+  flashlight: FlashlightIcon,
+  sun: SunIcon,
+  vibrate: VibrateIcon,
+  "bell-off": BellOffIcon,
+  plane: PlaneIcon,
+  hotspot: RadioTowerIcon,
+  signal: SignalIcon,
+  keypad: Grid3x3Icon,
+  "volume-x": VolumeXIcon,
 } satisfies Record<string, Component<LucideProps>>;
 
 export type IconName = keyof typeof ICONS;

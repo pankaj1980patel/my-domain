@@ -164,6 +164,46 @@ object SecureMode {
         true
     }.onFailure { Log.w(TAG, "write: $it") }.getOrDefault(false)
 
+    private const val PREF_HELPER_ON = "helper_was_on"
+    private const val PREF_HELPER_INSTALL = "helper_on_install"
+
+    /** When this copy of the app was installed (each update changes it). */
+    private fun installedAt(ctx: Context): Long =
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+
+    /** The helper came on: remembered, with this install. */
+    fun noteHelperOn(ctx: Context) {
+        prefs(ctx).edit().putBoolean(PREF_HELPER_ON, true).putLong(PREF_HELPER_INSTALL, installedAt(ctx)).apply()
+    }
+
+    /** The helper went off while this install ran (you in Settings, or
+     *  Secure mode): it stays off after an update too. */
+    fun noteHelperOff(ctx: Context) {
+        // Taken out of Android's list: off on purpose. Still listed: the
+        // process is going away (an update), not the switch.
+        if (!PhoneHelper.enabled(ctx)) prefs(ctx).edit().putBoolean(PREF_HELPER_ON, false).apply()
+    }
+
+    /**
+     * After an update: Android (vivo, for one) takes a reinstalled app out
+     * of the enabled Accessibility services. Put the helper back when it
+     * was on before the update, nobody turned it off, Secure mode isn't
+     * asking for it off, and you granted WRITE_SECURE_SETTINGS (adb).
+     */
+    fun restoreAfterUpdate(ctx: Context) {
+        if (!Flavor.sensitiveServices) return
+        val app = ctx.applicationContext
+        val p = prefs(app)
+        if (!p.getBoolean(PREF_HELPER_ON, false) || wanted(app) || PhoneHelper.enabled(app)) return
+        // Same install: it went off without an update; leave it.
+        if (p.getLong(PREF_HELPER_INSTALL, 0) == installedAt(app)) return
+        if (!canWriteSecure(app)) return
+        if (writeList(app, true)) {
+            Log.i(TAG, "helper back on after an update")
+            p.edit().putLong(PREF_HELPER_INSTALL, installedAt(app)).apply()
+        }
+    }
+
     /** The helper connected: you turned it on (Secure mode ends), unless
      *  Secure mode was asked for while it was still starting (it should
      *  switch off: true). */

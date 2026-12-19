@@ -705,7 +705,7 @@ export default function Settings(props: {
   };
 
   return (
-    <section class="page page-wide">
+    <section class="page page-wide settings-page">
       <header class="page-head">
         <span class="head-tile" aria-hidden="true">
           <Icon name="settings" size={26} tone="blue" />
@@ -716,7 +716,7 @@ export default function Settings(props: {
         </div>
       </header>
 
-      <div class="settings-layout" classList={{ "settings-landing": cat() === null && !searching() }}>
+      <div class="settings-layout" classList={{ "settings-landing": cat() === null && !searching(), "settings-in-cat": cat() !== null && !searching() }}>
         <nav class="settings-nav" aria-label={t("settings.categories")}>
           <input
             type="search"

@@ -9,11 +9,6 @@
 // doesn't have yet (e.g. one added after it was translated) shows in English.
 
 import { en, type Messages } from "./en";
-import { hi } from "./hi";
-import { mr } from "./mr";
-import { gu } from "./gu";
-import { ta } from "./ta";
-import { es } from "./es";
 
 /** Keys with a plain string value. */
 export type Key = { [K in keyof Messages]: Messages[K] extends string ? K : never }[keyof Messages];
@@ -38,7 +33,17 @@ export const LANGUAGES: { id: Lang; name: string }[] = [
   { id: "es", name: "Español" },
 ];
 
-const catalogues: Record<Lang, Catalogue> = { en, hi, mr, gu, ta, es };
+// English is bundled (the fallback for every missing key); the others are
+// separate chunks, fetched only when chosen (initLanguage, before first render).
+const loaders: Record<Lang, () => Promise<Catalogue>> = {
+  en: async () => en,
+  hi: () => import("./hi").then((m) => m.hi),
+  mr: () => import("./mr").then((m) => m.mr),
+  gu: () => import("./gu").then((m) => m.gu),
+  ta: () => import("./ta").then((m) => m.ta),
+  es: () => import("./es").then((m) => m.es),
+};
+const catalogues = loaders;
 const STORAGE_KEY = "md.language";
 
 let lang: Lang = "en";
@@ -70,10 +75,18 @@ export function language(): Lang {
   return lang;
 }
 
-/** Switch language (falls back to English for an unknown code). */
-export function setLanguage(code: string) {
-  lang = code in catalogues ? (code as Lang) : "en";
-  messages = catalogues[lang];
+/** Switch language (falls back to English for an unknown code). Loads the
+ *  catalogue first, so t() stays synchronous. */
+export async function setLanguage(code: string) {
+  const next = code in catalogues ? (code as Lang) : "en";
+  let cat: Catalogue = en;
+  try {
+    cat = await loaders[next]();
+  } catch {
+    /* chunk missing: English */
+  }
+  lang = next;
+  messages = cat;
   plurals = new Intl.PluralRules(lang);
   if (typeof document !== "undefined") document.documentElement.lang = lang;
 }
@@ -93,14 +106,13 @@ export function saveLanguagePref(pref: LangPref) {
  *  (including strings built once at start-up) uses it. */
 export function setLanguagePref(pref: LangPref) {
   saveLanguagePref(pref);
-  setLanguage(pref === "system" ? systemLanguage() : pref);
   location.reload();
 }
 
-// Pick the language before any screen renders.
-{
+/** Load the language in use; await it before the first render. */
+export function initLanguage(): Promise<void> {
   const pref = languagePref();
-  setLanguage(pref === "system" ? systemLanguage() : pref);
+  return setLanguage(pref === "system" ? systemLanguage() : pref);
 }
 
 function fill(s: string, params?: Params): string {

@@ -21,9 +21,11 @@ import { friendlyError } from "../lib/words";
 import { toast } from "./ui";
 import { t, type Key } from "../i18n";
 import { HelpLink } from "../help/HelpLink";
+import { Icon, type IconName } from "./Icon";
 
 export type Perm = "control" | "screen" | "kvm" | "files";
 const PERMS: Perm[] = ["control", "screen", "kvm", "files"];
+const PERM_ICON: Record<Perm, IconName> = { control: "mouse", screen: "screen", kvm: "keyboard", files: "folder-sync" };
 
 /** What `p` allows, in words ("control, see the screen"); "" for nothing. */
 export function permWords(p: PeerPermissions): string {
@@ -33,7 +35,7 @@ export function permWords(p: PeerPermissions): string {
 }
 
 /** Your other computers that can share mouse and keyboard with this one. */
-async function kvmComputers(): Promise<string[]> {
+export async function kvmComputers(): Promise<string[]> {
   try {
     const s = await commands.kvmSettings();
     return s.supported ? s.computers.map((c) => c.node_id) : [];
@@ -69,8 +71,12 @@ export function PermissionsTile(props: { node: string }) {
   const name = () => peerName(props.node);
   const row = (perm: Perm) => (
     <>
-      <label class="switch-row">
-        <span>{t(`perm.${perm}` as Key, { name: name() })}</span>
+      <label class="set-row switch-row">
+        <Icon name={PERM_ICON[perm]} size={20} class="set-icon" />
+        <span class="set-text">
+          <span class="set-label">{t(`perm.${perm}` as Key, { name: name() })}</span>
+          <span class="set-hint">{t(`perm.${perm}Hint` as Key)}</span>
+        </span>
         <input
           type="checkbox"
           role="switch"
@@ -83,7 +89,6 @@ export function PermissionsTile(props: { node: string }) {
           }}
         />
       </label>
-      <p class="muted small">{t(`perm.${perm}Hint` as Key)}</p>
     </>
   );
   return (

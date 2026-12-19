@@ -1,6 +1,8 @@
 package com.mydomain.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -146,7 +148,6 @@ fun DeviceScreen(
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            LabelDot(node)
                             Text(
                                 name, style = MaterialTheme.typography.headlineSmall, color = T.text,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -157,19 +158,15 @@ fun DeviceScreen(
                         DeviceKinds.describe(node).takeIf { it.isNotEmpty() }?.let { Muted(it) }
                         StatusPill(node)
                         (viaText(node) ?: lastSeenText(node))?.let { Muted(it) }
-                        if (s == LinkState.Connecting || s == LinkState.Failed) {
+                        if (s == LinkState.Connecting || s == LinkState.Waking || s == LinkState.Failed) {
                             progressLabel(Core.progress[node])?.let { Muted(it, Modifier.announce()) }
                         }
                     }
                 }
                 FactChips(node)
-                // Asleep? Wake it (Wake-on-LAN), if it said it may be woken.
+                // Not online: Wake (a push, plus the network wake-up for a
+                // computer that allows it).
                 WakeIt(node)
-                if (s == LinkState.Offline || s == LinkState.Failed) {
-                    PrimaryButton(stringResource(R.string.connect), {
-                        scope.launch { try { Core.connect(node) } catch (e: Exception) { toast(friendlyError(e)) } }
-                    }, Modifier.fillMaxWidth())
-                }
                 // About the whole device: its security key changed (refused
                 // until you decide); the health check found something red.
                 KeyChangeBanner(node)
@@ -201,7 +198,9 @@ fun DeviceScreen(
             ) {
                 item(key = "hero") { heroBlock() }
                 item(key = "cards") { QuickActions(node, name, st, available, send, openFeature) }
-                featureRows(node, name, st, features, available, openFeature, grid = !tv, frequent = frequent)
+                // A phone: each section one card of compact rows; no
+                // "Frequently used" (it only repeated the rows below).
+                featureRows(node, name, st, features, available, openFeature, grouped = true)
             }
         }
     }
@@ -218,6 +217,7 @@ private fun LazyListScope.featureRows(
     open: (DeviceFeature, String?) -> Unit,
     grid: Boolean = false,
     frequent: List<DeviceFeature> = emptyList(),
+    grouped: Boolean = false,
 ) {
     var first = true
     if (frequent.isNotEmpty()) {
@@ -263,6 +263,25 @@ private fun LazyListScope.featureRows(
                 style = MaterialTheme.typography.labelLarge, color = T.text2,
             )
         }
+        if (grouped) {
+            item(key = "group:${section.name}") {
+                SoftCard(padding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
+                    here.forEachIndexed { i, f ->
+                        if (i > 0) {
+                            androidx.compose.material3.HorizontalDivider(
+                                Modifier.padding(start = 56.dp, end = 10.dp), thickness = 0.5.dp, color = T.text.copy(alpha = 0.08f),
+                            )
+                        }
+                        val badge = if (f == DeviceFeature.Messages) Attention.newFrom(node) else 0
+                        FeatureLine(
+                            icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
+                            subtitle = featureSummary(f, node, name, st, available), badge = badge,
+                        ) { open(f, null) }
+                    }
+                }
+            }
+            continue
+        }
         if (grid) {
             // A phone: two to a line, so the page is half as long.
             for (pair in here.chunked(2)) {
@@ -297,6 +316,40 @@ private fun LazyListScope.featureRows(
     }
 }
 
+/** One row of a section's card: icon, title, what's in it now (one
+ *  line), the new-message count, and a chevron. The whole row opens it. */
+@Composable
+private fun FeatureLine(
+    icon: Int,
+    hue: Hue,
+    title: String,
+    subtitle: String,
+    badge: Int,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(MaterialTheme.shapes.small)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBubble(icon, hue, 36.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = T.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (badge > 0) {
+            Text(
+                badge.toString(), color = T.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.background(T.primary, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        LIcon(R.drawable.ic_lucide_chevron_right, T.text3, 20.dp)
+    }
+}
+
 /** One large row: the feature's icon, its title, a line saying what's
  *  in it now, and (messages) how many are new. */
 @Composable
@@ -314,12 +367,12 @@ private fun FeatureRow(
             IconBubble(icon, hue, 48.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = T.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = T.text2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (badge > 0) {
                 Text(
-                    badge.toString(), color = T.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                    badge.toString(), color = T.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.background(T.primary, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 2.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -347,12 +400,12 @@ private fun FeatureCard(
             Spacer(Modifier.weight(1f))
             if (badge > 0) {
                 Text(
-                    badge.toString(), color = T.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                    badge.toString(), color = T.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.background(T.primary, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }
-        Text(title, style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = T.text2, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

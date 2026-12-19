@@ -26,8 +26,12 @@ object DeviceKinds {
     @Volatile var own: DeviceKind? = null
         private set
 
-    /** The icon drawn for [node]: the one you chose, else its own. */
-    fun iconOf(node: String): String = DeviceKindPlan.iconOf(DeviceLabels.labels[node]?.icon, kinds[node])
+    /** The icon drawn for [node]: the one you chose, else the core's. */
+    fun iconOf(node: String): String {
+        // The core's icon: what it said it is, else a guess from its name.
+        val auto = Presences.map[node]?.icon?.takeIf { it in DeviceIconShapes.ICONS }
+        return DeviceKindPlan.iconOf(DeviceLabels.labels[node]?.icon, auto?.let { DeviceKind(icon = it) } ?: kinds[node])
+    }
 
     /** "Apple MacBook Pro" for [node]; "" when it never said. */
     fun describe(node: String): String = kinds[node]?.description.orEmpty()

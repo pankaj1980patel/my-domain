@@ -57,9 +57,9 @@ fun KeyChangeBanner(node: String, showDismissed: Boolean = false) {
         border = BorderStroke(1.dp, T.warning),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.key_change_title, name), style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.key_change_title, name), style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.SemiBold)
             if (KeyVerifyPlan.warnVerified(c)) {
-                Text(stringResource(R.string.key_change_was_verified), style = MaterialTheme.typography.bodyMedium, color = T.warning, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.key_change_was_verified), style = MaterialTheme.typography.bodyMedium, color = T.warning, fontWeight = FontWeight.SemiBold)
             }
             Text(stringResource(R.string.key_change_body), style = MaterialTheme.typography.bodyMedium, color = T.text)
             Muted(stringResource(if (c.dismissed) R.string.key_change_dismissed else R.string.key_change_refused, name))
@@ -107,7 +107,7 @@ private fun TrustDialog(c: KeyChangeInfo, name: String, close: () -> Unit, trust
                 Text(
                     stringResource(if (c.wasVerified) R.string.key_change_status_verified else R.string.key_change_status_not_verified),
                     color = if (c.wasVerified) T.warning else T.text,
-                    fontWeight = if (c.wasVerified) FontWeight.Bold else null,
+                    fontWeight = if (c.wasVerified) FontWeight.SemiBold else null,
                 )
                 Text(stringResource(R.string.key_change_compare, name), color = T.text)
             }

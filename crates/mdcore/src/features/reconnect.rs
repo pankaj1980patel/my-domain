@@ -412,6 +412,7 @@ fn progress<P: Platform>(ctx: &NetCtx<P>, node: &str, stage: &str) {
         stage: stage.into(),
         detail: None,
     });
+    crate::features::presence::progress(ctx, node, stage);
 }
 
 /// Something that should bring a link to `node` up happened just now

@@ -66,8 +66,11 @@ export function ComputerNotifsSetting() {
       </h2>
       <Show when={s()}>
         <Show when={s()?.supported} fallback={<p class="muted small">{unsupported()}</p>}>
-          <label class="switch-row">
-            <span>{t("computerNotifs.switch")}</span>
+          <label class="set-row switch-row">
+            <span class="set-text">
+              <span class="set-label">{t("computerNotifs.switch")}</span>
+              <span class="set-hint">{t("computerNotifs.hint")}</span>
+            </span>
             <input
               type="checkbox"
               role="switch"
@@ -76,7 +79,6 @@ export function ComputerNotifsSetting() {
               onChange={(e) => toggle(e.currentTarget.checked)}
             />
           </label>
-          <p class="muted small">{t("computerNotifs.hint")}</p>
           <Show when={s()?.on}>
             <Show when={s()?.error}>
               <p class="cn-error small" role="alert">

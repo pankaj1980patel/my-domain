@@ -9,7 +9,7 @@ import com.mydomain.android.ffi.MdException
 // No protocol names (QUIC, relay, NAT) on screen: those stay on the
 // Developer screen. Mirrors apps/desktop/ui/src/lib/words.ts.
 
-enum class LinkState { Direct, Relay, Connecting, Offline, Failed }
+enum class LinkState { Direct, Relay, Connecting, Waking, Asleep, Offline, Failed }
 
 fun linkState(link: String?, progress: String?): LinkState = when {
     link == "relay" -> LinkState.Relay
@@ -17,17 +17,51 @@ fun linkState(link: String?, progress: String?): LinkState = when {
     progress == "failed" -> LinkState.Failed
     // Didn't answer its push, or closed its link to save battery: not
     // connecting, and not broken either (it wakes when it's needed).
-    progress == "asleep" -> LinkState.Offline
+    progress == "asleep" -> LinkState.Asleep
+    progress == "waking" -> LinkState.Waking
     progress != null && progress != "connected" -> LinkState.Connecting
     else -> LinkState.Offline
 }
 
-fun linkStateOf(node: String): LinkState = linkState(Core.links[node], Core.progress[node])
+/** A device's state: the core's presence (the same on every app), else
+ *  worked out from its link and connect progress until that arrives. */
+fun linkStateOf(node: String): LinkState {
+    val p = Presences.map[node] ?: return linkState(Core.links[node], Core.progress[node])
+    return when (p.state) {
+        "online" -> if (p.route == "relay" || p.route == "bluetooth") LinkState.Relay else LinkState.Direct
+        "connecting" -> LinkState.Connecting
+        "waking" -> LinkState.Waking
+        "asleep" -> LinkState.Asleep
+        // A link the event hasn't caught up with yet still counts.
+        else -> Core.links[node]?.let { if (it == "relay") LinkState.Relay else LinkState.Direct }
+            ?: if (Core.progress[node] == "failed") LinkState.Failed else LinkState.Offline
+    }
+}
+
+/** Reachable now (directly or not). */
+fun isLive(s: LinkState): Boolean = s == LinkState.Direct || s == LinkState.Relay
+
+/** The one line for how [node] is reached now ("Direct · Local network",
+ *  "Relay · Encrypted"); null unless online. */
+fun routeText(node: String): String? {
+    if (!isLive(linkStateOf(node))) return null
+    return when (Presences.map[node]?.route ?: if (Core.links[node] == "relay") "relay" else null) {
+        "lan" -> str(R.string.route_lan)
+        "relay" -> str(R.string.route_relay)
+        "bluetooth" -> str(R.string.route_bluetooth)
+        else -> str(R.string.route_direct)
+    }
+}
+
+/** Is [node]'s route the relay (shown amber)? */
+fun isRelayed(node: String): Boolean = linkStateOf(node) == LinkState.Relay && Presences.map[node]?.route != "bluetooth"
 
 fun linkLabel(s: LinkState): String = when (s) {
     LinkState.Direct -> str(R.string.link_direct)
     LinkState.Relay -> str(R.string.link_relay)
     LinkState.Connecting -> str(R.string.link_connecting)
+    LinkState.Waking -> str(R.string.link_waking)
+    LinkState.Asleep -> str(R.string.link_asleep)
     LinkState.Failed -> str(R.string.link_failed)
     LinkState.Offline -> str(R.string.link_offline)
 }

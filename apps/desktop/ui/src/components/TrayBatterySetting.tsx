@@ -27,8 +27,11 @@ export function TrayBatterySetting() {
 
   return (
     <div class="tray-battery">
-      <label class="switch-row">
-        <span>{t("trayBattery.switch")}</span>
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">{t("trayBattery.switch")}</span>
+          <span class="set-hint">{t("trayBattery.hint")}</span>
+        </span>
         <input
           type="checkbox"
           role="switch"
@@ -37,7 +40,6 @@ export function TrayBatterySetting() {
           onChange={(e) => save({ on: e.currentTarget.checked })}
         />
       </label>
-      <p class="muted small">{t("trayBattery.hint")}</p>
       <Show when={s()?.on}>
         <div class="tray-battery-more">
           <Show when={(s()?.phones.length ?? 0) > 1}>
@@ -60,8 +62,11 @@ export function TrayBatterySetting() {
           <Show when={!s()?.phones.length}>
             <p class="muted small">{t("trayBattery.noPhone")}</p>
           </Show>
-          <label class="switch-row">
-            <span>{t("trayBattery.badge")}</span>
+          <label class="set-row switch-row">
+            <span class="set-text">
+              <span class="set-label">{t("trayBattery.badge")}</span>
+              <span class="set-hint">{t("trayBattery.badgeHint")}</span>
+            </span>
             <input
               type="checkbox"
               role="switch"
@@ -69,7 +74,6 @@ export function TrayBatterySetting() {
               onChange={(e) => save({ badge: e.currentTarget.checked })}
             />
           </label>
-          <p class="muted small">{t("trayBattery.badgeHint")}</p>
         </div>
       </Show>
     </div>

@@ -255,7 +255,7 @@ private fun ConflictTag() {
     Text(
         stringResource(R.string.notes_conflict_tag),
         Modifier.background(T.warning.copy(alpha = 0.25f), MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 1.dp),
-        style = MaterialTheme.typography.labelSmall, color = T.text, fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.labelSmall, color = T.text, fontWeight = FontWeight.SemiBold,
     )
 }
 
@@ -578,7 +578,7 @@ private fun RemindSection(
                         else -> stringResource(R.string.notes_remind_at, whenText)
                     },
                     style = MaterialTheme.typography.bodyMedium, color = T.text,
-                    fontWeight = if (due) FontWeight.Bold else null,
+                    fontWeight = if (due) FontWeight.SemiBold else null,
                 )
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

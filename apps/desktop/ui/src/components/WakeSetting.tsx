@@ -48,8 +48,11 @@ export function WakeSetting() {
         {t("wake.title")}
         <HelpLink topic="wake" />
       </h2>
-      <label class="switch-row">
-        <span>{t("wake.switch")}</span>
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">{t("wake.switch")}</span>
+          <span class="set-hint">{t("wake.switchHint")}</span>
+        </span>
         <input
           type="checkbox"
           role="switch"
@@ -58,7 +61,6 @@ export function WakeSetting() {
           onChange={(e) => toggle(e.currentTarget.checked)}
         />
       </label>
-      <p class="muted small">{t("wake.switchHint")}</p>
       <p class="muted small">{t(osHint())}</p>
       <Show when={s()?.womp != null}>
         <p class={s()?.womp ? "wake-ok small" : "wake-warn small"} role={s()?.womp ? undefined : "alert"}>

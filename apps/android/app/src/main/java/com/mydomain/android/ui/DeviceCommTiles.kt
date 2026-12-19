@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -205,7 +206,7 @@ internal fun ChatTile(node: String, found: Long? = null) {
                                 .align(if (m.incoming) Alignment.CenterStart else Alignment.CenterEnd)
                                 .widthIn(max = maxWidth * 0.75f)
                                 .alpha(if (waiting) 0.7f else 1f)
-                                .background(if (m.incoming) T.surface2 else T.primary, shape)
+                                .background(if (m.incoming) { if (T.glass) Color.White.copy(alpha = 0.075f) else T.surface2 } else { if (T.glass) Color(0xCC285EE4) else T.primary }, shape)
                                 .padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 4.dp),
                         ) {
                             Text(m.text, color = ink, style = MaterialTheme.typography.bodyMedium)
@@ -240,14 +241,14 @@ internal fun ChatTile(node: String, found: Long? = null) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
             // A rounded pill that grows to a few lines.
             OutlinedTextField(
-                text, { text = it }, Modifier.weight(1f),
+                text, { text = it }, Modifier.weight(1f).focusHalo(24.dp),
                 placeholder = { Text(stringResource(R.string.chat_hint)) },
                 maxLines = 5,
                 shape = RoundedCornerShape(24.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = T.accent, unfocusedBorderColor = T.controlBorder,
+                    focusedBorderColor = focusEdge, unfocusedBorderColor = T.controlBorder,
                     cursorColor = T.accent,
-                    focusedContainerColor = T.surface2, unfocusedContainerColor = T.surface2,
+                    focusedContainerColor = focusFill, unfocusedContainerColor = T.surface2,
                     focusedTextColor = T.text, unfocusedTextColor = T.text,
                     focusedPlaceholderColor = T.text3, unfocusedPlaceholderColor = T.text3,
                 ),

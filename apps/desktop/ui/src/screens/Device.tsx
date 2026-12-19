@@ -3,6 +3,7 @@
 import DeviceArt, { frameOf } from "../components/DeviceArt";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
+import { subscribeMedia } from "../lib/mediaStream";
 import { commands } from "../bindings";
 import {
   cancelFile,
@@ -38,7 +39,7 @@ import {
   runAction,
   sendMessage,
   setClipSync,
-  shareNotification,
+  sendNotificationTo,
   setState,
   state,
   toggleApp,
@@ -52,8 +53,8 @@ import {
   type Transfer,
   unwrap,
 } from "../lib/core";
-import { fileFailReason, friendlyError, humanSize, presenceLabel, presenceTone, progressLabel, routeOf, timeAgo, clockTime, shortDate } from "../lib/words";
-import { Gate, linkStateOf, RouteChip, toast } from "../components/ui";
+import { fileFailReason, friendlyError, humanSize, presenceLabel, presenceTone, progressLabel, timeAgo, clockTime, shortDate } from "../lib/words";
+import { Gate, linkStateOf, routeFor, RouteChip, toast } from "../components/ui";
 import { DeviceLabelForm } from "../components/DeviceLabel";
 import KeyChangeBanner from "../components/KeyChangeBanner";
 import { deviceProblems } from "../lib/health";
@@ -62,10 +63,11 @@ import { t, tn, type Key } from "../i18n";
 import { MenuButton, type MenuItem } from "../components/Menu";
 import { Tabs, panelProps } from "../components/Tabs";
 import { Icon, type IconName, type Tone } from "../components/Icon";
+import { PhoneAdbInfo, PhoneUnlock } from "../components/PhoneUnlock";
+import { CtlRow, CtlSwitch } from "../components/CtlRow";
 import { quickGetClipboard, quickRing, quickSendClipboard, quickSendFile, quickSendFolder } from "../lib/quickActions";
 import Overview from "./device/Overview";
 import { osName } from "../lib/deviceInfo";
-import { howLabel } from "../lib/health";
 import { focusSoon, rememberFocus, trapTab } from "../lib/a11y";
 import PhotosTile from "./device/PhotosTile";
 import BrowseTile from "./device/BrowseTile";
@@ -83,7 +85,7 @@ import ComputerAudioTile from "./device/ComputerAudioTile";
 import CameraTile from "./device/CameraTile";
 import InsertTile from "./device/InsertTile";
 import NowPlayingTile from "./device/NowPlayingTile";
-import WakeButton from "./device/WakeButton";
+import { WakeButton } from "../components/WakeButton";
 import ConnectionTile from "./device/ConnectionTile";
 import { NearbyBadge } from "../components/NearbyBadge";
 import { moveOnto, moveStep, pageKind, type PageKind, type TileDef } from "../lib/pageLayout";
@@ -233,7 +235,7 @@ const TILES: TileDef[] = [
   // What this device may do here: control this computer, see its screen,
   // take over its mouse and keyboard (all off until allowed).
   { id: "permissions", icon: "shield", tab: "settings", title: () => t("perm.title"), render: (n) => <PermissionsTile node={n} /> },
-  { id: "notify", icon: "send", tab: "messages", title: () => t("notify.title"), render: () => <NotifyTile /> },
+  { id: "notify", icon: "send", tab: "messages", title: () => t("notify.title"), render: (n) => <NotifyTile node={n} /> },
   { id: "apps", icon: "apps", tab: "messages", title: () => t("apps.title"), wide: true, render: (n) => <AppsTile node={n} /> },
 ];
 
@@ -399,22 +401,20 @@ export default function Device(props: {
   );
   const battery = () => state.status[props.node]?.battery;
   const network = () => {
-    const ssid = state.status[props.node]?.wifiSsid;
-    if (ssid) return ssid;
-    const how = seen()?.how;
-    return live() && how && how !== "none" ? howLabel(how) : "";
+    // Only the Wi-Fi's name: how it's reached is the route line's.
+    return state.status[props.node]?.wifiSsid ?? "";
   };
   // One word for its presence (the pill and the line say the same), and
   // the route beside it when live.
   const statusTone = () => presenceTone(s());
-  const route = () => routeOf(s(), seen()?.how);
-  const lastSeen = () => (!live() && seen()?.ago != null ? t("map.lastSeen", { ago: timeAgo(Date.now() - seen()!.ago! * 1000) }) : "");
+  const route = () => routeFor(props.node);
+  const lastSeenS = () => state.presence[props.node]?.last_seen_ago_s ?? seen()?.ago ?? null;
+  const lastSeen = () => (!live() && lastSeenS() != null ? t("map.lastSeen", { ago: timeAgo(Date.now() - lastSeenS()! * 1000) }) : "");
   // Asleep / not reached: what it means, behind a "?" (not a paragraph).
   const why = () => (s() === "asleep" ? t("progress.asleep") : s() === "failed" ? progressLabel("failed") : null);
-  // Can it be woken (Wake-on-LAN)? Then Wake leads while it's not live.
-  const [canWake, setCanWake] = createSignal(false);
-  createEffect(on(() => [props.node, state.status[props.node]] as const, ([n]) => commands.canWake(n).then(setCanWake, () => setCanWake(false))));
-  const wakeLeads = () => canWake() && !live();
+  // Not online: Wake leads (lib/wake.ts: a push, and the network wake-up
+  // for a computer that allows it).
+  const wakeLeads = () => !live();
   const mockMenu = import.meta.env.MODE === "mock" && new URLSearchParams(location.search).get("menu") === "1";
 
   // Ask for its battery whenever this page opens (answer: device-status-event).
@@ -449,23 +449,16 @@ export default function Device(props: {
           </button>
           {/* The hero: the device's picture, its name, how it's linked, a
               few facts; the link control, Quick actions and "more". */}
-          {/* Full on Overview; on every other tab one slim line: small
-              picture, name, status, Quick actions and "⋯". */}
-          <header class="device-hero" classList={{ "device-hero-slim": current() !== "overview" }}>
+          {/* One slim line on every tab: small picture, name, status,
+              Quick actions (not on Overview: it has its card) and "⋯".
+              The tab's content gets the room. */}
+          <header class="device-hero device-hero-slim">
             {/* The device as it looks: its frame with its wallpaper. */}
             <div class="device-art">
               <DeviceArt
                 node={props.node}
                 icon={peerIcon(props.node)}
-                size={
-                  current() !== "overview"
-                    ? ["laptop", "monitor"].includes(frameOf(peerIcon(props.node)))
-                      ? 30
-                      : 48
-                    : ["laptop", "monitor"].includes(frameOf(peerIcon(props.node)))
-                      ? 104
-                      : "large"
-                }
+                size={["laptop", "monitor"].includes(frameOf(peerIcon(props.node))) ? 30 : 48}
                 title={peerName(props.node)}
               />
             </div>
@@ -520,7 +513,8 @@ export default function Device(props: {
                     {network()}
                   </span>
                 </Show>
-                <Show when={battery() !== undefined}>
+                {/* Overview's status card shows the battery; say it once. */}
+                <Show when={battery() !== undefined && current() !== "overview"}>
                   <span class="chip" classList={{ "chip-red": battery()! <= 15 }}>
                     <Icon name="battery" size={15} />
                     {battery()}%
@@ -529,18 +523,13 @@ export default function Device(props: {
               </div>
             </div>
             <div class="hero-side">
-              {/* Asleep? Wake leads, if it said it may be woken. */}
-              <WakeButton node={props.node} />
-              <MenuButton
-                label={presenceLabel(s())}
-                labelled
-                triggerClass={`btn btn-soft hero-link tone-${statusTone()}`}
-                items={linkMenu()}
-              >
-                <span class="hero-dot" aria-hidden="true" />
-                {presenceLabel(s())}
-                <Icon name="chevron-down" size={16} />
-              </MenuButton>
+              {/* Not online: Wake leads. Online: the link's options behind
+                  one icon (its state is the status line's). */}
+              <Show when={live()} fallback={<WakeButton node={props.node} class="btn btn-primary wake-btn" />}>
+                <MenuButton label={t("dash.connection")} triggerClass="btn btn-soft btn-icon hero-link" items={linkMenu()}>
+                  <Icon name="connect" />
+                </MenuButton>
+              </Show>
               {/* One primary: Actions on every tab but Overview (which has
                   its Quick actions card), unless Wake leads. */}
               <Show when={current() !== "overview"}>
@@ -575,6 +564,7 @@ export default function Device(props: {
             <div class="health-banner" role="status">
               <span>{t("health.deviceBanner")}</span>
               <button class="btn btn-soft btn-sm" onClick={() => props.onHealth?.()}>
+                <Icon name="health" />
                 {t("health.open")}
               </button>
             </div>
@@ -782,11 +772,13 @@ function ArrangePage(props: {
       <div class="arrange-bar">
         <h2>{t("layout.title")}</h2>
         <p class="muted small">{t("layout.hint")}</p>
-        <label class="switch-row">
-          <span>{t("layout.onlyThis")}</span>
+        <label class="set-row switch-row">
+          <span class="set-text">
+            <span class="set-label">{t("layout.onlyThis")}</span>
+            <span class="set-hint">{onlyThis() ? t("layout.onlyThisOn", { name: name() }) : allOfKind()}</span>
+          </span>
           <input type="checkbox" role="switch" checked={onlyThis()} onChange={(e) => setOnlyThis(e.currentTarget.checked)} />
         </label>
-        <p class="muted small">{onlyThis() ? t("layout.onlyThisOn", { name: name() }) : allOfKind()}</p>
         <div class="row">
           <button
             class="btn btn-ghost btn-sm"
@@ -794,10 +786,12 @@ function ArrangePage(props: {
             disabled={view().scope === "default"}
             onClick={reset}
           >
+            <Icon name="refresh" />
             {t("layout.reset")}
           </button>
           <span class="grow" />
           <button class="btn btn-primary btn-sm" onClick={props.onDone}>
+            <Icon name="check" />
             {t("layout.done")}
           </button>
         </div>
@@ -847,6 +841,7 @@ function ArrangePage(props: {
                     aria-label={t("layout.upLabel", { tile: title(id) })}
                     onClick={() => step(id, -1, ".arrange-up")}
                   >
+                    <Icon name="chevron-down" class="icon-flip" />
                     {t("layout.up")}
                   </button>
                   <button
@@ -855,6 +850,7 @@ function ArrangePage(props: {
                     aria-label={t("layout.downLabel", { tile: title(id) })}
                     onClick={() => step(id, 1, ".arrange-down")}
                   >
+                    <Icon name="chevron-down" />
                     {t("layout.down")}
                   </button>
                   <span class="grow" />
@@ -863,6 +859,7 @@ function ArrangePage(props: {
                     aria-label={t("layout.hideLabel", { tile: title(id) })}
                     onClick={() => hide(id)}
                   >
+                    <Icon name="eye-off" />
                     {t("layout.hide")}
                   </button>
                 </div>
@@ -884,6 +881,7 @@ function ArrangePage(props: {
                     aria-label={t("layout.showLabel", { tile: title(id) })}
                     onClick={() => show(id)}
                   >
+                    <Icon name="eye" />
                     {t("layout.show")}
                   </button>
                 </li>
@@ -1075,6 +1073,13 @@ export function ChatTile(props: { node: string }) {
       <div class="tile-head">
         {/* Named by the tab or sub-tab around it: kept for screen readers. */}
         <h2>{t("chat.title")}</h2>
+        {/* Where the messages are kept, on the head's free side. */}
+        <Show when={chatKeep()}>
+          <p class="muted small chat-kept">
+            <Icon name="lock" size={14} />
+            {t("chat.kept")}
+          </p>
+        </Show>
         {/* Clear is destructive: in the card's "⋯", asked first. */}
         <Show when={thread().length > 0}>
           <MenuButton
@@ -1141,9 +1146,6 @@ export function ChatTile(props: { node: string }) {
           </For>
         </Show>
       </div>
-      <Show when={chatKeep()}>
-        <p class="muted small chat-kept">{t("chat.kept")}</p>
-      </Show>
       <form class="composer" onSubmit={send}>
         <textarea
           ref={field}
@@ -1188,16 +1190,20 @@ export function NotificationsTile(props: { node: string }) {
         </ul>
         <p class="muted small">{t("notifications.hint")}</p>
       </Show>
-      <label class="switch-row">
-        <span>{t("notifications.privateMode")}</span>
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">{t("notifications.privateMode")}</span>
+          <span class="set-hint">{t("notifications.privateModeHint")}</span>
+        </span>
         <input type="checkbox" role="switch" checked={prefs().private_mode} onChange={(e) => change({ ...prefs(), private_mode: e.currentTarget.checked })} />
       </label>
-      <p class="muted small">{t("notifications.privateModeHint")}</p>
-      <label class="switch-row">
-        <span>{t("notifications.onlyLocked")}</span>
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">{t("notifications.onlyLocked")}</span>
+          <span class="set-hint">{t("notifications.onlyLockedHint")}</span>
+        </span>
         <input type="checkbox" role="switch" checked={prefs().only_locked} onChange={(e) => change({ ...prefs(), only_locked: e.currentTarget.checked })} />
       </label>
-      <p class="muted small">{t("notifications.onlyLockedHint")}</p>
     </article>
   );
 }
@@ -1286,6 +1292,7 @@ function NotificationGroup(props: { g: NotifGroup }) {
         </Show>
         <Show when={props.g.app}>
           <button class="btn btn-ghost btn-sm" onClick={mute} aria-label={t("history.muteLabel", { app: props.g.app })}>
+            <Icon name="volume-low" />
             {t("history.mute")}
           </button>
         </Show>
@@ -1295,6 +1302,7 @@ function NotificationGroup(props: { g: NotifGroup }) {
           onClick={dismissAll}
           aria-label={t("notifications.dismissLabel", { title: title() })}
         >
+          <Icon name="close" />
           {t("notifications.dismiss")}
         </button>
       </div>
@@ -1342,6 +1350,7 @@ function NotificationGroup(props: { g: NotifGroup }) {
             aria-label={t("notifications.replyLabel", { title: title() })}
           />
           <button class="btn btn-soft" type="submit" disabled={busy() || !reply().trim()}>
+            <Icon name="send" />
             {t("notifications.reply")}
           </button>
         </form>
@@ -1429,6 +1438,7 @@ function ClipboardTile(props: { node: string }) {
                       .catch((err) => toast(friendlyError(err), "error"))
                   }
                 >
+                  <Icon name="clipboard" />
                   {t("clipboard.copy")}
                 </button>
               </li>
@@ -1468,7 +1478,13 @@ function ScreenTile(props: { node: string }) {
   const [watching, setWatching] = createSignal(false);
   const [hasFrame, setHasFrame] = createSignal(false);
   const [full, setFull] = createSignal(false);
-  const [control, setControl] = createSignal(false);
+  // "Control" (a phone's screen): kept per device between shares.
+  const controlKey = `screen.control.${props.node}`;
+  const [control, setControlNow] = createSignal(localStorage.getItem(controlKey) === "1");
+  const setControl = (on: boolean) => {
+    setControlNow(on);
+    localStorage.setItem(controlKey, on ? "1" : "0");
+  };
   // The picture's zoom (1: fits) and whether it's wider than tall (a phone
   // turned sideways, or a computer): wide pictures take the page's width.
   const [zoom, setZoom] = createSignal(1);
@@ -1484,6 +1500,43 @@ function ScreenTile(props: { node: string }) {
     if (watching()) watch(true).catch(() => {});
   };
   const [landscape, setLandscape] = createSignal(false);
+  // "Use the full height": the picture as tall as the page's visible area
+  // (below the tools), kept between visits. [tallH]: that height, measured.
+  const [tall, setTall] = createSignal(localStorage.getItem("screen.tall") === "1");
+  const [tallH, setTallH] = createSignal(0);
+  // It covers the page's whole area (top of the window to the bottom, the
+  // sidebar left in view): [tallLeft] is where that area starts.
+  const [tallLeft, setTallLeft] = createSignal(0);
+  let tallObserver: ResizeObserver | undefined;
+  const measureTall = () => {
+    if (!stage) return;
+    const area = stage.closest("main") ?? document.documentElement;
+    setTallLeft(Math.round(area.getBoundingClientRect().left));
+    const tools = stage.querySelector<HTMLElement>(".screen-tools")?.offsetHeight ?? 0;
+    const keys = stage.querySelector<HTMLElement>(".screen-keys")?.offsetHeight ?? 0;
+    setTallH(Math.max(240, window.innerHeight - tools - keys - 48));
+  };
+  const toggleTall = () => {
+    const on = !tall();
+    setTall(on);
+    localStorage.setItem("screen.tall", on ? "1" : "0");
+    if (on) measureTall();
+  };
+  {
+    const onResize = () => tall() && measureTall();
+    window.addEventListener("resize", onResize);
+    // The sidebar collapsing or expanding moves the page's left edge.
+    tallObserver = new ResizeObserver(onResize);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && tall() && !full()) toggleTall();
+    };
+    window.addEventListener("keydown", onKey);
+    onCleanup(() => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("keydown", onKey);
+      tallObserver?.disconnect();
+    });
+  }
   let canvas: HTMLCanvasElement | undefined;
   let scroller: HTMLDivElement | undefined;
   /** The picture's width at zoom 1, measured as it leaves 1. */
@@ -1517,9 +1570,7 @@ function ScreenTile(props: { node: string }) {
   // from here (while it shares); and Control is on here.
   const phoneCanControl = () => isPhone() && !!st()?.screenSend && !!st()?.helper && !!st()?.screenControl;
   const phoneControl = () => phoneCanControl() && control();
-  createEffect(() => {
-    if (!phoneCanControl()) setControl(false);
-  });
+
 
   const send = (events: object[]) =>
     commands.sendInput(props.node, JSON.stringify(events)).then((r) => {
@@ -1694,43 +1745,21 @@ function ScreenTile(props: { node: string }) {
   const phoneKey = (key: "back" | "home" | "recents") =>
     runAction(props.node, "key", { key }).catch((err) => toast(friendlyError(err), "error"));
 
-  // Draw each snapshot as it comes; a newer one replaces it before it's
-  // drawn if pictures arrive faster than they decode.
+  // What is drawn next: the newest picture or video frame only (one that
+  // arrives before the next display frame replaces it, and is let go), drawn
+  // once per display frame.
   let latest = 0;
-  // The computer's pointer: the pictures leave it out and say where it is
-  // apart (`screen-cursor`, many times a second); drawn over the picture.
-  let shownImg: HTMLImageElement | VideoFrame | undefined;
-  let pointer: { x: number; y: number } | undefined;
-  const paint = () => {
-    const g = canvas?.getContext("2d");
-    if (!canvas || !g || !shownImg) return;
-    g.drawImage(shownImg, 0, 0);
-    if (!pointer) return;
-    const s = Math.max(14, canvas.width / 70);
-    const x = (pointer.x / 10000) * canvas.width;
-    const y = (pointer.y / 10000) * canvas.height;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x, y + s);
-    g.lineTo(x + s * 0.28, y + s * 0.74);
-    g.lineTo(x + s * 0.48, y + s * 1.1);
-    g.lineTo(x + s * 0.62, y + s * 1.03);
-    g.lineTo(x + s * 0.44, y + s * 0.68);
-    g.lineTo(x + s * 0.72, y + s * 0.68);
-    g.closePath();
-    g.fillStyle = "#fff";
-    g.strokeStyle = "#000";
-    g.lineWidth = Math.max(1, s / 12);
-    g.fill();
-    g.stroke();
-  };
-  /** Show a picture or a video frame of `w` x `h` (the one before, if a
-   *  video frame, is let go). */
-  const show = (pic: HTMLImageElement | VideoFrame, w: number, h: number) => {
-    if (!canvas) {
-      if (pic instanceof VideoFrame) pic.close();
-      return;
-    }
+  let pending: ImageBitmap | VideoFrame | undefined;
+  let raf = 0;
+  const release = (pic: ImageBitmap | VideoFrame | undefined) => pic?.close();
+  const flush = () => {
+    raf = 0;
+    const pic = pending;
+    pending = undefined;
+    if (!pic) return;
+    const w = pic instanceof VideoFrame ? pic.displayWidth : pic.width;
+    const h = pic instanceof VideoFrame ? pic.displayHeight : pic.height;
+    if (!canvas) return release(pic);
     if (canvas.width !== w || canvas.height !== h) {
       // Turned: zoom starts again from fitting.
       const turned = canvas.width > canvas.height !== w > h;
@@ -1739,19 +1768,61 @@ function ScreenTile(props: { node: string }) {
       setLandscape(w > h);
       if (turned) setZoom(1);
     }
-    if (shownImg instanceof VideoFrame && shownImg !== pic) shownImg.close();
-    shownImg = pic;
-    paint();
-    setHasFrame(true);
+    canvas.getContext("2d")?.drawImage(pic, 0, 0);
+    release(pic);
+    if (!hasFrame()) setHasFrame(true);
+    placePointer();
   };
-  const draw = (jpeg: string) => {
+  /** Show a picture or a video frame (the one waiting, if any, is let go). */
+  const show = (pic: ImageBitmap | VideoFrame) => {
+    release(pending);
+    pending = pic;
+    if (!raf) raf = requestAnimationFrame(flush);
+  };
+  // The computer's pointer: the pictures leave it out and say where it is
+  // apart (`screen-cursor`, many times a second); an element over the
+  // picture, moved without drawing the picture again.
+  let pointer: { x: number; y: number } | undefined;
+  let pointerEl: HTMLDivElement | undefined;
+  let pointerRaf = 0;
+  const placePointer = () => {
+    pointerRaf = 0;
+    if (!pointerEl) return;
+    if (!pointer || !canvas || !canvas.width) {
+      pointerEl.style.display = "none";
+      return;
+    }
+    // Canvas pixels to the picture's size on screen.
+    const k = canvas.clientWidth / canvas.width;
+    const size = Math.max(14, canvas.width / 70) * k * 1.2;
+    pointerEl.style.display = "block";
+    pointerEl.style.width = `${size}px`;
+    pointerEl.style.height = `${size}px`;
+    pointerEl.style.transform = `translate(${canvas.offsetLeft + (pointer.x / 10000) * canvas.clientWidth}px, ${
+      canvas.offsetTop + (pointer.y / 10000) * canvas.clientHeight
+    }px)`;
+  };
+  const schedulePointer = () => {
+    if (!pointerRaf) pointerRaf = requestAnimationFrame(placePointer);
+  };
+  // Zooming or resizing moves the picture under the pointer.
+  createEffect(() => {
+    zoom();
+    schedulePointer();
+  });
+  // The canvas comes and goes with the watch.
+  const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedulePointer);
+  onCleanup(() => ro?.disconnect());
+  const setCanvas = (el: HTMLCanvasElement) => {
+    canvas = el;
+    ro?.observe(el);
+  };
+  const draw = (jpeg: Uint8Array) => {
     const n = ++latest;
-    const img = new Image();
-    img.onload = () => {
-      if (n !== latest || !canvas) return;
-      show(img, img.naturalWidth, img.naturalHeight);
-    };
-    img.src = `data:image/jpeg;base64,${jpeg}`;
+    createImageBitmap(new Blob([jpeg as BlobPart], { type: "image/jpeg" })).then(
+      (bmp) => (n !== latest || !watching() ? bmp.close() : show(bmp)),
+      () => {},
+    );
   };
 
   // A phone's screen as video (H.264), decoded by the system's own decoder
@@ -1765,7 +1836,7 @@ function ScreenTile(props: { node: string }) {
   let askedKeyAt = 0;
   const askKey = () => {
     const now = Date.now();
-    if (now - askedKeyAt < 500) return;
+    if (now - askedKeyAt < 300) return;
     askedKeyAt = now;
     commands.screenAskKeyFrame(props.node).catch(() => {});
   };
@@ -1776,21 +1847,25 @@ function ScreenTile(props: { node: string }) {
     needKey = true;
     lastSeq = -1;
   };
-  const playVideo = (p: { seq: number; key: boolean; data: string }) => {
-    const gap = lastSeq >= 0 && p.seq !== lastSeq + 1;
-    lastSeq = p.seq;
+  const playVideo = (f: { seq: number; key: boolean; data: Uint8Array }) => {
+    const gap = lastSeq >= 0 && f.seq !== ((lastSeq + 1) >>> 0);
+    lastSeq = f.seq;
     if (gap) needKey = true;
-    if (needKey && !p.key) return askKey();
-    const bytes = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0));
-    if (p.key) {
-      const codec = avcCodec(bytes);
+    if (needKey && !f.key) return askKey();
+    // Behind: a delta now only adds delay. Skip to the next key frame.
+    if (!f.key && decoder && decoder.decodeQueueSize > 2) {
+      needKey = true;
+      return askKey();
+    }
+    if (f.key) {
+      const codec = avcCodec(f.data);
       if (!codec) return askKey();
       if (!decoder || decoder.state === "closed" || codec !== decoderCodec) {
         if (decoder && decoder.state !== "closed") decoder.close();
         decoder = new VideoDecoder({
           output: (frame) => {
             if (!watching()) return frame.close();
-            show(frame, frame.displayWidth, frame.displayHeight);
+            show(frame);
           },
           error: () => {
             decoder = undefined;
@@ -1805,7 +1880,7 @@ function ScreenTile(props: { node: string }) {
     }
     if (!decoder || decoder.state !== "configured") return askKey();
     try {
-      decoder.decode(new EncodedVideoChunk({ type: p.key ? "key" : "delta", timestamp: p.seq * 1000, data: bytes }));
+      decoder.decode(new EncodedVideoChunk({ type: f.key ? "key" : "delta", timestamp: f.seq * 1000, data: f.data }));
       needKey = false;
     } catch {
       needKey = true;
@@ -1833,30 +1908,33 @@ function ScreenTile(props: { node: string }) {
     setFull(false);
     restoreFull = undefined;
     if (wasFull) focusSoon(() => toggleButton);
-    setControl(false);
     latest++;
     closeDecoder();
-    if (shownImg instanceof VideoFrame) shownImg.close();
-    shownImg = undefined;
+    release(pending);
+    pending = undefined;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
     pointer = undefined;
+    placePointer();
   };
   const start = async () => {
     if (watching()) return;
     try {
       unlisten.push(
-        await listen<{ from: string; jpeg: string }>("screen-frame", (e) => {
-          if (e.payload.from !== props.node) return;
-          // Back to pictures (someone else watching doesn't play video).
-          if (decoder) closeDecoder();
-          draw(e.payload.jpeg);
-        }),
-        await listen<{ from: string; seq: number; key: boolean; data: string }>("screen-video", (e) => {
-          if (e.payload.from === props.node) playVideo(e.payload);
+        subscribeMedia((f) => {
+          if (f.from !== props.node) return;
+          if (f.kind === 1) {
+            // Back to pictures (someone else watching doesn't play video).
+            if (decoder) closeDecoder();
+            draw(f.data);
+          } else if (f.kind === 2 || f.kind === 3) {
+            playVideo({ seq: f.seq, key: f.kind === 3, data: f.data });
+          }
         }),
         await listen<{ from: string; x: number; y: number }>("screen-cursor", (e) => {
           if (e.payload.from !== props.node) return;
           pointer = { x: e.payload.x, y: e.payload.y };
-          paint();
+          schedulePointer();
         }),
         // The phone stopped sharing (its Stop, its screen went off, ...).
         await listen<{ from: string; on: boolean }>("screen-offer", (e) => {
@@ -1925,14 +2003,35 @@ function ScreenTile(props: { node: string }) {
   const title = () => (isPhone() ? t("phoneScreen.title") : t("screen.title"));
   return (
     <article class="tile" classList={{ "tile-wide": watching() && (landscape() || zoom() > 1) }}>
-      <h2>{title()}</h2>
+      <div class="tile-head">
+        <h2>{title()}</h2>
+        <Show when={isPhone()}>
+          <PhoneAdbInfo />
+        </Show>
+      </div>
       <p class="muted small">{isPhone() ? t("phoneScreen.hint") : t("screen.hint")}</p>
+      {/* Locked: unlock it from here first (also while watching). */}
+      <Show when={isPhone() && st()?.locked && st()?.actions.includes("unlock")}>
+        <PhoneUnlock node={props.node} />
+      </Show>
       <Show when={watching()}>
         <NearbyBadge node={props.node} />
         <div
           class="screen-stage"
-          classList={{ "screen-stage-full": full() }}
-          ref={stage}
+          classList={{ "screen-stage-full": full(), "screen-stage-tall": tall() && !full() && tallH() > 0 }}
+          style={
+            tall() && !full() && tallH() > 0
+              ? { "--screen-tall-h": `${tallH()}px`, "--screen-tall-left": `${tallLeft()}px` }
+              : undefined
+          }
+          ref={(el) => {
+            stage = el;
+            requestAnimationFrame(() => {
+              const area = el.closest("main");
+              if (area) tallObserver?.observe(area);
+              if (tall()) measureTall();
+            });
+          }}
           role={full() ? "dialog" : undefined}
           aria-modal={full() ? "true" : undefined}
           aria-label={full() ? title() : undefined}
@@ -1943,9 +2042,11 @@ function ScreenTile(props: { node: string }) {
               <strong>{title()}</strong>
               <span class="grow" />
               <button class="btn btn-ghost btn-sm" ref={exitFullButton} onClick={exitFull}>
+                <Icon name="zoom-out" />
                 {t("phoneScreen.exitFull")}
               </button>
               <button class="btn btn-ghost btn-sm" onClick={stop}>
+                <Icon name="close" />
                 {t("screen.stop")}
               </button>
             </div>
@@ -1982,6 +2083,17 @@ function ScreenTile(props: { node: string }) {
               >
                 <Icon name="zoom-in" size={18} />
               </button>
+              <Show when={!full()}>
+                <button
+                  class="btn btn-ghost btn-sm btn-icon"
+                  aria-label={t(tall() ? "phoneScreen.tallOff" : "phoneScreen.tall")}
+                  title={t(tall() ? "phoneScreen.tallOff" : "phoneScreen.tall")}
+                  aria-pressed={tall()}
+                  onClick={toggleTall}
+                >
+                  <Icon name={tall() ? "fit-tile" : "fit-height"} size={18} />
+                </button>
+              </Show>
               <Show when={canRotate()}>
                 <button
                   class="btn btn-ghost btn-sm btn-icon"
@@ -2034,7 +2146,7 @@ function ScreenTile(props: { node: string }) {
             ref={scroller}
           >
           <canvas
-            ref={canvas}
+            ref={setCanvas}
             class="screen-view"
             style={zoom() > 1 && fitWidth > 0 ? { width: `${Math.round(fitWidth * zoom())}px` } : undefined}
             classList={{ "screen-control": controls() || phoneControl(), "screen-pan": zoom() > 1 && !controls() && !phoneControl() }}
@@ -2066,6 +2178,11 @@ function ScreenTile(props: { node: string }) {
               pan = undefined;
             }}
           />
+          <div class="screen-pointer" ref={pointerEl} aria-hidden="true">
+            <svg viewBox="0 0 12 18" width="100%" height="100%">
+              <path d="M0 0 V14 L3.4 10.4 L5.8 16 L8 15 L5.6 9.6 H10 Z" fill="#fff" stroke="#000" stroke-width="1" />
+            </svg>
+          </div>
           </div>
           <Show when={phoneControl()}>
             <div class="row screen-keys">
@@ -2102,18 +2219,10 @@ function ScreenTile(props: { node: string }) {
           </p>
         </Show>
         <Show when={isPhone() && st()?.screenSend}>
-          <label class="switch-row">
-            <span>{t("phoneScreen.control")}</span>
-            <input
-              type="checkbox"
-              role="switch"
-              checked={control()}
-              disabled={!phoneCanControl()}
-              onChange={(e) => setControl(e.currentTarget.checked)}
-            />
-          </label>
-          <p class="muted small">
-            {st()?.secureMode
+          <label class="set-row switch-row">
+            <span class="set-text">
+              <span class="set-label">{t("phoneScreen.control")}</span>
+              <span class="set-hint">{st()?.secureMode
               ? t("control.secureMode", { name: peerName(props.node) })
               : !st()?.helper
               ? t("phoneScreen.controlNeedsHelper")
@@ -2121,24 +2230,44 @@ function ScreenTile(props: { node: string }) {
                 ? t("phoneScreen.controlNeedsAllow")
                 : control()
                   ? t("phoneScreen.controlOn")
-                  : t("phoneScreen.controlOff")}
-          </p>
+                  : t("phoneScreen.controlOff")}</span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={phoneControl()}
+              disabled={!phoneCanControl()}
+              onChange={(e) => setControl(e.currentTarget.checked)}
+            />
+          </label>
         </Show>
       </Show>
       <div class="row">
         <Show when={watching()}>
           <button class="btn btn-ghost btn-sm" onClick={enterFull}>
+            <Icon name="zoom-in" />
             {t("phoneScreen.full")}
           </button>
         </Show>
-        <button
-          ref={toggleButton}
-          class={watching() ? "btn btn-ghost btn-sm" : "btn btn-soft btn-block"}
-          onClick={() => (watching() ? stop() : start())}
-        >
-          {watching() ? t("screen.stop") : isPhone() ? t("phoneScreen.ask") : t("screen.show")}
-        </button>
+        <Show when={watching()}>
+          <button ref={toggleButton} class="btn btn-ghost btn-sm" onClick={stop}>
+            <Icon name="close" />
+            {t("screen.stop")}
+          </button>
+        </Show>
       </div>
+      <Show when={!watching()}>
+        {/* Nothing showing yet: an empty stage with the one thing to do. */}
+        <div class="stage-empty">
+          <span class="stage-empty-icon" aria-hidden="true">
+            <Icon name="screen" size={28} />
+          </span>
+          <button ref={toggleButton} class="btn btn-primary" onClick={start}>
+            <Icon name="screen" />
+            {isPhone() ? t("phoneScreen.ask") : t("screen.show")}
+          </button>
+        </div>
+      </Show>
     </article>
   );
 }
@@ -2183,83 +2312,88 @@ function ControlTile(props: { node: string }) {
   const has = (x: string) => !!st()?.actions.includes(x);
   const phone = () => pageKind(props.node) === "phone";
   return (
-    // Find & control: titled cards on one grid (no row of parts above
-    // them); the grid scrolls inside its panel when it's taller than the
-    // window.
-    <div class="control-groups tile-wide">
-      <Group icon="find" tone="violet" title={has("dial") || phone() ? t("control.part.find") : t("control.group.find")}>
-        <p class="muted small">{t("control.hint")}</p>
-        <div class="row">
-          <button class="btn btn-soft btn-sm" disabled={busy()} onClick={ring}>
-            <Icon name="ring" />
-            {t("control.ring")}
-          </button>
-        </div>
-        <Show when={has("locate") && st()}>{(x) => <LocateRow node={props.node} st={x()} />}</Show>
-        <Show when={has("dial")}>
-          <h4 class="call-subhead">{t("control.dial")}</h4>
-          <DialRow node={props.node} />
+    // Find & control: two columns of cards, every control on one kind of
+    // row (icon, what it is, its control on the right). The columns come
+    // out about as tall as each other; the panel scrolls, not the cards.
+    <div class="control-groups ctl-cols tile-wide">
+      <div class="ctl-col">
+        <Group icon="find" tone="violet" title={t("control.group.find")}>
+          <CtlRow icon="ring" label={t("control.ringRow")} hint={t("control.ringHint")}>
+            <button class="btn btn-soft btn-sm" disabled={busy()} onClick={ring}>
+              <Icon name="ring" />
+              {t("control.ring")}
+            </button>
+          </CtlRow>
+          <Show when={has("locate") && st()}>{(x) => <LocateRow node={props.node} st={x()} />}</Show>
+        </Group>
+        <Show when={has("dial") || phone()}>
+          <Group icon="call" tone="green" title={t("control.dial")}>
+            <CallDialPad
+              name={name()}
+              fallback={
+                <Show when={has("dial")} fallback={<p class="muted small">{t("calls.dialNeedsLink")}</p>}>
+                  <DialRow node={props.node} />
+                </Show>
+              }
+            />
+          </Group>
         </Show>
-        <Show when={phone()}>
-          <CallDialPad name={name()} />
+        <Show when={st() && (has("radio") || has("wifi"))}>
+          <Group icon="wifi" tone="blue" title={t("control.group.radios")}>
+            <Show when={has("radio")}>
+              <RadioRow node={props.node} st={st()!} />
+            </Show>
+            <Show when={has("wifi")}>
+              <WifiList node={props.node} st={st()!} />
+            </Show>
+          </Group>
         </Show>
-      </Group>
-      <Show when={st() && (has("volume") || has("mute") || has("media") || has("ringer") || has("flashlight") || has("screen_settings"))}>
-        <Group icon="speaker" tone="green" title={t("control.part.sound")}>
-          <Show when={has("volume") || has("mute") || has("media") || has("ringer")}>
-            <SoundControls node={props.node} st={st()!} />
-          </Show>
-          <Show when={has("flashlight")}>
-            <div class="row">
-              <button
-                class="btn btn-soft btn-sm"
-                onClick={() =>
-                  runAction(props.node, "flashlight", { on: !st()!.torch }).catch((e) => toast(friendlyError(e), "error"))
-                }
-              >
-                {st()!.torch ? t("control.torchOff") : t("control.torchOn")}
+      </div>
+      <div class="ctl-col">
+        <Show when={st() && (has("volume") || has("mute") || has("media") || has("ringer") || has("flashlight") || has("screen_settings"))}>
+          <Group icon="speaker" tone="green" title={t("control.part.sound")}>
+            <Show when={has("volume") || has("mute") || has("media") || has("ringer")}>
+              <SoundControls node={props.node} st={st()!} />
+            </Show>
+            <Show when={has("flashlight")}>
+              <CtlSwitch
+                icon="flashlight"
+                label={t("control.torch")}
+                checked={!!st()!.torch}
+                onChange={(on) => runAction(props.node, "flashlight", { on }).catch((e) => toast(friendlyError(e), "error"))}
+              />
+            </Show>
+            <Show when={has("screen_settings")}>
+              <ScreenSettingsRow node={props.node} st={st()!} />
+            </Show>
+          </Group>
+        </Show>
+        <Show when={has("key") && st()}>
+          {(x) => (
+            <Group icon="keyboard" tone="violet" title={t("control.group.keys")}>
+              <KeyRow node={props.node} st={x()} />
+            </Group>
+          )}
+        </Show>
+        <Group icon="connect" tone="cyan" title={t("control.openLink")}>
+          <form class="stack" onSubmit={send}>
+            <div class="composer">
+              <input
+                type="text"
+                inputMode="url"
+                placeholder={t("control.linkPlaceholder")}
+                value={url()}
+                onInput={(e) => setUrl(e.currentTarget.value)}
+                aria-label={t("control.linkLabel")}
+              />
+              <button class="btn btn-primary" type="submit" disabled={busy() || !url().trim()}>
+                <Icon name="send" />
+                {t("control.send")}
               </button>
             </div>
-          </Show>
-          <Show when={has("screen_settings")}>
-            <ScreenSettingsRow node={props.node} st={st()!} />
-          </Show>
+          </form>
         </Group>
-      </Show>
-      <Show when={st() && (has("radio") || has("wifi"))}>
-        <Group icon="wifi" tone="blue" title={t("control.group.radios")}>
-          <Show when={has("radio")}>
-            <RadioRow node={props.node} st={st()!} />
-          </Show>
-          <Show when={has("wifi")}>
-            <WifiList node={props.node} st={st()!} />
-          </Show>
-        </Group>
-      </Show>
-      <Show when={has("key") && st()}>
-        {(x) => (
-          <Group icon="keyboard" tone="violet" title={t("control.group.keys")}>
-            <KeyRow node={props.node} st={x()} />
-          </Group>
-        )}
-      </Show>
-      <Group icon="connect" tone="cyan" title={t("control.openLink")}>
-        <form class="stack" onSubmit={send}>
-          <div class="composer">
-            <input
-              type="text"
-              inputMode="url"
-              placeholder={t("control.linkPlaceholder")}
-              value={url()}
-              onInput={(e) => setUrl(e.currentTarget.value)}
-              aria-label={t("control.linkLabel")}
-            />
-            <button class="btn btn-soft" type="submit" disabled={busy() || !url().trim()}>
-              {t("control.send")}
-            </button>
-          </div>
-        </form>
-      </Group>
+      </div>
     </div>
   );
 }
@@ -2277,9 +2411,11 @@ function Group(props: { icon: IconName; tone: Tone; title: string; children: JSX
   );
 }
 
-function NotifyTile() {
+/** Send a notification to this device only (it's this device's page). */
+function NotifyTile(props: { node: string }) {
   const [title, setTitle] = createSignal("");
   const [body, setBody] = createSignal("");
+  const name = () => peerName(props.node);
   return (
     <article class="tile">
       <h2>{t("notify.title")}</h2>
@@ -2288,17 +2424,20 @@ function NotifyTile() {
         onSubmit={async (e) => {
           e.preventDefault();
           if (!title().trim()) return;
-          await shareNotification(title().trim(), body().trim());
+          await sendNotificationTo(props.node, title().trim(), body().trim());
           setTitle("");
           setBody("");
-          toast(t("notify.sent"), "ok");
+          toast(t("notify.sentTo", { name: name() }), "ok");
         }}
       >
         <input placeholder={t("notify.titleField")} value={title()} onInput={(e) => setTitle(e.currentTarget.value)} aria-label={t("notify.titleField")} />
         <input placeholder={t("notify.bodyField")} value={body()} onInput={(e) => setBody(e.currentTarget.value)} aria-label={t("notify.bodyLabel")} />
-        <button class="btn btn-soft btn-block" type="submit" disabled={!title().trim()}>
-          {t("notify.send")}
-        </button>
+        <div class="row tile-actions">
+          <button class="btn btn-primary" type="submit" disabled={!title().trim()}>
+            <Icon name="send" />
+            {t("notify.sendTo", { name: name() })}
+          </button>
+        </div>
       </form>
     </article>
   );
@@ -2320,6 +2459,7 @@ export function AppsTile(props: { node: string }) {
         when={data()}
         fallback={
           <button class="btn btn-soft" onClick={() => requestApps(props.node).catch((e) => toast(friendlyError(e), "error"))}>
+            <Icon name="apps" />
             {t("apps.show")}
           </button>
         }
@@ -2355,6 +2495,7 @@ export function AppsTile(props: { node: string }) {
                         .catch((e) => toast(friendlyError(e), "error"))
                     }
                   >
+                    <Icon name="app-window" />
                     {t("apps.open")}
                   </button>
                 </Show>
@@ -2404,9 +2545,11 @@ function FilesTile(props: { node: string }) {
       <p class="muted small">{t("files.hint")}</p>
       <div class="row">
         <button class="btn btn-soft grow" disabled={busy()} onClick={pick}>
+          <Icon name="send-file" />
           {busy() ? t("files.choosing") : t("files.send")}
         </button>
         <button class="btn btn-soft grow" disabled={busy()} onClick={pickFolder}>
+          <Icon name="send-folder" />
           {t("files.sendFolder")}
         </button>
       </div>
@@ -2452,6 +2595,7 @@ function TransferRow(props: { x: Transfer; device: string }) {
             onClick={run(() => cancelFile(props.x.id))}
             aria-label={t("files.cancelLabel", { name: props.x.name })}
           >
+            <Icon name="close" />
             {t("files.cancel")}
           </button>
         </Show>
@@ -2475,9 +2619,11 @@ function TransferRow(props: { x: Transfer; device: string }) {
       <Show when={props.x.state === "saved" && props.x.path}>
         <div class="row">
           <button class="btn btn-ghost btn-sm" onClick={run(() => openFile(props.x.path!))}>
+            <Icon name="file" />
             {t("files.open")}
           </button>
           <button class="btn btn-ghost btn-sm" onClick={run(() => revealFile(props.x.path!))}>
+            <Icon name="folder-open" />
             {t("files.show")}
           </button>
         </div>
@@ -2493,62 +2639,78 @@ function SoundControls(props: { node: string; st: DeviceStatus }) {
   const run = (name: string, args: Record<string, unknown>) => () =>
     runAction(props.node, name, args).catch((e) => toast(friendlyError(e), "error"));
   const ringers = [
-    ["normal", "control.ringerNormal"],
-    ["vibrate", "control.ringerVibrate"],
-    ["silent", "control.ringerSilent"],
+    ["normal", "control.ringerNormal", "ring"],
+    ["vibrate", "control.ringerVibrate", "vibrate"],
+    ["silent", "control.ringerSilent", "bell-off"],
   ] as const;
   return (
-    <div class="stack">
+    <>
       <Show when={has("volume") || has("mute")}>
-        <div class="row">
-          <span class="small muted grow">
-            {props.st.volume !== undefined ? t("control.volumeLevel", { level: props.st.volume }) : t("control.volume")}
-          </span>
-          <Show when={has("volume")}>
-            <button class="btn btn-ghost btn-sm" onClick={run("volume", { step: -1 })}>
-              {t("control.quieter")}
-            </button>
-            <button class="btn btn-ghost btn-sm" onClick={run("volume", { step: 1 })}>
-              {t("control.louder")}
-            </button>
-          </Show>
-          <Show when={has("mute")}>
-            <button class="btn btn-ghost btn-sm" onClick={run("mute", { on: !props.st.muted })}>
-              {props.st.muted ? t("control.unmute") : t("control.mute")}
-            </button>
-          </Show>
-        </div>
+        <CtlRow
+          icon={props.st.muted ? "volume-x" : "speaker"}
+          label={props.st.volume !== undefined ? t("control.volumeLevel", { level: props.st.volume }) : t("control.volume")}
+        >
+          <div class="seg" role="group" aria-label={t("control.volume")}>
+            <Show when={has("volume")}>
+              <button class="seg-btn" aria-label={t("control.quieter")} title={t("control.quieter")} onClick={run("volume", { step: -1 })}>
+                <Icon name="volume-low" />
+              </button>
+              <button class="seg-btn" aria-label={t("control.louder")} title={t("control.louder")} onClick={run("volume", { step: 1 })}>
+                <Icon name="speaker" />
+              </button>
+            </Show>
+            <Show when={has("mute")}>
+              <button
+                class="seg-btn"
+                aria-pressed={!!props.st.muted}
+                aria-label={t("control.mute")}
+                title={props.st.muted ? t("control.unmute") : t("control.mute")}
+                onClick={run("mute", { on: !props.st.muted })}
+              >
+                <Icon name="volume-x" />
+              </button>
+            </Show>
+          </div>
+        </CtlRow>
+        <Show when={props.st.audioBlocked}>
+          <p class="muted small ctl-note">
+            <Icon name="alert" size={14} /> {t("control.volumeBlocked")}
+          </p>
+        </Show>
+      </Show>
+      <Show when={props.st.volumeFixed}>
+        <CtlRow icon="speaker" label={t("control.volume")} hint={t("control.volumeFixed")} />
       </Show>
       <Show when={has("media")}>
-        <div class="row">
-          <button class="btn btn-ghost btn-sm grow" onClick={run("media", { key: "previous" })}>
-            {t("control.previous")}
-          </button>
-          <button class="btn btn-ghost btn-sm grow" onClick={run("media", { key: "play_pause" })}>
-            {t("control.playPause")}
-          </button>
-          <button class="btn btn-ghost btn-sm grow" onClick={run("media", { key: "next" })}>
-            {t("control.next")}
-          </button>
-        </div>
+        <CtlRow icon="music" label={t("control.media")}>
+          <div class="seg" role="group" aria-label={t("control.media")}>
+            <button class="seg-btn" aria-label={t("control.previous")} title={t("control.previous")} onClick={run("media", { key: "previous" })}>
+              <Icon name="skip-back" />
+            </button>
+            <button class="seg-btn" aria-label={t("control.playPause")} title={t("control.playPause")} onClick={run("media", { key: "play_pause" })}>
+              <Icon name="play" />
+            </button>
+            <button class="seg-btn" aria-label={t("control.next")} title={t("control.next")} onClick={run("media", { key: "next" })}>
+              <Icon name="skip-forward" />
+            </button>
+          </div>
+        </CtlRow>
       </Show>
       <Show when={has("ringer")}>
-        <div class="row" role="group" aria-label={t("control.ringerLabel")}>
-          <For each={ringers}>
-            {([mode, label]) => (
-              <button
-                class="btn btn-sm grow"
-                classList={{ "btn-soft": props.st.ringer === mode, "btn-ghost": props.st.ringer !== mode }}
-                aria-pressed={props.st.ringer === mode}
-                onClick={run("ringer", { mode })}
-              >
-                {t(label)}
-              </button>
-            )}
-          </For>
-        </div>
+        <CtlRow icon="notifications" label={t("control.ringerLabel")}>
+          <div class="seg" role="group" aria-label={t("control.ringerLabel")}>
+            <For each={ringers}>
+              {([mode, label, icon]) => (
+                <button class="seg-btn seg-text" aria-pressed={props.st.ringer === mode} onClick={run("ringer", { mode })}>
+                  <Icon name={icon} size={16} />
+                  {t(label)}
+                </button>
+              )}
+            </For>
+          </div>
+        </CtlRow>
       </Show>
-    </div>
+    </>
   );
 }
 
@@ -2557,8 +2719,15 @@ function SoundControls(props: { node: string; st: DeviceStatus }) {
  *  them itself, so the phone usually opens the switch for you to tap. */
 function RadioRow(props: { node: string; st: DeviceStatus }) {
   const label = (r: Radio) => t(`control.radio.${r}` as const);
-  const flip = (r: Radio) => () => {
-    const on = !props.st.radios[r];
+  const icons: Record<Radio, IconName> = {
+    wifi: "wifi",
+    bluetooth: "bluetooth",
+    data: "signal",
+    hotspot: "hotspot",
+    location: "locate",
+    airplane: "plane",
+  };
+  const flip = (r: Radio, on: boolean) => {
     const direct = props.st.radioDirect.includes(r);
     const name = peerName(props.node);
     runAction(props.node, "radio", { what: r, on })
@@ -2566,25 +2735,18 @@ function RadioRow(props: { node: string; st: DeviceStatus }) {
       .catch((e) => toast(friendlyError(e), "error"));
   };
   return (
-    <div class="stack">
-      <div class="row" role="group" aria-label={t("control.radioLabel")}>
+    <>
+      <div class="ctl-grid" role="group" aria-label={t("control.radioLabel")}>
         <For each={RADIOS.filter((r) => props.st.radios[r] !== undefined)}>
           {(r) => (
-            <button
-              class="btn btn-sm"
-              classList={{ "btn-soft": props.st.radios[r], "btn-ghost": !props.st.radios[r] }}
-              aria-pressed={props.st.radios[r]}
-              onClick={flip(r)}
-            >
-              {label(r)}
-            </button>
+            <CtlSwitch icon={icons[r]} label={label(r)} checked={!!props.st.radios[r]} onChange={(on) => flip(r, on)} />
           )}
         </For>
       </div>
-      <p class="muted small">
+      <p class="ctl-note">
         {props.st.radioDirect.length > 0 ? t("control.radioDirectHint") : t("control.radioPanelHint")}
       </p>
-    </div>
+    </>
   );
 }
 
@@ -2605,20 +2767,11 @@ function LocateRow(props: { node: string; st: DeviceStatus }) {
       .then(() => toast(t("locate.asking")))
       .catch((e) => toast(friendlyError(e), "error"));
   return (
-    <div class="locate-row">
-      {/* Where it is: when and how close, on its own line; the coordinates
-          are behind Open map (its tooltip). */}
-      <p class="small muted">
-        <Show when={loc()} fallback={t("locate.title")}>
-          {(l) => t("locate.when", { ago: ago(), acc: Math.round(l().acc) })}
-        </Show>
-      </p>
-      <div class="row">
-      <Gate reason={off()}>
-        <button class="btn btn-ghost btn-sm" disabled={!!off()} onClick={locate}>
-          {t("locate.locate")}
-        </button>
-      </Gate>
+    <CtlRow
+      icon="locate"
+      label={t("locate.title")}
+      hint={loc() ? t("locate.when", { ago: ago(), acc: Math.round(loc()!.acc) }) : off()}
+    >
       <Show when={loc()}>
         {(l) => (
           <button
@@ -2634,8 +2787,13 @@ function LocateRow(props: { node: string; st: DeviceStatus }) {
           </button>
         )}
       </Show>
-      </div>
-    </div>
+      <Gate reason={off()}>
+        <button class="btn btn-soft btn-sm" disabled={!!off()} onClick={locate}>
+          <Icon name="locate" />
+          {t("locate.locate")}
+        </button>
+      </Gate>
+    </CtlRow>
   );
 }
 
@@ -2675,33 +2833,37 @@ function WifiList(props: { node: string; st: DeviceStatus }) {
   };
   return (
     <div class="stack">
-      <div class="row">
-        <span class="small muted grow">
-          {props.st.wifiSsid ? t("wifi.on", { ssid: props.st.wifiSsid }) : t("wifi.title")}
-        </span>
+      <CtlRow
+        icon="wifi"
+        label={props.st.wifiSsid ? t("wifi.on", { ssid: props.st.wifiSsid }) : t("wifi.title")}
+      >
         <button class="btn btn-ghost btn-sm" onClick={() => wifi({ op: "scan" })}>
+          <Icon name="refresh" />
           {props.st.wifiNetworks ? t("wifi.rescan") : t("wifi.scan")}
         </button>
         <Show when={props.st.wifiSsid}>
           <button class="btn btn-ghost btn-sm" onClick={() => wifi({ op: "disconnect" })}>
+            <Icon name="disconnect" />
             {t("wifi.disconnect")}
           </button>
         </Show>
         <Show when={!props.st.wifiSsid && props.st.radios.wifi}>
           <button class="btn btn-ghost btn-sm" onClick={() => wifi({ op: "reconnect" })}>
+            <Icon name="reconnect" />
             {t("wifi.reconnect")}
           </button>
         </Show>
-      </div>
+      </CtlRow>
       <Show when={mine()}>
         {(ssid) => (
-          <button class="btn btn-soft btn-sm" title={t("wifi.shareHint", { name: name() })} onClick={shareMine}>
+          <button class="btn btn-soft btn-sm wifi-share" title={t("wifi.shareHint", { name: name() })} onClick={shareMine}>
+            <Icon name="send" />
             {t("wifi.share", { ssid: ssid(), name: name() })}
           </button>
         )}
       </Show>
       <Show when={props.st.wifiScanNeeds}>
-        <p class="muted small">
+        <p class="ctl-note">
           {props.st.wifiScanNeeds === "location" ? t("wifi.needsLocation") : t("wifi.needsPermission")}
         </p>
       </Show>
@@ -2730,6 +2892,7 @@ function WifiList(props: { node: string; st: DeviceStatus }) {
 
                   <Show when={!n.current}>
                     <button class="btn btn-ghost btn-sm" onClick={() => join(n)}>
+                      <Icon name="wifi" />
                       {t("wifi.join")}
                     </button>
                   </Show>
@@ -2751,9 +2914,11 @@ function WifiList(props: { node: string; st: DeviceStatus }) {
               onInput={(e) => setPassword(e.currentTarget.value)}
             />
             <button class="btn btn-soft btn-sm" type="submit" disabled={password().length < 8}>
+              <Icon name="wifi" />
               {t("wifi.join")}
             </button>
             <button class="btn btn-ghost btn-sm" type="button" onClick={() => setAsking(null)}>
+              <Icon name="close" />
               {t("wifi.cancel")}
             </button>
           </form>
@@ -2784,20 +2949,15 @@ function KeyRow(props: { node: string; st: DeviceStatus }) {
     runAction(props.node, "key", { key }).catch((e) => toast(friendlyError(e), "error"));
   return (
     <>
-      <div class="row" role="group" aria-label={t("control.keyLabel")}>
+      <div class="key-grid" role="group" aria-label={t("control.keyLabel")}>
         <For each={keys}>
           {([key, label, icon]) => (
             <Gate reason={off()}>
               {/* The phone's own navigation symbols; the name on hover and
                   for screen readers. */}
-              <button
-                class="btn btn-ghost btn-sm btn-icon"
-                aria-label={t(label)}
-                title={t(label)}
-                disabled={!!off()}
-                onClick={press(key)}
-              >
+              <button class="key-btn" title={t(label)} disabled={!!off()} onClick={press(key)}>
                 <Icon name={icon} size={18} />
+                <span>{t(label)}</span>
               </button>
             </Gate>
           )}
@@ -2805,7 +2965,7 @@ function KeyRow(props: { node: string; st: DeviceStatus }) {
       </div>
       {/* The phone helper is off on purpose (banking apps): say so. */}
       <Show when={props.st.secureMode}>
-        <p class="muted small">{t("control.helperSecure")}</p>
+        <p class="ctl-note">{t("control.helperSecure")}</p>
       </Show>
     </>
   );
@@ -2835,7 +2995,8 @@ function DialRow(props: { node: string }) {
         onInput={(e) => setNumber(e.currentTarget.value)}
         aria-label={t("control.dialLabel")}
       />
-      <button class="btn btn-soft" type="submit" disabled={!number().trim()}>
+      <button class="btn btn-primary" type="submit" disabled={!number().trim()}>
+        <Icon name="call" />
         {t("control.dial")}
       </button>
     </form>

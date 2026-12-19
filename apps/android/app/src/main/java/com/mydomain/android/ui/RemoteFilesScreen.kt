@@ -358,7 +358,7 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
                 }
                 Text(
                     titleText, Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge, color = T.text, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge, color = T.text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (selectMode) {
@@ -897,9 +897,8 @@ fun FilesAllowTile(node: String, name: String) {
     val failed = stringResource(R.string.error_generic)
     var allowed by remember(node) { mutableStateOf(com.mydomain.android.PeerPerms.filesAllowed(node)) }
     Tile(title = stringResource(R.string.perm_files_title)) {
-        SwitchRow(stringResource(R.string.perm_files_switch, name), allowed) { on ->
+        SwitchRow(stringResource(R.string.perm_files_switch, name), allowed, hint = stringResource(R.string.perm_files_hint, name)) { on ->
             if (com.mydomain.android.PeerPerms.setFilesAllowed(node, on)) allowed = on else toast(failed)
         }
-        Muted(stringResource(R.string.perm_files_hint, name))
     }
 }

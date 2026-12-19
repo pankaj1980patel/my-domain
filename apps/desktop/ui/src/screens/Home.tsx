@@ -1,24 +1,24 @@
 // "All devices": the header with Add device, a filter bar (all / online /
 // offline, type, sort, list or grid) and the devices, using the full width.
 // The counts, Quick actions and Recent activity live on Overview
-// (Dashboard.tsx), which also uses DeviceStats from here.
+// (Dashboard.tsx).
 
 import DeviceArt, { frameOf } from "../components/DeviceArt";
-import { createEffect, createMemo, createSignal, For, on, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { commands } from "../bindings";
-import { connect, peerIcon, peerName, refreshDevices, state, type Peer } from "../lib/core";
-import { friendlyError, humanSize, presenceLabel, presenceTone, routeOf, timeAgo } from "../lib/words";
-import { Empty, linkStateOf, RouteChip, toast } from "../components/ui";
+import { peerIcon, peerName, refreshDevices, state, type Peer } from "../lib/core";
+import { wake } from "../lib/wake";
+import { WakeButton } from "../components/WakeButton";
+import { friendlyError, humanSize, presenceLabel, presenceTone, timeAgo } from "../lib/words";
+import { Empty, linkStateOf, routeFor, RouteChip, toast } from "../components/ui";
 import { t, tn } from "../i18n";
-import { problemCount } from "../lib/health";
 import { isVerified } from "../lib/verify";
-import { loadMap, mapView, myEdge } from "../lib/linksMap";
+import { loadMap, mapView } from "../lib/linksMap";
 import { osName } from "../lib/deviceInfo";
 import { pageKind } from "../lib/pageLayout";
 import { quickRing, quickSendClipboard, quickSendFile } from "../lib/quickActions";
 import { SetupCard } from "./Setup";
-import { Icon, IconChip, type IconName } from "../components/Icon";
+import { Icon, type IconName } from "../components/Icon";
 import { MenuButton, type MenuItem } from "../components/Menu";
 import { AddDevice } from "../components/AddDevice";
 import { rememberFocus, trapTab } from "../lib/a11y";
@@ -53,7 +53,7 @@ export default function Home(props: {
   // Last seen and round trips, from the connections map (read once here).
   onMount(() => loadMap().catch(() => {}));
   const mapDevice = (node: string) => mapView()?.map.devices.find((d) => d.node_id === node);
-  const lastSeen = (node: string) => mapDevice(node)?.last_seen_ago_s ?? null;
+  const lastSeen = (node: string) => state.presence[node]?.last_seen_ago_s ?? mapDevice(node)?.last_seen_ago_s ?? null;
 
   // --- filter, type, sort, layout ---------------------------------------------
   const [filter, setFilter] = createSignal<Filter>("all");
@@ -82,6 +82,9 @@ export default function Home(props: {
       );
   });
 
+
+  const onNow = () => devices().filter((p) => live(p.node_id));
+  const notNow = () => devices().filter((p) => !live(p.node_id));
 
   const [adding, setAdding] = createSignal(false);
   const kindMenu = (): MenuItem[] => [
@@ -159,20 +162,34 @@ export default function Home(props: {
               }
             >
               <Show when={devices().length > 0} fallback={<p class="muted small">{t("home.noneShown")}</p>}>
-                <Show
-                  when={layout() === "list"}
-                  fallback={
-                    <div class="home-grid">
-                      <For each={devices()}>
+                {/* Online first, as cards (or rows); the ones that aren't
+                    online after them, as small dimmed rows with Wake. */}
+                <Show when={onNow().length > 0}>
+                  <Show
+                    when={layout() === "list"}
+                    fallback={
+                      <div class="home-grid">
+                        <For each={onNow()}>
+                          {(p) => (
+                            <HomeCard peer={p} chosen={false} seen={lastSeen(p.node_id)} onOpen={props.onOpen} />
+                          )}
+                        </For>
+                      </div>
+                    }
+                  >
+                    <ul class="home-list">
+                      <For each={onNow()}>
                         {(p) => (
-                          <HomeCard peer={p} chosen={false} seen={lastSeen(p.node_id)} onOpen={props.onOpen} />
+                          <HomeRow peer={p} chosen={false} seen={lastSeen(p.node_id)} onOpen={props.onOpen} />
                         )}
                       </For>
-                    </div>
-                  }
-                >
-                  <ul class="home-list">
-                    <For each={devices()}>
+                    </ul>
+                  </Show>
+                </Show>
+                <Show when={notNow().length > 0}>
+                  <h2 class="home-sub small muted">{tn("home.notOnline", notNow().length)}</h2>
+                  <ul class="home-list home-list-off">
+                    <For each={notNow()}>
                       {(p) => (
                         <HomeRow peer={p} chosen={false} seen={lastSeen(p.node_id)} onOpen={props.onOpen} />
                       )}
@@ -204,19 +221,11 @@ function useDevice(props: { peer: Peer; seen: number | null; onOpen: Open }) {
   const st = () => state.status[node()];
   const has = (a: string) => !!st()?.actions.includes(a);
   const phone = () => pageKind(node()) === "phone";
-  const [canWake, setCanWake] = createSignal(false);
-  createEffect(on(() => [node(), st()] as const, ([n]) => commands.canWake(n).then(setCanWake, () => setCanWake(false))));
-  const wake = () =>
-    commands.wakeDevice(node()).then(
-      (r) => (r.status === "ok" ? toast(t("wake.sent"), "ok") : toast(friendlyError(r.error), "error")),
-      (e) => toast(friendlyError(e), "error"),
-    );
-  const doConnect = () => connect(node()).catch((e) => toast(friendlyError(e), "error"));
   /** "Online" / "Asleep" / "Offline": the same word on every screen. */
   const word = () => presenceLabel(s());
   const tone = () => presenceTone(s());
   /** Local network / Direct / Relay (only Relay is tinted). */
-  const route = () => routeOf(s(), mapDeviceHow(node()));
+  const route = () => routeFor(node());
   const when = () => (live() ? t("home.activeNow") : props.seen != null ? timeAgo(Date.now() - props.seen * 1000) : "");
   /** `hidden`: it can't do this at all (not shown); `off`: not right now. */
   type Act = { icon: IconName; label: string; run: () => unknown; off?: string; lead?: boolean; hidden?: boolean };
@@ -236,15 +245,9 @@ function useDevice(props: { peer: Peer; seen: number | null; onOpen: Open }) {
   /** The three that fit: a phone, a computer, or one that isn't connected. */
   const actions = (): Act[] => {
     const files: Act = { icon: "files", label: t("files.title"), run: () => props.onOpen(node(), "files", "files") };
-    // Not reachable: Wake leads when it can be woken, then Connect (the
-    // card itself opens the details).
-    if (!live())
-      return canWake()
-        ? [
-            { icon: "power", label: t("wake.button"), run: wake, lead: true },
-            { icon: "connect", label: t("device.connect"), run: doConnect },
-          ]
-        : [{ icon: "connect", label: t("device.connect"), run: doConnect, lead: true }];
+    // Not reachable: Wake (a push, plus the network wake-up for a
+    // computer that allows it), then it's online.
+    if (!live()) return [{ icon: "connect", label: t("wake.button"), run: () => wake(node()), lead: true }];
     if (phone()) return [screen(), chat(), files].filter((a) => !a.hidden);
     return [screen(), { icon: "send-clip", label: t("quick.clipboard"), run: () => quickSendClipboard(node()) } as Act, files].filter((a) => !a.hidden);
   };
@@ -256,12 +259,6 @@ function useDevice(props: { peer: Peer; seen: number | null; onOpen: Open }) {
   ];
   return { node, name, s, live, st, word, tone, route, when, actions, more, screen, chat, call };
 }
-/** How this computer reaches it now ("lan", "relay"...), from the map's line. */
-const mapDeviceHow = (node: string) => {
-  const v = mapView();
-  return v ? (myEdge(v, node)?.how ?? "") : "";
-};
-
 /** Open the card or row: a click anywhere that isn't one of its buttons. */
 const opener = (onOpen: () => void) => (e: MouseEvent) => {
   if (!(e.target as HTMLElement).closest("button, a, [role=menu]")) onOpen();
@@ -302,12 +299,8 @@ function HomeCard(props: { peer: Peer; chosen: boolean; seen: number | null; onO
         <p class="muted small home-facts">
           {[osName(d.node()), d.live() ? d.when() : d.when() && t("home.lastSeen", { ago: d.when() })].filter(Boolean).join(" · ")}
         </p>
-        {/* Live: battery, free storage and the route. Not live: nothing
-            to show but how to get it. */}
-        <Show
-          when={d.live()}
-          fallback={<p class="muted small home-statline">{d.actions()[0]?.icon === "power" ? t("home.wakeToSee") : t("home.connectToSee")}</p>}
-        >
+        {/* Live: battery, free storage and the route. */}
+        <Show when={d.live()}>
           <p class="home-statline small">
             <DeviceFactBits d={d} />
           </p>
@@ -352,7 +345,7 @@ function HomeRow(props: { peer: Peer; chosen: boolean; seen: number | null; onOp
     );
   };
   return (
-    <li class="tile home-row" classList={{ chosen: props.chosen }} data-drop-node={d.node()} onClick={opener(() => props.onOpen(d.node()))}>
+    <li class="tile home-row" classList={{ chosen: props.chosen, "home-row-off": !d.live() }} data-drop-node={d.node()} onClick={opener(() => props.onOpen(d.node()))}>
       <div class="device-art home-art-sm">
         <DeviceArt node={d.node()} icon={peerIcon(d.node())} size={48} />
       </div>
@@ -379,7 +372,9 @@ function HomeRow(props: { peer: Peer; chosen: boolean; seen: number | null; onOp
         </Show>
       </div>
       <div class="home-round">
-        <For each={[d.screen(), d.chat(), d.call()].filter((a) => !a.hidden)}>{(a) => icon(a)}</For>
+        <Show when={d.live()} fallback={<WakeButton node={d.node()} />}>
+          <For each={[d.screen(), d.chat(), d.call()].filter((a) => !a.hidden)}>{(a) => icon(a)}</For>
+        </Show>
         <MenuButton label={t("device.more", { name: d.name() })} triggerClass="round-btn" items={d.more()}>
           <Icon name="more" />
         </MenuButton>
@@ -469,49 +464,5 @@ export function AddDialog(props: { onClose: () => void }) {
         </div>
       </div>
     </Portal>
-  );
-}
-
-/** The four counts, each an icon chip, a value and a one-line label:
- *  devices, online, problems from the health check (opens it), direct links
- *  (and how many go through the relay). */
-export function DeviceStats(props: { onHealth: () => void }) {
-  const online = () => state.peers.filter((p) => !!state.links[p.node_id]).length;
-  const relayed = () => state.peers.filter((p) => state.links[p.node_id] === "relay").length;
-  const direct = () => online() - relayed();
-  const problems = () => problemCount();
-  return (
-    <div class="home-stats">
-      <div class="tile stat-card">
-        <IconChip name="devices" tone="cyan" size={20} />
-        <div class="stat-text">
-          <strong class="stat-value">{state.peers.length}</strong>
-          <span class="small muted stat-label">{t("home.total")}</span>
-        </div>
-      </div>
-      <div class="tile stat-card">
-        <IconChip name="circle-dot" tone="green" size={20} />
-        <div class="stat-text">
-          <strong class="stat-value">{online()}</strong>
-          <span class="small muted stat-label">{t("home.online")}</span>
-        </div>
-      </div>
-      <button class="tile stat-card stat-link" onClick={props.onHealth}>
-        <IconChip name={problems() > 0 ? "alert" : "check"} tone={problems() > 0 ? "amber" : "green"} size={20} />
-        <span class="stat-text">
-          <strong class="stat-value">{problems()}</strong>
-          <span class="small muted stat-label">{problems() > 0 ? tn("home.issues", problems()) : t("home.noIssues")}</span>
-        </span>
-      </button>
-      <div class="tile stat-card">
-        <IconChip name="link-direct" tone="violet" size={20} />
-        <div class="stat-text">
-          <strong class="stat-value">{direct()}</strong>
-          <span class="small muted stat-label">
-            {relayed() > 0 ? `${t("home.direct")} · ${t("home.relayed", { n: relayed() })}` : t("home.direct")}
-          </span>
-        </div>
-      </div>
-    </div>
   );
 }

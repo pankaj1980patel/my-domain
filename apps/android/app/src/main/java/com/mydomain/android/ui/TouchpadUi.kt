@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.Image
@@ -220,9 +221,12 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
         activity?.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
+    // The picture's size only: each new frame is read where it's drawn
+    // (Pad's ScreenPicture), so this screen doesn't redraw with every frame.
+    val shape by remember(node) { derivedStateOf { Core.screens[node]?.let { it.width to it.height } } }
     val settingsPanel = @Composable { m: Modifier ->
         ControlSettings(
-            m, Core.screens[node] != null, quality, speed, pointerSpeed, scrollSpeed,
+            m, shape != null, quality, speed, pointerSpeed, scrollSpeed,
             onQuality = { quality = it; prefs.edit().putString(PREF_QUALITY, it).apply() },
             onSpeed = { speed = it; prefs.edit().putString(PREF_SPEED, it).apply() },
             onPointerSpeed = { pointerSpeed = it },
@@ -231,11 +235,9 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
         )
     }
     val kb = rememberKeyboardSettings()
-    val shown = Core.screens[node]
     // The picture's zoom; back to fitting when its shape changes.
     var zoom by remember { mutableStateOf(PicZoom()) }
     var padSize by remember { mutableStateOf(0f to 0f) }
-    val shape = shown?.let { it.width to it.height }
     LaunchedEffect(shape) { zoom = PicZoom() }
     // The pointer: where the computer says, moved here at once with the finger.
     var cursor by remember { mutableStateOf(VirtualCursor()) }
@@ -249,7 +251,7 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
         delay(VirtualCursor.TRUST_LOCAL_MS + 20)
         tick = SystemClock.uptimeMillis()
     }
-    val pointer = if (shown != null) cursor.shown(maxOf(tick, SystemClock.uptimeMillis() - 1)) else null
+    val pointer = if (shape != null) cursor.shown(maxOf(tick, SystemClock.uptimeMillis() - 1)) else null
     val swipe = { fingers: Int, dir: String ->
         scope.launch {
             try { Core.inputGesture(node, fingers, dir) } catch (e: Exception) { toast(friendlyError(e)) }
@@ -258,7 +260,7 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
     }
     val pad = @Composable { m: Modifier ->
         Pad(
-            node, click, m, shown, pointMode,
+            node, click, m, shape, { Core.screens[node] }, pointMode,
             zoom = zoom, onZoom = { zoom = it }, onSize = { padSize = it },
             pointer = pointer,
             onMoved = { dx, dy -> cursor = cursor.moved(dx.toFloat(), dy.toFloat(), SystemClock.uptimeMillis()) },
@@ -281,7 +283,7 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
     }
     val toolRow = @Composable { m: Modifier ->
         ToolRow(
-            m, zoom, padSize, shown != null, pointMode, keyboard, gestures,
+            m, zoom, padSize, shape != null, pointMode, keyboard, gestures,
             onZoom = { zoom = it },
             onPoint = { pointMode = !pointMode },
             onKeyboard = { keyboard = !keyboard; if (keyboard) gestures = false },
@@ -337,7 +339,7 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
         ) {
             needs()
             pad(Modifier.fillMaxWidth().weight(1f))
-            if (shown != null) NearbyMediaBadge(node)
+            if (shape != null) NearbyMediaBadge(node)
             toolRow(Modifier.fillMaxWidth())
             if (settingsOpen) settingsPanel(Modifier.fillMaxWidth().padding(horizontal = 4.dp))
             when {
@@ -520,7 +522,10 @@ private fun Pad(
     node: String,
     click: (String) -> Unit,
     modifier: Modifier,
-    screen: ImageBitmap? = null,
+    /** The picture's width and height, when there is one. */
+    screen: Pair<Int, Int>? = null,
+    /** The newest picture (read only where it's drawn). */
+    frame: () -> ImageBitmap? = { null },
     pointMode: Boolean = false,
     zoom: PicZoom = PicZoom(),
     onZoom: (PicZoom) -> Unit = {},
@@ -540,7 +545,7 @@ private fun Pad(
     // Zoomed in, the picture follows the pointer (kept this far in from the edges).
     val followPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
     var box by remember { mutableStateOf(0 to 0) }
-    val spot = pointer?.let { (px, py) -> screen?.let { pictureSpot(px, py, box.first, box.second, it.width, it.height) } }
+    val spot = pointer?.let { (px, py) -> screen?.let { (w, h) -> pictureSpot(px, py, box.first, box.second, w, h) } }
     LaunchedEffect(spot) {
         val (sx, sy) = spot ?: return@LaunchedEffect
         if (zoom.scale > 1f) {
@@ -551,7 +556,7 @@ private fun Pad(
     val scope = rememberCoroutineScope()
     // Read inside the touch handler, which isn't restarted when they change.
     val pointing by rememberUpdatedState(pointMode && screen != null)
-    val shot by rememberUpdatedState(screen?.let { it.width to it.height })
+    val shot by rememberUpdatedState(screen)
     val zoomNow by rememberUpdatedState(zoom)
     val setZoom by rememberUpdatedState(onZoom)
     // TalkBack: one stop that says what this is (and the computer's screen
@@ -694,17 +699,7 @@ private fun Pad(
         contentAlignment = Alignment.Center,
     ) {
         if (screen != null) {
-            Image(
-                screen, screenDesc,
-                Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = zoom.scale
-                    scaleY = zoom.scale
-                    translationX = zoom.x
-                    translationY = zoom.y
-                    transformOrigin = TransformOrigin(0f, 0f)
-                },
-                contentScale = ContentScale.Fit,
-            )
+            ScreenPicture(frame, screenDesc, zoom)
             // The computer's pointer, drawn here (the picture leaves it out).
             if (spot != null) {
                 val (sx, sy) = spot
@@ -765,4 +760,22 @@ private fun swipeDir(dx: Float, dy: Float): String? = when {
     maxOf(abs(dx), abs(dy)) < SWIPE_PX -> null
     abs(dx) > abs(dy) -> if (dx < 0) "left" else "right"
     else -> if (dy < 0) "up" else "down"
+}
+
+/** The computer's screen as it is now, zoomed: the only part of the pad that
+ *  redraws with each frame. */
+@Composable
+private fun ScreenPicture(frame: () -> ImageBitmap?, desc: String, zoom: PicZoom) {
+    val img = frame() ?: return
+    Image(
+        img, desc,
+        Modifier.fillMaxSize().graphicsLayer {
+            scaleX = zoom.scale
+            scaleY = zoom.scale
+            translationX = zoom.x
+            translationY = zoom.y
+            transformOrigin = TransformOrigin(0f, 0f)
+        },
+        contentScale = ContentScale.Fit,
+    )
 }

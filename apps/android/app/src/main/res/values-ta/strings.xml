@@ -16,10 +16,10 @@
     <!-- Shared -->
     <string name="back">பின்செல்</string>
     <string name="connect">இணை</string>
-    <string name="wake_it">எழுப்பு</string>
+    <string name="wake_it">இணை</string>
     <string name="wake_sent">இந்த நெட்வொர்க்கில் எழுப்பும் சிக்னல் அனுப்பப்பட்டது.</string>
     <string name="wake_sent_relayed">எழுப்பும் சிக்னல் அனுப்பப்பட்டது, %1$s வழியாகவும்.</string>
-    <string name="wake_waking">எழுப்புகிறது…</string>
+    <string name="wake_waking">இணைக்கிறது…</string>
     <string name="wake_hint">இது உறக்கத்தில் இருப்பதுபோல் தெரிகிறது. எழுப்பு என்பது உங்கள் வீட்டு நெட்வொர்க்கில் எழுப்பும் சிக்னலை அனுப்பும்; எழுந்ததும் மீண்டும் இணைக்கப்படும்.</string>
     <string name="wake_awake">%1$s எழுந்துவிட்டது.</string>
     <string name="wake_no_answer">%1$s எழவில்லை. அது இந்த நெட்வொர்க்கில் இருக்க வேண்டும், நெட்வொர்க் அணுகலுக்கு எழும்படி அமைக்கப்பட்டிருக்க வேண்டும்.</string>
@@ -298,11 +298,11 @@
     <string name="theme_light_desc">பிரகாசமும் காற்றோட்டமும்</string>
 
     <!-- Connection status (core/Words.kt) -->
-    <string name="link_direct">நேரடியாக இணைக்கப்பட்டது</string>
-    <string name="link_relay">இணையம் வழியாக இணைக்கப்பட்டது</string>
+    <string name="link_direct">ஆன்லைன்</string>
+    <string name="link_relay">ஆன்லைன்</string>
     <string name="link_connecting">இணைக்கிறது…</string>
     <string name="link_failed">அதை அணுக முடியவில்லை</string>
-    <string name="link_offline">இணைக்கப்படவில்லை</string>
+    <string name="link_offline">ஆஃப்லைன்</string>
     <string name="quality_excellent">மிகச் சிறந்த இணைப்பு</string>
     <string name="quality_good">நல்ல இணைப்பு</string>
     <string name="quality_weak">பலவீனமான இணைப்பு</string>
@@ -310,7 +310,7 @@
     <string name="progress_signaled">திரும்ப இணையும்படி அதைக் கேட்கிறது…</string>
     <string name="progress_relay">இணையம் வழியாக இணைக்கிறது…</string>
     <string name="progress_punching">வேகமான நேரடி வழியைத் தேடுகிறது…</string>
-    <string name="progress_waking">புஷ் மூலம் அதை எழுப்புகிறது…</string>
+    <string name="progress_waking">புஷ் மூலம் இணைக்கிறது…</string>
     <string name="progress_asleep">உறக்கத்தில்: தேவைப்படும்போது புஷ் மூலம் எழும்.</string>
     <string name="progress_failed">அதில் my-domain திறந்திருப்பதையும் அது ஆன்லைனில் இருப்பதையும் உறுதிசெய்யுங்கள்.</string>
 
@@ -1329,7 +1329,7 @@
     <string name="conn_drop_peer_quit">அதன் ஆப்ஸ் மூடப்பட்டது</string>
     <string name="conn_drop_closed">மறுபக்கத்தால் மூடப்பட்டது</string>
     <string name="conn_drop_lost">இழந்தது</string>
-    <string name="conn_reach_waking">%1$s ஐப் புஷ் மூலம் எழுப்புகிறது…</string>
+    <string name="conn_reach_waking">புஷ் மூலம் %1$s உடன் இணைக்கிறது…</string>
     <string name="conn_reach_asleep">%1$s உறக்கத்தில் உள்ளது: ஏதாவது தேவைப்படும்போது புஷ் மூலம் எழும்.</string>
     <string name="conn_reach_unreachable">%1$s ஐ எழுப்பும் புஷ்ஷை அனுப்ப முடியவில்லை.</string>
     <string name="dur_ms">%1$d ms</string>
@@ -2313,4 +2313,19 @@
     <string name="remote_kb_nav_full">வழிசெலுத்தல் விசைகள்</string>
     <string name="remote_kb_nav_arrows">அம்புக்குறிகள் மட்டும்</string>
     <string name="remote_kb_nav_off">அம்புக்குறிகள் இல்லை</string>
+    <string name="link_asleep">உறக்கத்தில்</string>
+    <string name="link_waking">இணைக்கிறது…</string>
+    <string name="route_lan">நேரடி · உள்ளூர் நெட்வொர்க்</string>
+    <string name="route_direct">நேரடி · இணையம்</string>
+    <string name="route_relay">ரிலே · மறையாக்கப்பட்டது</string>
+    <string name="route_bluetooth">நேரடி · புளூடூத்</string>
+    <string name="wake_button">இணை</string>
+    <string name="wake_via_push">புஷ் மூலம் %1$s உடன் இணைக்கிறது…</string>
+    <string name="wake_connected">%1$s இணைக்கப்பட்டது.</string>
+    <string name="wake_still_asleep">%1$s இன்னும் உறக்கத்தில் உள்ளது. சிறிது நேரம் கழித்து மீண்டும் முயலவும்.</string>
+    <string name="wake_no_answer_push">%1$s பதிலளிக்கவில்லை. அது அணைக்கப்பட்டிருக்கலாம் அல்லது ஆஃப்லைனில் இருக்கலாம்.</string>
+    <string name="frequent_title_for">%1$s இல் அடிக்கடி பயன்படுத்தியவை</string>
+    <string name="gallery_ask_title">புகைப்பட அணுகலை அனுமதி</string>
+    <string name="gallery_ask_text">%1$s உங்கள் புகைப்படங்களைப் பார்க்க விரும்புகிறது. அனுமதிக்கத் தட்டவும்.</string>
+    <string name="gallery_ask_someone">ஒரு சாதனம்</string>
 </resources>

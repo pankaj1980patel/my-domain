@@ -16,10 +16,10 @@
     <!-- Shared -->
     <string name="back">Atrás</string>
     <string name="connect">Conectar</string>
-    <string name="wake_it">Despertarlo</string>
+    <string name="wake_it">Conectar</string>
     <string name="wake_sent">Señal de activación enviada en esta red.</string>
     <string name="wake_sent_relayed">Señal de activación enviada, también a través de %1$s.</string>
-    <string name="wake_waking">Despertando…</string>
+    <string name="wake_waking">Conectando…</string>
     <string name="wake_hint">Parece que está en reposo. Despertarlo envía una señal de activación por tu red doméstica; se volverá a conectar cuando esté activo.</string>
     <string name="wake_awake">%1$s está activo.</string>
     <string name="wake_no_answer">%1$s no se despertó. Debe estar en esta red y configurado para activarse por acceso de red.</string>
@@ -298,11 +298,11 @@
     <string name="theme_light_desc">Luminoso y ligero</string>
 
     <!-- Connection status (core/Words.kt) -->
-    <string name="link_direct">Conectado directamente</string>
-    <string name="link_relay">Conectado por internet</string>
+    <string name="link_direct">En línea</string>
+    <string name="link_relay">En línea</string>
     <string name="link_connecting">Conectando…</string>
     <string name="link_failed">No se pudo conectar</string>
-    <string name="link_offline">No conectado</string>
+    <string name="link_offline">Sin conexión</string>
     <string name="quality_excellent">Conexión excelente</string>
     <string name="quality_good">Buena conexión</string>
     <string name="quality_weak">Conexión débil</string>
@@ -310,7 +310,7 @@
     <string name="progress_signaled">Pidiéndole que se conecte…</string>
     <string name="progress_relay">Conectando por internet…</string>
     <string name="progress_punching">Buscando una ruta directa más rápida…</string>
-    <string name="progress_waking">Despertándolo con una notificación push…</string>
+    <string name="progress_waking">Conectando con una notificación…</string>
     <string name="progress_asleep">En reposo: se despierta con una notificación push cuando hace falta.</string>
     <string name="progress_failed">Asegúrate de que my-domain esté abierto en él y de que tenga conexión.</string>
 
@@ -1344,7 +1344,7 @@
     <string name="conn_drop_peer_quit">se cerró su app</string>
     <string name="conn_drop_closed">cerrada por el otro extremo</string>
     <string name="conn_drop_lost">perdida</string>
-    <string name="conn_reach_waking">Despertando a %1$s con un push…</string>
+    <string name="conn_reach_waking">Conectando con %1$s con una notificación…</string>
     <string name="conn_reach_asleep">%1$s está en reposo: se despierta con un push cuando hace falta.</string>
     <string name="conn_reach_unreachable">No se pudo enviar el push que despierta a %1$s.</string>
     <string name="dur_ms">%1$d ms</string>
@@ -2342,4 +2342,19 @@
     <string name="remote_kb_nav_full">Teclas de navegación</string>
     <string name="remote_kb_nav_arrows">Solo flechas</string>
     <string name="remote_kb_nav_off">Sin flechas</string>
+    <string name="link_asleep">En reposo</string>
+    <string name="link_waking">Conectando…</string>
+    <string name="route_lan">Directo · Red local</string>
+    <string name="route_direct">Directo · Internet</string>
+    <string name="route_relay">Retransmitido · Cifrado</string>
+    <string name="route_bluetooth">Directo · Bluetooth</string>
+    <string name="wake_button">Conectar</string>
+    <string name="wake_via_push">Conectando con %1$s por notificación…</string>
+    <string name="wake_connected">%1$s está conectado.</string>
+    <string name="wake_still_asleep">%1$s sigue en reposo. Vuelve a intentarlo en un momento.</string>
+    <string name="wake_no_answer_push">%1$s no respondió. Puede que esté apagado o sin conexión.</string>
+    <string name="frequent_title_for">Usados con frecuencia en %1$s</string>
+    <string name="gallery_ask_title">Permitir el acceso a las fotos</string>
+    <string name="gallery_ask_text">%1$s quiere ver tus fotos. Toca para permitir el acceso.</string>
+    <string name="gallery_ask_someone">Un dispositivo</string>
 </resources>

@@ -9,6 +9,7 @@ import { Show } from "solid-js";
 import { askInsert, cancelInsert, peerName, state } from "../../lib/core";
 import { t } from "../../i18n";
 import { HelpLink } from "../../help/HelpLink";
+import { Icon } from "../../components/Icon";
 
 export default function InsertTile(props: { node: string }) {
   const name = () => peerName(props.node);
@@ -33,9 +34,11 @@ export default function InsertTile(props: { node: string }) {
         fallback={
           <div class="row">
             <button class="btn btn-soft btn-sm" onClick={() => void askInsert(props.node, "photo")}>
+              <Icon name="camera" />
               {t("insert.photo")}
             </button>
             <button class="btn btn-soft btn-sm" onClick={() => void askInsert(props.node, "scan")}>
+              <Icon name="scan" />
               {t("insert.scan")}
             </button>
           </div>
@@ -46,6 +49,7 @@ export default function InsertTile(props: { node: string }) {
         </p>
         <div class="row">
           <button class="btn btn-ghost btn-sm" onClick={() => cancelInsert(props.node)}>
+            <Icon name="close" />
             {t("insert.cancel")}
           </button>
         </div>

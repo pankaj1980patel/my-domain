@@ -219,8 +219,8 @@ private fun SetupItemTile(row: SetupRow, onTurnOn: () -> Unit, onSwitch: (Boolea
         when {
             // An in-app choice, not an Android permission: the switch itself.
             row.item == SetupItem.LOCATION_SHARING ->
-                SwitchRow(stringResource(R.string.location_switch), row.status == SetupStatus.ON, onSwitch)
-            else -> Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = color)
+                SwitchRow(stringResource(R.string.location_switch), row.status == SetupStatus.ON, onChange = onSwitch)
+            else -> Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = color)
         }
         // The maker's page can't be read, only opened.
         if (row.item == SetupItem.AUTOSTART && row.status == SetupStatus.INFO) {

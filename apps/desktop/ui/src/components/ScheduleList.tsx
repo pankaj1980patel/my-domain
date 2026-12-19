@@ -11,6 +11,7 @@ import { friendlyError } from "../lib/words";
 import { offeredPresets, type Preset } from "../lib/presets";
 import { Gate, toast } from "./ui";
 import { t, type Key } from "../i18n";
+import { Icon } from "./Icon";
 
 /** 1 = Monday … 7 = Sunday, as the schedule stores them. */
 const DAYS: [number, Key][] = [
@@ -108,8 +109,22 @@ export function ScheduleList(props: {
               const off = () => (offered(s.action) ? undefined : capital(t("schedule.notOffered", { name: props.name })));
               return (
                 <li class="schedule-row" classList={{ "schedule-off": !s.enabled }}>
-                  <div class="row">
-                    <strong class="grow">{s.label || s.action}</strong>
+                  <Icon name="clock" size={18} class="ctl-icon" />
+                  <div class="schedule-main">
+                    <strong>{s.label || s.action}</strong>
+                    <DayChips days={s.days} onToggle={(d) => change(s, { days: flip(s.days, d) })} />
+                    <Show when={!s.days.length || s.last_run}>
+                      <span class="ctl-hint">
+                        {[
+                          s.days.length ? "" : t("schedule.once"),
+                          s.last_run ? t("schedule.lastRun", { when: s.last_run.replace("T", " ") }) : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </Show>
+                  </div>
+                  <div class="schedule-ctrl">
                     <input
                       type="time"
                       class="schedule-time"
@@ -117,6 +132,25 @@ export function ScheduleList(props: {
                       aria-label={t("schedule.timeLabel")}
                       onChange={(e) => e.currentTarget.value && change(s, { time: e.currentTarget.value })}
                     />
+                    <Gate reason={off()}>
+                      <button
+                        class="btn btn-ghost btn-sm btn-icon"
+                        disabled={!!off()}
+                        aria-label={t("schedule.runNow")}
+                        title={t("schedule.runNow")}
+                        onClick={() => runNow(s)}
+                      >
+                        <Icon name="play" />
+                      </button>
+                    </Gate>
+                    <button
+                      class="btn btn-ghost btn-sm btn-icon"
+                      aria-label={t("schedule.delete")}
+                      title={t("schedule.delete")}
+                      onClick={() => remove(s)}
+                    >
+                      <Icon name="remove" />
+                    </button>
                     <input
                       type="checkbox"
                       role="switch"
@@ -124,25 +158,6 @@ export function ScheduleList(props: {
                       aria-label={t("schedule.enabledLabel", { what: s.label })}
                       onChange={(e) => change(s, { enabled: e.currentTarget.checked })}
                     />
-                  </div>
-                  <DayChips days={s.days} onToggle={(d) => change(s, { days: flip(s.days, d) })} />
-                  <div class="row">
-                    <span class="muted small grow">
-                      {[
-                        s.days.length ? "" : t("schedule.once"),
-                        s.last_run ? t("schedule.lastRun", { when: s.last_run.replace("T", " ") }) : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                    <Gate reason={off()}>
-                      <button class="btn btn-ghost btn-sm" disabled={!!off()} onClick={() => runNow(s)}>
-                        {t("schedule.runNow")}
-                      </button>
-                    </Gate>
-                    <button class="btn btn-ghost btn-sm" onClick={() => remove(s)}>
-                      {t("schedule.delete")}
-                    </button>
                   </div>
                 </li>
               );
@@ -180,7 +195,8 @@ export function ScheduleList(props: {
           <p class="muted small">{props.unknownHint}</p>
         </Show>
         <Gate reason={time() ? undefined : t("schedule.pickTime")}>
-          <button class="btn btn-soft btn-block" type="submit" disabled={busy() || !time() || !chosen()}>
+          <button class="btn btn-primary" type="submit" disabled={busy() || !time() || !chosen()}>
+            <Icon name="plus" />
             {t("schedule.add")}
           </button>
         </Gate>

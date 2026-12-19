@@ -167,7 +167,7 @@ fn screens_from(dst: &TestNode, src: &TestNode) -> Vec<(u64, Vec<u8>)> {
         .all()
         .into_iter()
         .filter_map(|e| match e {
-            CoreEvent::ScreenFrame { from, seq, jpeg } if from == who => Some((seq, decode(&jpeg))),
+            CoreEvent::ScreenFrame { from, seq, jpeg } if from == who => Some((seq, jpeg)),
             _ => None,
         })
         .collect()

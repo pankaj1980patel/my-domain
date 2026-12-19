@@ -290,7 +290,7 @@ private fun ChoiceCard(@DrawableRes icon: Int, h: Hue, title: String, body: Stri
             IconBubble(icon, h, 52.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = T.text, fontWeight = FontWeight.Bold)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = T.text, fontWeight = FontWeight.SemiBold)
                 Muted(body)
             }
             Chevron()

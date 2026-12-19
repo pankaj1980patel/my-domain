@@ -51,12 +51,22 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 120ms;
   --normal: 220ms;
+  /* Apple-style motion: quick, smooth, settles without a bounce (the iOS
+     sheet curve); switches get a touch of spring, like iOS toggles. */
+  --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --dur-1: 160ms; /* hover, press, colour */
+  --dur-2: 260ms; /* switches, menus */
+  --dur-3: 380ms; /* panels, pages, sheets */
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --fast: 0ms;
     --normal: 0ms;
+    --dur-1: 0ms;
+    --dur-2: 0ms;
+    --dur-3: 0ms;
   }
 }
 
@@ -69,39 +79,54 @@
   /* Canvas: deep navy (never pure black), the star field, one soft glow. */
   --bg: #050b18;
   --bg-image: url("/space.webp");
-  --bg-veil: rgba(5, 11, 24, 0.35); /* tints the star field towards --bg */
-  --bg-glow: radial-gradient(ellipse at 75% -15%, rgba(18, 62, 121, 0.33), transparent 38%);
+  --bg-veil: rgba(4, 8, 18, 0.58); /* tints the star field towards --bg */
+  --bg-glow: radial-gradient(ellipse at 75% -15%, rgba(18, 52, 100, 0.22), transparent 38%);
 
   /* Surfaces: the kit's navy, as frosted glass over the sky. */
-  --surface: rgba(11, 22, 48, 0.72); /* #0B1630  panels, sidebar */
-  --surface-2: rgba(16, 29, 53, 0.86); /* #101D35  raised: inputs, threads, hovers */
-  --surface-solid: #0b1630; /* opaque, over moving content */
-  --card-bg: linear-gradient(160deg, rgba(16, 29, 53, 0.82), rgba(9, 19, 38, 0.74));
+  --surface: rgba(6, 11, 22, 0.9); /* #060B16  panels, sidebar: near-black navy */
+  --surface-2: rgba(12, 20, 35, 0.92); /* #0C1423  raised: inputs, threads, hovers */
+  --surface-solid: #060b16; /* opaque, over moving content */
+  /* Liquid glass: cards are see-through navy glass (the sky shows, blurred
+     and a little more saturated), lit from the top-left. */
+  --card-bg:
+    radial-gradient(120% 70% at 0% 0%, rgba(255, 255, 255, 0.07), transparent 55%),
+    linear-gradient(160deg, rgba(22, 34, 62, 0.46), rgba(8, 14, 28, 0.38));
+  /* Cards: a lighter blur (cost grows with the radius); the sidebar and overlays keep the strong one. */
   --glass-blur: 18px;
-  --border: #203454;
-  --border-strong: #2a456a;
+  --glass-blur-strong: 26px;
+  --glass-saturate: 150%;
+  /* The glass edge: a bright line where light hits the top, a faint rim,
+     a darker lower lip, and a soft shadow under it. */
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+    0 10px 30px rgba(0, 0, 0, 0.32);
+  --glass-sidebar: linear-gradient(180deg, rgba(10, 17, 32, 0.58), rgba(6, 11, 22, 0.66));
+  --border: rgba(255, 255, 255, 0.13); /* neutral hairline, not navy: it separates */
+  --border-strong: rgba(255, 255, 255, 0.22);
   /* Edges of inputs, selects and an off switch: 3:1 on every surface (WCAG 1.4.11). */
   --control-border: #5d7598;
 
   /* Text */
-  --text: #f4f8ff;
-  --text-2: #c6d5ea;
+  --text: #e9eef6;
+  --text-2: #afbccb;
   --text-3: #94a3b8;
 
   /* Actions. Primary = Royal Blue, drawn as the Cosmic Flow gradient. */
   --primary: #1455d9;
   --on-primary: #ffffff;
-  --gradient: linear-gradient(120deg, #1455d9, #22c7f2 55%, #713bdb);
+  --gradient: linear-gradient(120deg, #1a4cc4, #1f78c9 55%, #4a3cb8);
   /* Veils the gradient under a primary button's white label: 4.5:1 at its lightest stop (#22c7f2 alone is 2.0:1). */
   --primary-scrim: rgba(5, 11, 24, 0.4);
-  --btn-secondary-bg: #152744;
-  --btn-secondary-border: #2a456a;
+  --btn-secondary-bg: #111d32;
+  --btn-secondary-border: #1f3150;
 
   /* Interaction: Electric Cyan for focus, selection and active navigation. */
   --accent: #22c7f2;
   --on-accent: #041321;
   --accent-fg: #22c7f2; /* accent used as text or an icon on --surface */
-  --accent-bg: rgba(34, 199, 242, 0.12);
+  --accent-bg: rgba(34, 199, 242, 0.07);
   --accent-ring: rgba(34, 199, 242, 0.55);
   --accent-soft: #64bfff;
   --focus: #22c7f2;
@@ -257,6 +282,7 @@
   --surface-solid: #111827;
   --card-bg: #111827;
   --glass-blur: 0px;
+  --glass-blur-strong: 0px;
   --border: #29364a; /* Divider */
   --border-strong: #36465f;
   --control-border: #64758f;

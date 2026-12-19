@@ -513,8 +513,7 @@ fun OnboardingScreen(onClose: () -> Unit, nav: HealthNav) {
                     // A TV has no location to find: that group is left out.
                     val offered = HealthPlan.GROUPS.filter { it !in hiddenGroups }
                     offered.forEach { g ->
-                        SwitchRow(stringResource(groupRes(g)!!), g in picked) { on -> pick(if (on) picked + g else picked - g) }
-                        Muted(stringResource(whyGroupRes(g)))
+                        SwitchRow(stringResource(groupRes(g)!!), g in picked, hint = stringResource(whyGroupRes(g))) { on -> pick(if (on) picked + g else picked - g) }
                     }
                 }
                 "permissions" -> {
@@ -534,7 +533,7 @@ fun OnboardingScreen(onClose: () -> Unit, nav: HealthNav) {
                                     onCheckedChange = { on -> PhoneLocation.setAllowed(ctx, on); rows.refresh() },
                                 )
                                 row.status == SetupStatus.ON ->
-                                    Text(stringResource(R.string.setup_on), color = T.success, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.setup_on), color = T.success, fontWeight = FontWeight.SemiBold)
                                 else -> SoftButton(stringResource(R.string.health_fix_open_permission), { turnOn(row.item) })
                             }
                         }

@@ -4,7 +4,7 @@
 // the Developer screen is hidden.
 
 import DeviceArt from "./components/DeviceArt";
-import { createEffect, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createSignal, lazy, Match, Suspense, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { dismissRing, onOpenDevice, onQuickOpen, peerName, resume, signOut, state } from "./lib/core";
 import { listen } from "@tauri-apps/api/event";
 import { SignedOutPrompt } from "./components/Account";
@@ -23,25 +23,26 @@ import { initRemoteDownloads } from "./lib/remoteDownload";
 import { logoSrc, Tagline, Wordmark } from "./components/Brand";
 import SignIn from "./screens/SignIn";
 import Home from "./screens/Home";
-import Dashboard from "./screens/Dashboard";
-import Messages from "./screens/Messages";
-import Automations from "./screens/Automations";
-import Device from "./screens/Device";
-import Activity from "./screens/Activity";
-import Transfers from "./screens/Transfers";
-import Settings from "./screens/Settings";
-import Developer from "./screens/Developer";
-import Help from "./screens/Help";
-import Search from "./screens/Search";
+const Dashboard = lazy(() => import("./screens/Dashboard"));
+const Messages = lazy(() => import("./screens/Messages"));
+const Automations = lazy(() => import("./screens/Automations"));
+const Device = lazy(() => import("./screens/Device"));
+const Activity = lazy(() => import("./screens/Activity"));
+const Transfers = lazy(() => import("./screens/Transfers"));
+const Settings = lazy(() => import("./screens/Settings"));
+const Developer = lazy(() => import("./screens/Developer"));
+const Help = lazy(() => import("./screens/Help"));
+const Search = lazy(() => import("./screens/Search"));
 import { revealFound, type Found } from "./lib/search";
-import Notes, { type NoteRequest } from "./screens/Notes";
+import type { NoteRequest } from "./screens/Notes";
+const Notes = lazy(() => import("./screens/Notes"));
 import NoteReminders from "./components/NoteReminders";
-import Timers from "./screens/Timers";
+const Timers = lazy(() => import("./screens/Timers"));
 import TimerAlarm from "./components/TimerAlarm";
 import { timers } from "./lib/timers";
 import { notes } from "./lib/notes";
-import ReadLater from "./screens/ReadLater";
-import LinksMap from "./screens/LinksMap";
+const ReadLater = lazy(() => import("./screens/ReadLater"));
+const LinksMap = lazy(() => import("./screens/LinksMap"));
 import Health, { type HealthNav } from "./screens/Health";
 import Setup from "./screens/Setup";
 import { loadSetup, problemCount, watchHealth } from "./lib/health";
@@ -126,6 +127,17 @@ export default function App() {
   // Narrow window (≤1100 px): the sidebar is an icon rail; this opens it as
   // an overlay with the names (any place picked closes it).
   const [railOpen, setRailOpen] = createSignal(false);
+  // A wide window can be collapsed to the same icon rail by hand (kept
+  // between visits); its toggle then expands it back.
+  const narrowQuery = window.matchMedia("(max-width: 1100px)");
+  const [narrow, setNarrow] = createSignal(narrowQuery.matches);
+  narrowQuery.addEventListener("change", (e) => setNarrow(e.matches));
+  const [navCollapsed, setNavCollapsed] = createSignal(localStorage.getItem("nav.collapsed") === "1");
+  const collapseNav = (on: boolean) => {
+    setNavCollapsed(on);
+    localStorage.setItem("nav.collapsed", on ? "1" : "0");
+  };
+  const handRail = () => navCollapsed() && !narrow();
   const go = (v: View) => {
     setRailOpen(false);
     setView(v);
@@ -346,7 +358,7 @@ export default function App() {
         <a class="skip-link" href="#main" onClick={skip}>
           {t("a11y.skip")}
         </a>
-        <div class="shell" classList={{ "shell-setup": view().name === "setup" }}>
+        <div class="shell" classList={{ "shell-setup": view().name === "setup", "shell-rail": handRail() }}>
           <Show when={railOpen()}>
             <div class="rail-backdrop" aria-hidden="true" onClick={() => setRailOpen(false)} />
           </Show>
@@ -359,24 +371,52 @@ export default function App() {
             onKeyDown={(e) => e.key === "Escape" && railOpen() && setRailOpen(false)}
           >
             {/* Only on a narrow window: show or hide the names. */}
-            <button
-              class="rail-toggle"
-              aria-expanded={railOpen()}
-              aria-label={railOpen() ? t("nav.collapse") : t("nav.expand")}
-              title={railOpen() ? t("nav.collapse") : t("nav.expand")}
-              onClick={() => setRailOpen(!railOpen())}
+            <Show
+              when={handRail()}
+              fallback={
+                <button
+                  class="rail-toggle"
+                  aria-expanded={railOpen()}
+                  aria-label={railOpen() ? t("nav.collapse") : t("nav.expand")}
+                  title={railOpen() ? t("nav.collapse") : t("nav.expand")}
+                  onClick={() => setRailOpen(!railOpen())}
+                >
+                  <Icon name={railOpen() ? "close" : "list"} />
+                </button>
+              }
             >
-              <Icon name={railOpen() ? "close" : "list"} />
-            </button>
+              {/* Collapsed by hand: expand it back. */}
+              <button
+                class="rail-toggle"
+                aria-label={t("nav.expandSide")}
+                title={t("nav.expandSide")}
+                onClick={() => collapseNav(false)}
+              >
+                <Icon name="panel-open" />
+              </button>
+            </Show>
             <div class="brand">
               <img src={logoSrc()} alt="" />
               <span class="brand-text">
                 <Wordmark />
                 <Tagline />
               </span>
+              {/* A wide window, full sidebar: collapse it to icons. */}
+              <Show when={!narrow() && !navCollapsed()}>
+                <button
+                  class="nav-collapse"
+                  aria-label={t("nav.collapseSide")}
+                  title={t("nav.collapseSide")}
+                  onClick={() => collapseNav(true)}
+                >
+                  <Icon name="panel-close" />
+                </button>
+              </Show>
             </div>
             {/* Groups, as the places go together: devices; what moves
-                between them; doing things; keeping safe. */}
+                between them; doing things; keeping safe. Only these
+                scroll; the brand and this computer stay put. */}
+            <div class="nav-scroll">
             <ul class="nav-list">
               <NavItem place="overview" icon="home" tone="cyan" label="nav.overview" active={view().name === "overview"} />
               <NavItem
@@ -415,6 +455,7 @@ export default function App() {
               <NavItem place="settings" icon="settings" label="nav.settings" active={is("settings") || is("developer") || is("setup")} />
               <NavItem place="help" icon="help" label="nav.help" active={is("help")} />
             </ul>
+            </div>
             {/* Pop-ups held while a phone is on Do Not Disturb. */}
             <Show when={state.quietPhones.length > 0}>
               <div class="quiet-badge small" role="status" title={t("quiet.hint")}>
@@ -494,6 +535,8 @@ export default function App() {
             </header>
             <UpdateBanner />
             <KeyRotationBanner />
+            {/* null fallback: the shell stays put while a screen's chunk loads (local, a few ms) */}
+            <Suspense fallback={null}>
             <Switch>
               <Match when={view().name === "home"}>
                 <Home onOpen={openDevice} onMap={() => go({ name: "linksMap" })} onSetup={() => go({ name: "setup" })} />
@@ -578,6 +621,7 @@ export default function App() {
                 <Developer onBack={() => go({ name: "settings" })} />
               </Match>
             </Switch>
+            </Suspense>
           </main>
         </div>
         <CommandPalette

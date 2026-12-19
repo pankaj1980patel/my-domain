@@ -128,7 +128,7 @@ private fun InvitePanel(round: Int, onNewCode: () -> Unit, onClose: () -> Unit) 
                 Text(
                     JoinLinks.spaced(inv.code),
                     style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = 4.sp),
-                    fontWeight = FontWeight.Bold, color = T.text,
+                    fontWeight = FontWeight.SemiBold, color = T.text,
                 )
                 Muted(stringResource(R.string.join_expires_in, JoinLinks.mmss(left)))
             }

@@ -413,6 +413,16 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
     val healthState = if (bad > 0) pluralStringResource(R.plurals.health_needs_fixing, bad, bad) else null
 
     // The screens (a pushed one, or the tab's), the same on a phone and a TV.
+    // Each screen keeps its saved state (where its lists are scrolled)
+    // while it's on the back stack, so coming back lands where you were; a
+    // screen popped off the stack forgets it, so opening it again starts at
+    // the top. Tabs keep theirs always.
+    val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val kept = remember { mutableSetOf<String>() }
+    LaunchedEffect(stack) {
+        val live = stack.map(NavStack::key).toSet()
+        kept.filter { it !in live }.forEach { saved.removeState(it); kept.remove(it) }
+    }
     val screens: @Composable () -> Unit = {
         AnimatedContent(
             targetState = top to tab,
@@ -428,6 +438,9 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
             },
             label = "screen",
         ) { (d, t) ->
+          val key = d?.let(NavStack::key) ?: ("tab:" + t.name)
+          if (d != null) kept.add(key)
+          saved.SaveableStateProvider(key) {
             if (d != null) {
                 // "Browse files" on a device's page opens the file manager.
                 CompositionLocalProvider(LocalOpenRemoteFiles provides { n: String -> push(Dest(Dest.Kind.RemoteFiles, n)) }) {
@@ -500,6 +513,7 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
                     }
                 }
             }
+          }
         }
     }
 
@@ -550,7 +564,7 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
                     containerColor = T.primary,
                     contentColor = T.onPrimary,
                     icon = { LIcon(R.drawable.ic_lucide_plus, T.onPrimary, 22.dp) },
-                    text = { Text(stringResource(R.string.join_add_device), fontWeight = FontWeight.Bold) },
+                    text = { Text(stringResource(R.string.join_add_device), fontWeight = FontWeight.SemiBold) },
                 )
             }
         },
@@ -558,7 +572,8 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
             if (!pushed) {
                 NavigationBar(containerColor = T.bar, tonalElevation = 0.dp) {
                     Tab.entries.forEach { t ->
-                        // Something red in the health check: a dot on More, read out.
+                        // Things to fix in the health check: their number on More
+                        // (the same as its Health row), read out.
                         val dot = t == Tab.More && healthState != null
                         NavigationBarItem(
                             selected = tab == t,
@@ -568,7 +583,7 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
                             modifier = if (dot) Modifier.semantics { stateDescription = healthState!! } else Modifier,
                             icon = {
                                 if (dot) {
-                                    BadgedBox(badge = { Badge(containerColor = T.danger) }) { LIcon(t.icon, LocalContentColor.current, 24.dp) }
+                                    BadgedBox(badge = { Badge(containerColor = T.danger) { Text("$bad") } }) { LIcon(t.icon, LocalContentColor.current, 24.dp) }
                                 } else {
                                     LIcon(t.icon, LocalContentColor.current, 24.dp)
                                 }
@@ -725,9 +740,9 @@ private fun TvFrame(
     screens: @Composable () -> Unit,
 ) {
     val rail = Tab.entries.map { t ->
-        // Something red in the health check: a dot on More, read out.
+        // Things to fix in the health check: their number on More, read out.
         val dot = t == Tab.More && healthState != null
-        RailItem(t.icon, stringResource(t.label), selected = !pushed && tab == t, badge = if (dot) -1 else 0, state = if (dot) healthState else null) {
+        RailItem(t.icon, stringResource(t.label), selected = !pushed && tab == t, badge = if (dot) Health.bad else 0, state = if (dot) healthState else null) {
             onTab(t)
         }
     }

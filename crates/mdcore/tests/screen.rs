@@ -6,7 +6,6 @@
 
 use std::time::Duration;
 
-use base64::Engine as _;
 use md_testkit::{TestNode, WAIT};
 use mdcore::error::CoreError;
 use mdcore::features::screen::MAX_FRAME_BYTES;
@@ -62,12 +61,7 @@ fn a_watched_screen_sends_its_snapshots_to_the_phone() {
             _ => None,
         })
         .expect("no snapshot");
-    assert_eq!(
-        base64::engine::general_purpose::STANDARD
-            .decode(got)
-            .unwrap(),
-        jpeg
-    );
+    assert_eq!(got, jpeg);
 
     // Renewing isn't news; stopping is.
     phone.engine.screen_watch(&pc.node_id(), true).unwrap();
@@ -316,7 +310,6 @@ fn a_viewer_that_plays_video_gets_video_and_can_ask_for_a_key_frame() {
     let key = b"\0\0\0\x01\x67sps\0\0\0\x01\x68pps\0\0\0\x01\x65idr";
     assert_eq!(pc.engine.screen_video_to(key, None, 720, 1600, true).unwrap(), 1);
     assert_eq!(pc.engine.screen_video_to(b"\0\0\0\x01\x41p", None, 720, 1600, false).unwrap(), 1);
-    let b64 = |b: &[u8]| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b);
     let frame = |want: u64| {
         phone
             .sink
@@ -330,8 +323,8 @@ fn a_viewer_that_plays_video_gets_video_and_can_ask_for_a_key_frame() {
             })
             .expect("no video")
     };
-    assert_eq!(frame(0), (0, true, 720, 1600, b64(key)));
-    assert_eq!(frame(1), (1, false, 720, 1600, b64(b"\0\0\0\x01\x41p")));
+    assert_eq!(frame(0), (0, true, 720, 1600, key.to_vec()));
+    assert_eq!(frame(1), (1, false, 720, 1600, b"\0\0\0\x01\x41p".to_vec()));
 
     // A missed frame: the viewer asks for a key frame, the phone hears it.
     phone.engine.screen_ask_key_frame(&pc.node_id()).unwrap();

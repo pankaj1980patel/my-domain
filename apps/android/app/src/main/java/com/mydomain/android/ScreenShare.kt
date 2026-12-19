@@ -116,7 +116,16 @@ object ScreenShare {
         // (never pop a screen over what you're showing).
         // On screen, or a TV allowed to draw over other apps (skipPrompt):
         // open it now; otherwise a notification asks.
-        val canOpen = Core.visible || (tv && android.provider.Settings.canDrawOverlays(app))
+        // The phone helper on (Android lets an Accessibility service's app
+        // open screens) and the phone unlocked: open it, and the helper
+        // answers it when you allowed that (autoStart).
+        val unlocked = app.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != true
+        // Allowed to capture without Android's prompt (PROJECT_MEDIA, set
+        // over adb or Shizuku): no prompt to answer, so also while locked
+        // (the phone wakes; you unlock it from the computer yourself).
+        val noPrompt = captureAllowed(app) && PhoneHelper.instance != null
+        val canOpen = Core.visible || (tv && android.provider.Settings.canDrawOverlays(app)) ||
+            (unlocked && autoStart(app)) || noPrompt
         if (svc == null && canOpen && runCatching { app.startActivity(ask) }.onFailure { Log.w(TAG, "can't open the prompt: $it") }.isSuccess) return
         val pi = PendingIntent.getActivity(app, NOTE_ASK, ask, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val title = if (svc == null) R.string.screen_ask_title else R.string.screen_also_ask_title
@@ -131,6 +140,47 @@ object ScreenShare {
         runCatching { app.getSystemService(NotificationManager::class.java)?.notify(NOTE_ASK, n) }
             .onFailure { Log.w(TAG, "can't ask: $it") }
     }
+
+    /** Android lets this app capture the screen without its "share"
+     *  prompt (the PROJECT_MEDIA app-op allowed: adb or Shizuku). */
+    fun captureAllowed(ctx: Context): Boolean = runCatching {
+        val ops = ctx.getSystemService(android.app.AppOpsManager::class.java)
+        val uid = android.os.Process.myUid()
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ops.unsafeCheckOpNoThrow("android:project_media", uid, ctx.packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow("android:project_media", uid, ctx.packageName)
+        }
+        mode == android.app.AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
+
+    private const val PREF_CONTROL_ALWAYS = "screen_control_always"
+
+    /** Computers you let control this screen: they get control as soon as
+     *  they watch, without "Allow control" each time. */
+    fun controlAlways(ctx: Context, node: String): Boolean =
+        node in ctx.getSharedPreferences("md", Context.MODE_PRIVATE).getStringSet(PREF_CONTROL_ALWAYS, emptySet()).orEmpty()
+
+    fun setControlAlways(ctx: Context, node: String, on: Boolean) {
+        val p = ctx.getSharedPreferences("md", Context.MODE_PRIVATE)
+        val now = p.getStringSet(PREF_CONTROL_ALWAYS, emptySet()).orEmpty().toMutableSet()
+        if (if (on) now.add(node) else now.remove(node)) p.edit().putStringSet(PREF_CONTROL_ALWAYS, now).apply()
+    }
+
+    private const val PREF_AUTO_START = "screen_auto_start"
+
+    /** A computer allowed to see this screen asks: the phone helper presses
+     *  Android's "share" prompt for you (on by default; Settings → phone
+     *  helper). Needs the helper running. */
+    fun autoStart(ctx: Context): Boolean =
+        PhoneHelper.instance != null && autoStartWanted(ctx)
+
+    fun autoStartWanted(ctx: Context): Boolean =
+        ctx.getSharedPreferences("md", Context.MODE_PRIVATE).getBoolean(PREF_AUTO_START, true)
+
+    fun setAutoStart(ctx: Context, on: Boolean) =
+        ctx.getSharedPreferences("md", Context.MODE_PRIVATE).edit().putBoolean(PREF_AUTO_START, on).apply()
 
     /** You chose to share this screen with computer [node] (from its page;
      *  [ctx] is the activity): Android's prompt, then the offer. */
@@ -331,8 +381,18 @@ class ScreenConsentActivity : Activity() {
             return finish()
         }
         val mpm = getSystemService(MediaProjectionManager::class.java) ?: return finish()
+        val noPrompt = ScreenShare.captureAllowed(this)
+        // No prompt: a computer may ask while the phone is locked. Wake the
+        // screen and run over the lock screen (it stays locked: the
+        // computer sees the lock screen until you unlock it).
+        if (noPrompt && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         @Suppress("DEPRECATION")
         startActivityForResult(mpm.createScreenCaptureIntent(), ASK)
+        // A computer asked (not you, here): the helper answers the prompt.
+        if (!noPrompt && !offer && node.isNotEmpty() && ScreenShare.autoStart(this)) PhoneHelper.instance?.acceptCapture()
     }
 
     @Deprecated("Activity result API; this activity has no other result")
@@ -551,6 +611,8 @@ class ScreenShareService : Service() {
         if (node.isEmpty()) return
         viewers.add(node)
         graceUntil = maxOf(graceUntil, System.currentTimeMillis() + START_GRACE_MS)
+        // You allowed this computer control before: allowed again.
+        if (!controlAllowed && ScreenShare.controlAlways(this, node)) setControl(true, remember = false)
         changed()
         if (offer) AppScope.bg("screen offer") { offerTo(node) }
     }
@@ -576,7 +638,10 @@ class ScreenShareService : Service() {
         if (viewers.isEmpty()) stop() else changed()
     }
 
-    fun setControl(on: Boolean) {
+    /** [remember]: your choice (the notification), kept for the
+     *  computers watching now: next time they get control at once. */
+    fun setControl(on: Boolean, remember: Boolean = true) {
+        if (remember) viewers.forEach { ScreenShare.setControlAlways(this, it, on) }
         val was = controlAllowed
         // Taps need the helper; without it there's nothing to allow.
         controlAllowed = on && ScreenShare.canTouch()
@@ -598,13 +663,18 @@ class ScreenShareService : Service() {
      *  watch; stop when none has for a while, or the phone locked. */
     private fun tick(r: ImageReader) {
         val engine = Core.engine() ?: return stop()
-        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
+        // Locked: stop, unless sharing without Android's prompt is on (you
+        // unlock it from the computer: it sees the lock screen meanwhile).
+        // The screen going off (power button) still stops it.
+        if (!ScreenShare.captureAllowed(this) && getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
             Log.i(TAG, "locked: stop sharing")
             return stop()
         }
         val now = System.currentTimeMillis()
         val to = viewers.toList()
-        val watching = engine.screenWatchers().any { it in viewers }
+        // Asked once a tick (each is a call into the core).
+        val watchingNow = runCatching { engine.screenWatchers() }.getOrDefault(emptyList()).filter { it in viewers }
+        val watching = watchingNow.isNotEmpty()
         if (!watching) {
             r.acquireLatestImage()?.close()
             if (now > graceUntil && now - lastWatched > IDLE_MS) stop()
@@ -619,7 +689,6 @@ class ScreenShareService : Service() {
         }
         // Video while every computer watching plays it; snapshots otherwise
         // (an older app, or this phone's encoder won't start).
-        val watchingNow = runCatching { engine.screenWatchers() }.getOrDefault(emptyList()).filter { it in viewers }
         val plays = runCatching { engine.screenVideoWatchers() }.getOrDefault(emptyList())
         if (!videoFailed && watchingNow.isNotEmpty() && plays.containsAll(watchingNow)) {
             videoOn()
@@ -734,6 +803,9 @@ class ScreenShareService : Service() {
         ffi("screenVideoTo") {
             engine.screenVideoTo(bytes, viewers.toList(), v.width.toUShort(), v.height.toUShort(), key)
         }
+        // The link fell behind and dropped what was queued: only a key frame
+        // can start the picture again, so make one now (not at the next ask).
+        if (runCatching { engine.screenVideoKeyWanted() }.getOrDefault(false)) v.keyFrame()
     }
 
     /** A computer watching missed a frame, or is starting: a key frame now. */

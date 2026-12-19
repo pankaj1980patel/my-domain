@@ -5,7 +5,7 @@
 // standing problem (Linux: another program has the hands-free role;
 // Windows: Phone Link's Calls has the phone) shows with what to do about it.
 
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onMount, Show, type JSX } from "solid-js";
 import { commands, type CallDevice } from "../bindings";
 import { unwrap } from "../lib/core";
 import { callDo, callStatus, refreshCalls, setCallStatus, watchCalls, type AudioTarget } from "../lib/calls";
@@ -148,8 +148,9 @@ export function CallsSetting() {
  *  keypad, Call and Redial. On the phone's page, under Remote control →
  *  Find & call, while calls on this computer are on and that phone is the
  *  one linked for them. */
-export function CallDialPad(props: { name: string }) {
+export function CallDialPad(props: { name: string; fallback?: JSX.Element }) {
   const [number, setNumber] = createSignal("");
+  const [pad, setPad] = createSignal(false);
   onMount(() => {
     watchCalls();
     refreshCalls();
@@ -159,13 +160,13 @@ export function CallDialPad(props: { name: string }) {
     e.preventDefault();
     if (number().trim()) callDo(commands.callDial(number()));
   };
-  // Only for the phone the calls go through (by its Bluetooth name).
+  // Only for the phone the calls go through (by its Bluetooth name); for
+  // any other phone, the caller's own way to call (its dialer).
   const mine = () => !!s()?.enabled && !!s()?.device && (!s()?.device_name || niceName(s()!.device_name!) === niceName(props.name));
   return (
-    <Show when={mine()}>
-      <h4 class="call-subhead">{t("calls.dialTitle")}</h4>
-      <Show when={s()?.connected} fallback={<p class="muted small">{t("calls.dialNeedsLink")}</p>}>
-        <form class="stack call-dial" onSubmit={dial}>
+    <Show when={mine() && s()?.connected} fallback={props.fallback}>
+      <form class="stack call-dial" onSubmit={dial}>
+        <div class="composer">
           <input
             type="tel"
             inputmode="tel"
@@ -174,18 +175,31 @@ export function CallDialPad(props: { name: string }) {
             value={number()}
             onInput={(e) => setNumber(e.currentTarget.value)}
           />
+          <button class="btn btn-primary" type="submit" disabled={!number().trim() || s()?.phase !== "idle"}>
+            <Icon name="call" size={16} />
+            {t("calls.call")}
+          </button>
+        </div>
+        <Show when={pad()}>
           <Keypad id="device-calls-keypad" onKey={(k) => setNumber(number() + k)} />
-          <div class="row">
-            <button class="btn btn-soft" type="submit" disabled={!number().trim() || s()?.phase !== "idle"}>
-              <Icon name="call" size={16} />
-              {t("calls.call")}
-            </button>
-            <button class="btn btn-ghost" type="button" disabled={s()?.phase !== "idle"} onClick={() => callDo(commands.callRedial())}>
-              {t("calls.redial")}
-            </button>
-          </div>
-        </form>
-      </Show>
+        </Show>
+        <div class="row">
+          <button
+            class="btn btn-ghost btn-sm"
+            type="button"
+            aria-pressed={pad()}
+            aria-controls="device-calls-keypad"
+            onClick={() => setPad(!pad())}
+          >
+            <Icon name="keypad" />
+            {t("calls.keypad")}
+          </button>
+          <button class="btn btn-ghost btn-sm" type="button" disabled={s()?.phase !== "idle"} onClick={() => callDo(commands.callRedial())}>
+            <Icon name="reconnect" />
+            {t("calls.redial")}
+          </button>
+        </div>
+      </form>
     </Show>
   );
 }

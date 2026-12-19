@@ -20,12 +20,23 @@ body {
   color: var(--text);
   /* Glow on top, then a veil that tints the star field towards --bg. */
   background-color: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+/* The sky: a fixed layer of its own (not background-attachment: fixed, which
+   repaints the whole image on every scroll frame). */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background-image: var(--bg-glow), linear-gradient(var(--bg-veil), var(--bg-veil)), var(--bg-image);
   background-size: auto, auto, cover;
   background-position: center;
   background-repeat: no-repeat;
-  background-attachment: fixed;
-  -webkit-font-smoothing: antialiased;
+}
+html.kvm-window body::before {
+  display: none;
 }
 ::selection {
   background: var(--accent-ring);
@@ -2479,6 +2490,42 @@ input[type="checkbox"][role="switch"]:checked::after {
 .screen-hidden {
   display: none !important;
 }
+/* Enlarged (full height or full screen): a blur, transform or filter on
+   any box around the picture would make that box (the card) the frame
+   it's pinned to; off while it covers the page, so it covers the page. */
+*:has(> .screen-stage-tall, > .screen-stage-full),
+*:has(.screen-stage-tall, .screen-stage-full) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  transform: none !important;
+  filter: none !important;
+  contain: none !important;
+  will-change: auto !important;
+}
+/* The search bar is drawn above the page: out of the way meanwhile. */
+main:has(.screen-stage-tall, .screen-stage-full) > .topbar {
+  visibility: hidden;
+}
+/* "Use the full height": over the page's whole area, top of the window
+   to the bottom (the sidebar stays), above the search bar. */
+.screen-stage-tall {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  left: var(--screen-tall-left, 0);
+  z-index: 13;
+  padding: 12px 16px;
+  background: var(--bg, #05060d);
+}
+.screen-stage-tall .screen-scroll {
+  max-height: var(--screen-tall-h);
+}
+.screen-stage-tall .screen-view {
+  height: var(--screen-tall-h);
+  max-height: var(--screen-tall-h);
+  object-fit: contain;
+}
 .screen-stage-full {
   position: fixed;
   inset: 0;
@@ -2532,6 +2579,7 @@ input[type="checkbox"][role="switch"]:checked::after {
 }
 /* The picture's frame: zoomed in, it scrolls (or drags) inside it. */
 .screen-scroll {
+  position: relative;
   max-width: 100%;
   max-height: 70vh;
   overflow: auto;
@@ -2544,6 +2592,15 @@ input[type="checkbox"][role="switch"]:checked::after {
 }
 .screen-scroll .screen-view {
   margin: 0;
+}
+/* The computer's pointer over its picture, moved by script. */
+.screen-pointer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: none;
+  pointer-events: none;
+  will-change: transform;
 }
 .screen-stage .screen-zoomed .screen-view {
   max-width: none;
@@ -3921,7 +3978,7 @@ html.qp-window body {
   border-radius: var(--r-sm);
 }
 
-/* --- Wake a sleeping computer (screens/device/WakeButton.tsx, components/WakeSetting.tsx) --- */
+/* --- Wake a sleeping computer (components/WakeButton.tsx, components/WakeSetting.tsx) --- */
 .wake-row {
   display: flex;
   flex-wrap: wrap;
@@ -8100,7 +8157,6 @@ html.kvm-window body {
 /* A device's Settings tab: one column of equal cards (DEV-12). */
 .tiles[data-tab="settings"] {
   grid-template-columns: minmax(0, 1fr);
-  max-width: 760px;
 }
 .tiles[data-tab="settings"] > .icon-slot {
   grid-column: 1 / -1;
@@ -8366,6 +8422,105 @@ html.kvm-window body {
     background: rgba(0, 0, 0, 0.4);
   }
 }
+/* Collapsed by hand on a wide window: the same icon rail as a narrow one. */
+.shell.shell-rail {
+    grid-template-columns: 72px minmax(0, 1fr);
+}
+.shell-rail .sidebar {
+    position: relative;
+    z-index: 30;
+    width: 72px;
+    padding: var(--s-3) var(--s-2);
+    align-items: center;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+.shell-rail .rail-toggle {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border: none;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+}
+.shell-rail .rail-toggle:hover {
+    background: var(--surface-2);
+    color: var(--text);
+}
+.shell-rail .sidebar:not(.rail-open) .brand {
+    padding: var(--s-1) 0 var(--s-3);
+}
+.shell-rail .sidebar:not(.rail-open) .brand-text,
+.shell-rail .sidebar:not(.rail-open) .nav-label,
+.shell-rail .sidebar:not(.rail-open) .this-device-text,
+.shell-rail .sidebar:not(.rail-open) .this-device > .icon,
+.shell-rail .sidebar:not(.rail-open) .quiet-badge,
+.shell-rail .sidebar:not(.rail-open) .sound-badge-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+.shell-rail .sidebar:not(.rail-open) .nav-list {
+    width: 100%;
+}
+.shell-rail .sidebar:not(.rail-open) .nav-item {
+    position: relative;
+    justify-content: center;
+    padding: 10px 0;
+}
+.shell-rail .sidebar:not(.rail-open) .nav-count {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    margin: 0;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 16px;
+    text-align: center;
+}
+.shell-rail .sidebar:not(.rail-open) .nav-divider {
+    width: 32px;
+    margin: var(--s-2) auto;
+}
+.shell-rail .sidebar:not(.rail-open) .this-device {
+    justify-content: center;
+    padding: var(--s-2) 0;
+}
+.shell-rail .sidebar:not(.rail-open) .this-device-icon {
+    width: 44px;
+}
+/* The sidebar's collapse button, beside the name (wide windows only). */
+.nav-collapse {
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-3, var(--text-2));
+  cursor: pointer;
+  transition: background var(--fast) var(--ease), color var(--fast);
+}
+.nav-collapse:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.shell {
+  transition: grid-template-columns var(--slow, 240ms) var(--ease);
+}
+
 /* Security stat tiles: chip, value and label stacked, each on one line. */
 .sec-stats .stat-card {
   flex-direction: column;
@@ -8595,4 +8750,1412 @@ html.kvm-window body {
 }
 .screen-space-pan .screen-view:active {
   cursor: grabbing;
+}
+
+/* --- not online: compact, dimmed rows after the online cards ---------------- */
+.home-sub {
+  margin: var(--s-4) 0 var(--s-2);
+  font-weight: 600;
+}
+.home-list-off {
+  gap: var(--s-1);
+}
+.home-row-off {
+  padding-block: var(--s-2);
+}
+.home-row-off .device-art,
+.home-row-off .device-card-name {
+  opacity: 0.62;
+}
+.home-row-off:hover .device-art,
+.home-row-off:hover .device-card-name {
+  opacity: 1;
+}
+.home-row-off .home-art-sm {
+  transform: scale(0.8);
+}
+
+/* --- Overview: status line, the main device, one tip ------------------------ */
+.ov-head h1 {
+  margin: 0;
+}
+.ov-status {
+  margin: var(--s-1) 0 0;
+}
+.ov-status-fix {
+  color: var(--warning, #f5b544);
+  font-weight: 600;
+}
+.ov-hero {
+  display: flex;
+  gap: var(--s-5);
+  align-items: center;
+  padding: var(--s-4) var(--s-5);
+}
+.ov-hero-art {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+}
+.ov-hero-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--s-2);
+}
+.ov-hero-top {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.ov-hero-top h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  min-width: 0;
+}
+.ov-hero .hero-status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+}
+.ov-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.ov-tip-one {
+  display: grid;
+  gap: var(--s-2);
+  justify-items: start;
+}
+/* The main device in one compact row: picture, name and status, actions
+   on the right (they wrap under on a narrow window). */
+.ov-hero {
+  padding: var(--s-3) var(--s-4);
+  gap: var(--s-4);
+}
+.ov-hero-main {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "top actions" "status actions";
+  align-items: center;
+  column-gap: var(--s-4);
+  row-gap: var(--s-1);
+}
+.ov-hero-top { grid-area: top; }
+.ov-hero .hero-status { grid-area: status; }
+.ov-hero-actions { grid-area: actions; justify-content: flex-end; }
+@media (max-width: 1100px) {
+  .ov-hero-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "top" "status" "actions";
+  }
+  .ov-hero-actions { justify-content: flex-start; }
+}
+/* Overview fits the window: the page never scrolls; when the window is
+   short, each column scrolls inside itself. */
+.dash-page .ov-cols {
+  align-items: stretch;
+}
+.dash-page .ov-left {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dash-page .ov-next {
+  align-self: start;
+  max-height: 100%;
+  overflow-y: auto;
+}
+/* The Overview never scrolls as a whole (its columns do, above). */
+@media (min-width: 721px) {
+  .content:has(> .dash-page) {
+    overflow-y: hidden;
+  }
+}
+/* The main device's picker sits at the card's left: its menu opens to the
+   right, clear of the sidebar. */
+.ov-hero-top .menu {
+  left: 0;
+  right: auto;
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+}
+.ov-hero {
+  overflow: visible;
+  position: relative;
+  z-index: 3;
+}
+/* The app never scrolls as a whole: the shell is exactly the window.
+   In the sidebar only the places scroll (when the window is short); the
+   brand stays at the top and this computer at the bottom. Narrow windows
+   keep their own stacked layout. */
+.nav-scroll {
+  display: contents;
+}
+@media (min-width: 721px) {
+  .shell {
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .shell > .sidebar {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .nav-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1);
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    margin: 0 calc(-1 * var(--s-1));
+    padding: 0 var(--s-1);
+  }
+  .sidebar > .brand,
+  .sidebar > .this-device,
+  .sidebar > .quiet-badge,
+  .sidebar > .sound-badge {
+    flex: none;
+  }
+}
+/* The main device's card opens the device anywhere outside its buttons. */
+.ov-hero-open {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.ov-hero-open:hover {
+  border-color: var(--border-strong, var(--accent));
+  background-color: color-mix(in srgb, var(--surface) 88%, var(--accent) 12%);
+}
+.ov-hero-open .device-open:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* Settings' landing has no category list, so the search doesn't get a
+   column of its own: it sits above the cards, which take the full width. */
+.settings-layout.settings-landing {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+}
+.settings-landing .settings-nav {
+  position: static;
+  max-width: 420px;
+}
+/* Settings fits the window on wide screens: the title, the search, the
+   category list and a category's section tabs stay put; only what's under
+   the tabs scrolls (search results and the landing scroll as one). */
+@media (min-width: 1000px) {
+  .content:has(> .settings-page) {
+    overflow-y: hidden;
+  }
+  .content > .settings-page {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: var(--s-4);
+  }
+  .settings-page > .page-head {
+    flex: none;
+  }
+  .settings-page > .settings-layout {
+    flex: 1 1 0;
+    min-height: 0;
+    align-items: stretch;
+  }
+  .settings-page .settings-nav {
+    position: static;
+    align-self: start;
+    max-height: 100%;
+    overflow-y: auto;
+  }
+  .settings-page .settings-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    align-content: start;
+  }
+  .settings-in-cat .settings-body {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .settings-in-cat .settings-cat:not([hidden]) {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .settings-in-cat .settings-cat > .sub-nav {
+    flex: none;
+  }
+  .settings-in-cat .settings-units {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    align-content: start;
+    padding-bottom: var(--s-2);
+  }
+}
+/* Settings' landing in the fitted layout: the search row is its own
+   height and the cards take the rest (and scroll), no stretched gap. */
+@media (min-width: 1000px) {
+  .settings-page > .settings-layout.settings-landing {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+}
+
+/* --- A device's Overview (devov): two columns that end on one line; one
+   status card the same height online or not; one row of actions; the
+   activity fills what's left. Every card has the same head. ------------ */
+.devov {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--s-4);
+  align-items: stretch;
+}
+.devov-main,
+.devov-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-width: 0;
+}
+.devov-main > *,
+.devov-side > * {
+  flex: none;
+}
+/* The last card of each column takes what's left, so both end together. */
+.devov-main > :last-child,
+.devov-side > :last-child {
+  flex: 1 1 auto;
+}
+.devov .dash-card {
+  padding: var(--s-4) var(--s-5);
+  gap: var(--s-3);
+  align-content: start;
+}
+.devov .dash-head {
+  min-height: 28px;
+}
+.devov .dash-head h2 {
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+.devov .dash-head > :last-child:not(h2) {
+  margin-left: auto;
+}
+
+/* Status card: four equal cells with thin rules between, or the offline
+   line with Wake, always the same height. */
+.devov-vitals {
+  min-height: 96px;
+  padding: 0;
+  display: grid;
+  align-items: stretch;
+}
+.devov-cells {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.devov-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  min-width: 0;
+}
+.devov-cell + .devov-cell {
+  border-left: 1px solid var(--border);
+}
+.devov-ring,
+.devov-ring .ring-gauge {
+  width: 40px;
+  height: 40px;
+}
+.devov-ring.muted {
+  color: var(--text-3);
+}
+.devov-cell-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.devov-cell-text > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.devov-label {
+  font-size: var(--text-xs);
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+}
+.devov-value {
+  font-size: var(--text-lg);
+  font-weight: 750;
+  color: var(--text);
+}
+.devov-sub {
+  font-size: var(--text-xs);
+  color: var(--text-2);
+}
+.devov-off {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-5);
+}
+.devov-off-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.devov-off-text strong {
+  font-size: var(--text-md);
+}
+.devov-off-seen {
+  font-weight: 500;
+}
+
+/* Quick actions: one even row of three, icon beside the label. */
+.devov-quick .quick-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+.devov-quick .quick-tile {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 44px;
+  padding: 0 var(--s-3);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: left;
+}
+.devov-quick .quick-tile .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.devov-quick .quick-tile > span:not(.sr-only) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Right column. */
+.devov-pill {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  padding: 2px 10px;
+}
+.devov .devov-cta {
+  justify-self: start;
+}
+.devov .dash-checks {
+  gap: var(--s-2);
+  font-size: var(--text-sm);
+}
+.devov .dash-info {
+  font-size: var(--text-sm);
+}
+
+/* Narrower: the side column goes under; readings two by two. */
+@media (max-width: 1180px) {
+  .devov {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .devov-side {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    align-items: stretch;
+  }
+}
+@media (max-width: 860px) {
+  .devov-cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .devov-cell:nth-child(3) {
+    border-left: none;
+  }
+  .devov-cell:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+}
+/* Readings stand upright (ring above, centred) unless the card is wide
+   enough for them side by side, so no value is ever cut. */
+.devov-vitals {
+  container: vitals / inline-size;
+}
+@container vitals (max-width: 760px) {
+  .devov-cell {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    gap: var(--s-2);
+    padding: var(--s-3) var(--s-2);
+  }
+  .devov-cell-text {
+    justify-items: center;
+    max-width: 100%;
+  }
+}
+.devov-label {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.chip.devov-pill.tone-green { color: var(--c-green); }
+.chip.devov-pill.tone-amber { color: var(--c-amber); }
+.chip.devov-pill.tone-red { color: var(--c-red); }
+.devov-quick .quick-tile {
+  background: var(--surface-2);
+}
+
+/* --- Device page cards: one look for every row ------------------------- */
+/* A row without an icon uses the full width (no empty icon column). */
+.set-row:not(:has(> .set-icon)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.set-row:not(:has(> .set-icon)) > .set-text {
+  grid-column: 1;
+}
+.set-row:not(:has(> .set-icon)) > .set-control,
+.set-row:not(:has(> .set-icon)) > input[role="switch"] {
+  grid-column: 2;
+}
+/* Rows in a card: a rule between them, and a hover so it's clear the whole
+   row is the control. */
+.device-page .tile > .set-row,
+.device-page .tile > * > .set-row {
+  margin: 0 calc(-1 * var(--s-3));
+  padding: var(--s-3);
+  border-radius: var(--r-md, 12px);
+}
+.device-page .tile > .set-row + .set-row,
+.device-page .tile > * > .set-row + .set-row {
+  border-top: 1px solid var(--border);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.device-page label.set-row:hover {
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+.device-page .set-label {
+  font-size: var(--text-md);
+}
+.device-page .set-hint {
+  color: var(--text-2);
+  line-height: 1.4;
+}
+/* A card head with a button beside its title is 36 px tall; the tab's
+   icon sits on its middle, level with the title. */
+.icon-slot > .tile > .tile-head:first-child {
+  min-height: 36px;
+}
+.icon-slot:has(> .tile > .tile-head:first-child) > .slot-icon {
+  top: calc(var(--s-5) + 8px);
+}
+
+/* Notification history: compact rows. App badge, title, body under it,
+   app · time on the right; Mute shows on hover or focus. */
+.history-rows {
+  gap: 0;
+}
+.history-rows > .hist-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  column-gap: var(--s-3);
+  align-items: start;
+  padding: var(--s-3);
+  margin: 0 calc(-1 * var(--s-3));
+  border-radius: var(--r-md);
+  border: none;
+  background: none;
+}
+.history-rows > .hist-row + .hist-row {
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.history-rows > .hist-row:hover,
+.history-rows > .hist-row:focus-within {
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+.hist-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.hist-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.hist-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hist-body {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hist-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--text-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.hist-mute {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.hist-row:hover .hist-mute,
+.hist-row:focus-within .hist-mute {
+  opacity: 1;
+}
+.history-day + .history-day {
+  margin-top: var(--s-3);
+}
+.history-day-label {
+  margin: 0 0 var(--s-1);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 700;
+}
+/* A notice inside a card that needs something done: icon, what and why,
+   the button that does it. */
+.notice-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--c-amber) 10%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--c-amber) 30%, transparent);
+}
+.notice-row > .icon {
+  flex: none;
+}
+.icon-flip { transform: rotate(180deg); }
+/* The chat on a device's page reaches the bottom of the window: the
+   messages scroll inside, the composer stays at the bottom. The head
+   says where messages are kept (left) and holds "⋯" (right). */
+.device-page .chat-tile {
+  display: flex;
+  flex-direction: column;
+  height: clamp(380px, calc(100dvh - 320px), 1100px);
+}
+.device-page .chat-tile > .thread {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+.device-page .chat-tile > .composer {
+  flex: none;
+}
+.tiles-split .chat-tile > .tile-head,
+.msg-pane .chat-tile > .tile-head,
+.device-page .chat-tile > .tile-head {
+  justify-content: space-between;
+  margin-bottom: 0;
+  min-height: 36px;
+}
+.chat-tile > .tile-head > .chat-kept {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+}
+.chat-tile > .tile-head > .menu-wrap {
+  margin-left: auto;
+}
+.tiles-split .icon-slot > .chat-tile > .tile-head:first-child {
+  padding-left: 0;
+}
+.history-rows > li.hist-row {
+  border: none;
+  box-shadow: none;
+}
+.history-rows > li.hist-row + li.hist-row {
+  border-top: 1px solid var(--border);
+}
+/* Live notifications on a device page: each one its own inner panel. */
+.device-page .notif-list:not(.history-rows) {
+  gap: var(--s-3);
+}
+.device-page .notif-list:not(.history-rows) > li.notif {
+  background: color-mix(in srgb, var(--surface-2) 75%, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: var(--s-3) var(--s-4);
+}
+/* Rules inside a card: a soft neutral line (a card's own --border is
+   brighter, made for its edge). */
+:root {
+  --rule: color-mix(in srgb, var(--text) 9%, transparent);
+}
+.device-page .tile > .set-row + .set-row,
+.device-page .tile > * > .set-row + .set-row,
+.history-rows > li.hist-row + li.hist-row {
+  border-top-color: var(--rule);
+}
+.devov-cell + .devov-cell {
+  border-left-color: var(--rule);
+}
+.devov-cell:nth-child(n + 3) {
+  border-top-color: var(--rule);
+}
+.device-page .notif-list:not(.history-rows) > li.notif {
+  border-color: var(--rule);
+}
+/* A device's page on a wide, tall enough window: the header (back, the
+   device, its tabs) stays put; only the open tab scrolls. */
+@media (min-width: 1000px) and (min-height: 640px) {
+  .content:has(> .device-page) {
+    overflow-y: hidden;
+  }
+  .content > .device-page {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+  .content > .device-page > * {
+    flex: none;
+  }
+  .content > .device-page > .tab-panel:not([hidden]) {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* Room for focus rings and the last card's shadow inside the scroll. */
+    margin: 0 calc(-1 * var(--s-2));
+    padding: 2px var(--s-2) var(--s-6);
+    scrollbar-width: thin;
+  }
+  .device-page .chat-tile {
+    height: clamp(360px, calc(100dvh - 360px), 1100px);
+  }
+}
+/* Quick actions answer the pointer and the keyboard: a little lighter on
+   hover, no movement; a ring on focus. */
+.quick-tile {
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+  border: 1px solid transparent;
+}
+.quick-tile:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--surface-2) 88%, var(--text) 6%);
+  border-color: var(--rule);
+}
+.quick-tile:active:not(:disabled) {
+  background: color-mix(in srgb, var(--surface-2) 82%, var(--text) 10%);
+}
+.quick-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.quick-tile:disabled {
+  cursor: not-allowed;
+}
+
+/* The chat on a device's page: no box inside the card (the messages sit on
+   the card itself), and they gather at the bottom, by the composer. */
+.device-page .chat-tile > .thread {
+  background: transparent;
+  padding: var(--s-2) 0;
+  border-radius: 0;
+}
+.device-page .chat-tile > .thread > :first-child {
+  margin-top: auto;
+}
+.device-page .chat-tile > .composer {
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+/* The open tab's rows keep their own height (a fixed-height grid would
+   stretch them to fill it: a card pushed down, empty space inside). */
+@media (min-width: 1000px) and (min-height: 640px) {
+  .content > .device-page > .tab-panel:not([hidden]) {
+    align-content: start;
+    /* Rows keep their content's height (a horizontal scroller like the
+       sub-nav would otherwise shrink to nothing once the panel overflows). */
+    grid-auto-rows: max-content;
+  }
+}
+
+/* --- Find & control, one row kind (CtlRow) ------------------------------------
+   Two columns of cards whose bottoms line up; every control is a row:
+   icon · what it is (and a line under it) · its control on the right. */
+.control-groups.ctl-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+  align-items: stretch;
+  columns: auto;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+}
+@media (max-width: 960px) {
+  .control-groups.ctl-cols { grid-template-columns: minmax(0, 1fr); }
+}
+.ctl-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-width: 0;
+}
+.ctl-col > .control-group { margin: 0; }
+.ctl-cols .control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: var(--s-4) var(--s-5) var(--s-3);
+}
+.ctl-cols .control-group > .dash-head { margin-bottom: var(--s-1); }
+.ctl-cols .control-group > .stack,
+.ctl-cols .control-group > form { margin-top: var(--s-2); }
+
+.ctl-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-3);
+  min-height: 50px;
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--rule);
+}
+.dash-head + .ctl-row,
+.dash-head + .ctl-grid > :nth-child(-n + 2) { border-top: 0; }
+.ctl-icon { color: var(--text-2); }
+.ctl-text { min-width: 0; }
+.ctl-label {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+.ctl-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--text-3);
+}
+.ctl-ctrl {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+.ctl-switch { cursor: pointer; border-radius: 0; }
+.ctl-switch:hover .ctl-label { color: var(--text); }
+.ctl-switch:hover .ctl-icon { color: var(--text); }
+.ctl-switch.is-disabled { cursor: default; opacity: 0.6; }
+.ctl-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--s-5);
+}
+.ctl-note {
+  margin: var(--s-2) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-3);
+}
+.ctl-range { width: clamp(90px, 11vw, 160px); }
+.ctl-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+/* Segmented control: buttons in one pill; the chosen one is lit. */
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-2) 70%, black 30%);
+  border: 1px solid var(--rule);
+}
+.seg-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  height: 30px;
+  min-width: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s;
+}
+.seg-btn.seg-text { padding: 0 10px; }
+.seg-btn:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.seg-btn:active { background: color-mix(in srgb, var(--text) 13%, transparent); }
+.seg-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--text);
+}
+.seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Phone keys: six labelled keys of one size. */
+.key-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+.key-grid > .gate { display: grid; }
+.key-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  min-width: 0;
+  padding: var(--s-2) 4px;
+  border-radius: 10px;
+  border: 1px solid var(--rule);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s;
+}
+.key-btn > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--surface-2) 88%, var(--text) 6%); color: var(--text); }
+.key-btn:active:not(:disabled) { background: color-mix(in srgb, var(--surface-2) 80%, var(--text) 10%); }
+.key-btn:disabled { opacity: 0.5; cursor: default; }
+.key-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Call: the number and its button on one line, the keypad on request. */
+.ctl-cols .composer { display: flex; gap: var(--s-2); width: 100%; }
+.ctl-cols .composer > input { flex: 1; min-width: 0; max-width: none; }
+.ctl-cols .call-dial .call-keypad { max-width: 260px; }
+.ctl-cols .wifi-share { align-self: flex-start; margin: var(--s-1) 0 var(--s-2); }
+.ctl-cols .wifi-list > li { padding: var(--s-2) 0; border-top: 1px solid var(--rule); }
+.ctl-cols .control-group > .notice-row,
+.ctl-cols .control-group .notice-row { margin-top: var(--s-2); }
+
+/* Phone screen / camera before anything shows: an empty stage, one button. */
+.stage-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-4);
+  min-height: 220px;
+  margin-top: var(--s-2);
+  border-radius: var(--r-md);
+  border: 1px dashed color-mix(in srgb, var(--text) 14%, transparent);
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}
+.stage-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.tile > .row:empty { display: none; }
+
+/* Now playing on a wide page: the cover big on the left, everything about
+   the track on the right, the volume a short slider under the buttons. */
+@media (min-width: 900px) {
+  .tile.now-playing:has(.np-head) {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    column-gap: var(--s-6);
+    row-gap: var(--s-3);
+    align-content: start;
+  }
+  .now-playing > h2 { grid-column: 1 / -1; }
+  .now-playing .np-head { display: contents; }
+  .now-playing .np-head > .np-art {
+    grid-column: 1;
+    grid-row: 2 / span 5;
+    width: 168px;
+    height: 168px;
+    border-radius: var(--r-md);
+    align-self: start;
+    object-fit: cover;
+  }
+  .now-playing .np-head > .np-text { grid-column: 2; align-self: end; }
+  .now-playing .np-title { font-size: var(--text-lg); }
+  .now-playing > :not(h2):not(.np-head) { grid-column: 2; }
+  .now-playing .np-buttons { justify-content: flex-start; }
+  .now-playing .np-volume { max-width: 340px; }
+}
+
+/* Status rows read like the control rows: icon and name on the left, the
+   value on the right, the bar (and the battery graph) under them. */
+.info-rows { gap: 0; margin-top: var(--s-2); }
+.info-row {
+  align-items: center;
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--rule);
+}
+.info-row:first-child { border-top: 0; }
+.info-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+.info-row dd:not(.info-extra) { font-size: var(--text-sm); color: var(--text-2); }
+.info-row .info-extra { padding-left: calc(18px + var(--s-3)); margin-top: var(--s-1); }
+
+/* A schedule is one row: icon · name with its days under it · time, run,
+   delete and its switch on the right. */
+.schedule-list { gap: 0; }
+.schedule-row {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-3);
+  padding: var(--s-3) 0;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  border-radius: 0;
+}
+.schedule-row:first-child { border-top: 0; }
+.schedule-main { display: grid; gap: 6px; min-width: 0; }
+.schedule-main > strong { font-size: var(--text-sm); }
+.schedule-ctrl { display: flex; align-items: center; gap: var(--s-2); }
+.schedule-ctrl input.schedule-time { padding: 4px 8px; width: 124px; color-scheme: dark light; }
+.schedule-off > :not(:first-child), .schedule-off strong { opacity: 1; }
+.schedule-off .schedule-main, .schedule-off .ctl-icon { opacity: 0.55; }
+.schedule-list + .schedule-new, .schedule-new { margin-top: var(--s-2); padding-top: var(--s-3); border-top: 1px solid var(--rule); }
+.schedule-new .gate { justify-self: start; }
+
+/* Scrolling grids keep each row at its content's height: a row that clips
+   (overflow: hidden) would otherwise shrink to nothing once the grid is
+   taller than the window. */
+.page-scroll,
+.settings-units { grid-auto-rows: max-content; }
+
+/* Hairlines are neutral grey (tokens --border/--rule): the sidebar's edge
+   and its group dividers read as clear lines, like the cards'. */
+:root:not([data-theme]), [data-theme="cosmic-blue"] { --rule: rgba(255, 255, 255, 0.09); }
+.sidebar { border-right-color: var(--border-strong); }
+.nav-divider { border-top-color: var(--border); }
+
+/* An open ⋯ menu sits above the rows and cards after it: each row is its
+   own stacking layer (glass blur), so the one holding the open menu (the
+   menu exists only while open; Menu.tsx adds .menu-open to it) is lifted over its neighbours. */
+.menu-open {
+  position: relative;
+  z-index: 40;
+}
+
+/* The nav list's scrollbar runs along the sidebar's edge: the list reaches
+   into the sidebar's right padding and keeps that space inside itself. */
+@media (min-width: 721px) {
+  .nav-scroll {
+    margin-right: calc(2px - var(--s-3));
+    padding-right: calc(var(--s-3) - 2px);
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+  }
+}
+
+/* Every card answers the pointer with its border, like the main device
+   card (which also tints, being one big button). */
+.tile {
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.tile:hover {
+  border-color: var(--border-strong, var(--accent));
+}
+.device-card { transition: border-color 0.15s ease, background-color 0.15s ease; }
+.device-card:hover { border-color: var(--border-strong, var(--accent)); }
+/* Device rows and cards: the same border on hover; the glow ring is kept
+   for the chosen one only. */
+.home-card:hover:not(.chosen),
+.home-row:hover:not(.chosen) {
+  box-shadow: none;
+}
+
+/* --- Motion, Apple style ------------------------------------------------------
+   Nothing grows or bounces: colours and borders ease, pressed things dim
+   for a moment, panels and pages fade in with a 6 px rise, popovers open
+   from where they were asked for, switches slide with a little spring.
+   All of it is off with "Reduce motion" (the --dur-* tokens become 0). */
+.tile,
+.device-card,
+.btn,
+.seg-btn,
+.key-btn,
+.nav-item,
+.sub-nav-item,
+.quick-tile,
+.chip,
+.filter-chip,
+.ctl-switch,
+.set-row,
+.menu [role="menuitem"],
+input,
+select,
+textarea {
+  transition-property: background-color, border-color, color, box-shadow, opacity, filter;
+  transition-duration: var(--dur-1);
+  transition-timing-function: var(--ease-apple);
+}
+.icon { transition: color var(--dur-1) var(--ease-apple); }
+
+/* Press: a quick dim, as on macOS and iOS. */
+.btn:active:not(:disabled),
+.seg-btn:active,
+.key-btn:active:not(:disabled),
+.nav-item:active,
+.sub-nav-item:active,
+.quick-tile:active,
+.chip:active {
+  opacity: 0.72;
+  transition-duration: 60ms;
+}
+
+/* Switches: the thumb slides with a little spring, the track eases. */
+input[type="checkbox"][role="switch"] {
+  transition: background-color var(--dur-2) var(--ease-apple), box-shadow var(--dur-1) var(--ease-apple);
+}
+input[type="checkbox"][role="switch"]::after {
+  transition: transform var(--dur-2) var(--ease-spring), background-color var(--dur-2) var(--ease-apple);
+}
+
+@keyframes md-fade-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes md-pop-down {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes md-sheet {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes md-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* A page, a tab's panel, a sub-tab's cards: fade in and rise, the first
+   few cards a beat apart. */
+.content > .page,
+.content > section {
+  animation: md-fade var(--dur-3) var(--ease-apple) both;
+}
+.tab-panel:not([hidden]) > *,
+.settings-units > *,
+.ctl-col > * {
+  animation: md-fade-rise var(--dur-3) var(--ease-apple) both;
+}
+.tab-panel:not([hidden]) > :nth-child(2),
+.settings-units > :nth-child(2),
+.ctl-col > :nth-child(2) { animation-delay: 30ms; }
+.tab-panel:not([hidden]) > :nth-child(3),
+.settings-units > :nth-child(3),
+.ctl-col > :nth-child(3) { animation-delay: 60ms; }
+.tab-panel:not([hidden]) > :nth-child(n + 4),
+.settings-units > :nth-child(n + 4) { animation-delay: 90ms; }
+
+/* Menus open from their button; dialogs rise like a sheet over a fading veil. */
+.menu {
+  transform-origin: top right;
+  animation: md-pop-down var(--dur-2) var(--ease-apple) both;
+}
+.ov-hero-top .menu { transform-origin: top left; }
+[role="dialog"]:not(.screen-stage) {
+  animation: md-sheet var(--dur-3) var(--ease-apple) both;
+}
+.toast { animation: md-sheet var(--dur-3) var(--ease-apple) both; }
+
+/* Things that appear in place: the empty stage, a keypad, a notice. */
+.stage-empty,
+.call-keypad,
+.notice-row {
+  animation: md-fade-rise var(--dur-2) var(--ease-apple) both;
+}
+
+/* What's next: the other suggestions, opened under the first one. */
+.ov-tip-one > .ov-tip,
+.ov-tip-more,
+.ov-tip-more > .ov-tip { width: 100%; }
+.ov-tip-more {
+  display: grid;
+  gap: var(--s-2);
+  justify-items: start;
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--rule);
+  animation: md-fade-rise var(--dur-2) var(--ease-apple) both;
+}
+.ov-tip-toggle { color: var(--text-2); }
+.ov-tip-toggle .icon { transition: transform var(--dur-2) var(--ease-apple); }
+
+/* --- Focus, softly (macOS style) --------------------------------------------
+   A field in focus: its edge tints towards the accent and a faint halo sits
+   outside it, instead of a bright 2 px ring. Still plain to see (the edge
+   is over 3:1 on every surface). Keyboard focus on buttons: the same tint,
+   thinner. */
+:root {
+  --focus-edge: color-mix(in srgb, var(--accent) 55%, var(--control-border));
+  --focus-halo: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+input:not([type="checkbox"]):focus,
+select:focus,
+textarea:focus,
+.composer textarea:focus,
+.lost-message:focus {
+  outline: none;
+  border-color: var(--focus-edge);
+  box-shadow: var(--focus-halo);
+}
+select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--control-border));
+}
+:focus-visible,
+:is(.btn, .quick-btn, .sub-nav-item, .tab, .device-card):focus-visible,
+.seg-btn:focus-visible,
+.key-btn:focus-visible,
+.quick-tile:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: 2px;
+}
+/* A field focused from the keyboard shows only the field's own focus. */
+input:not([type="checkbox"]):focus-visible,
+select:focus-visible,
+textarea:focus-visible { outline: none; }
+/* Cosmic Blue: the values the user picked (sampled from the web view). */
+:root:not([data-theme]),
+[data-theme="cosmic-blue"] {
+  --focus-edge: #25708d;
+  --focus-halo: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+:root:not([data-theme]) :is(input:not([type="checkbox"]), select, textarea):focus,
+[data-theme="cosmic-blue"] :is(input:not([type="checkbox"]), select, textarea):focus {
+  background-color: #0a0f1c;
+}
+
+/* --- Liquid glass (Cosmic Blue: the --glass-* tokens; other themes leave
+   them unset and keep their look) ------------------------------------------ */
+.sidebar,
+.signin-card,
+.device-card,
+.tile,
+.activity,
+.empty {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate, 100%));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate, 100%));
+}
+.tile,
+.device-card {
+  box-shadow: var(--glass-shadow, none);
+}
+.shell > .sidebar {
+  -webkit-backdrop-filter: blur(var(--glass-blur-strong, var(--glass-blur))) saturate(var(--glass-saturate, 100%));
+  backdrop-filter: blur(var(--glass-blur-strong, var(--glass-blur))) saturate(var(--glass-saturate, 100%));
+  background: var(--glass-sidebar, var(--surface));
+}
+/* The hover border sits over the glass edge (keeps its highlight). */
+.tile:hover,
+.device-card:hover {
+  box-shadow: var(--glass-shadow, none);
+}
+.home-card.chosen,
+.home-row.chosen {
+  box-shadow: var(--glass-shadow, none), 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+/* Messages as glass: mine a blue glass drop, theirs clear glass. */
+:root:not([data-theme]) .bubble,
+[data-theme="cosmic-blue"] .bubble {
+  /* No backdrop blur per bubble (dozens of layers); the fills below carry the look. */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root:not([data-theme]) .bubble-out,
+[data-theme="cosmic-blue"] .bubble-out {
+  background: linear-gradient(180deg, rgba(64, 118, 255, 0.62), rgba(30, 72, 210, 0.56));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 4px 14px rgba(20, 60, 200, 0.22);
+}
+:root:not([data-theme]) .bubble-in,
+[data-theme="cosmic-blue"] .bubble-in {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+/* The message field and the send button: clear glass too. */
+:root:not([data-theme]) .composer :is(input, textarea),
+[data-theme="cosmic-blue"] .composer :is(input, textarea) {
+  background-color: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+:root:not([data-theme]) .composer :is(input, textarea):focus,
+[data-theme="cosmic-blue"] .composer :is(input, textarea):focus {
+  box-shadow: var(--focus-halo);
+}
+/* Message bubbles, calmer: an even, slightly see-through blue with a
+   hairline of sheen on top; no two-tone gradient, lip or glow. */
+:root:not([data-theme]) .bubble-out,
+[data-theme="cosmic-blue"] .bubble-out {
+  background: rgba(40, 94, 228, 0.8);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
+}
+:root:not([data-theme]) .bubble-in,
+[data-theme="cosmic-blue"] .bubble-in {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: transparent;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* --- Glass controls: buttons that stand off the card ------------------------
+   On the liquid-glass cards a dark button fill sinks into the card behind it.
+   As on Apple's glass: a light frosted pane (white ~9 %) with a hairline
+   edge, a touch lighter on hover. Same rule as the Android app (controlFill). */
+:root:not([data-theme]) :is(.btn-soft, .btn-ghost, .key-btn),
+[data-theme="cosmic-blue"] :is(.btn-soft, .btn-ghost, .key-btn) {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+:root:not([data-theme]) :is(.btn-soft, .btn-ghost, .key-btn):hover:not(:disabled),
+[data-theme="cosmic-blue"] :is(.btn-soft, .btn-ghost, .key-btn):hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: var(--text);
+}
+:root:not([data-theme]) :is(.btn-soft, .btn-ghost, .key-btn):active:not(:disabled),
+[data-theme="cosmic-blue"] :is(.btn-soft, .btn-ghost, .key-btn):active:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* Notes: the editor card grows with its note (a long checklist stayed held to
+   the panel's height and spilled past the card's edge); the panel scrolls it. */
+.notes-page .notes-main > .note-editor {
+  min-height: auto;
+}
+
+/* A phone's screen tile: Unlock (PIN, pattern, password) and the adb
+   commands behind the "i". */
+.unlock-panel {
+  display: grid;
+  gap: var(--s-2);
+  justify-items: start;
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.04);
+}
+.unlock-panel p {
+  margin: 0;
+}
+.unlock-head,
+.unlock-kinds,
+.unlock-form {
+  gap: var(--s-2);
+  align-items: center;
+}
+.unlock-form .input {
+  width: 220px;
+}
+.pattern-pad {
+  width: 180px;
+  height: 180px;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+}
+.pattern-dot {
+  fill: var(--text-3, #8a93a6);
+  transition: r var(--fast) var(--ease), fill var(--fast);
+}
+.pattern-dot.on {
+  fill: var(--accent);
+}
+.pattern-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+.adb-info {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.04);
+}
+.adb-info p {
+  margin: 0;
+}
+.adb-row {
+  display: grid;
+  grid-template-columns: minmax(12em, auto) 1fr auto;
+  gap: var(--s-2);
+  align-items: center;
+}
+.adb-cmd {
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+/* The adb panel opens on its own line under the title. */
+.tile-head:has(> .adb-info) {
+  flex-wrap: wrap;
+}
+.tile-head > .adb-info {
+  flex-basis: 100%;
 }

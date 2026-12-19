@@ -66,21 +66,25 @@ fn wait_direct<P: Platform>(ctx: &NetCtx<P>, node_id: &str, ms: u64) -> bool {
         if transport::is_direct(ctx, node_id) {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(POLL);
     }
     transport::is_direct(ctx, node_id)
 }
 
 fn wait_live<P: Platform>(ctx: &NetCtx<P>, node_id: &str, ms: u64) -> bool {
-    let steps = ms / 100;
-    for _ in 0..steps {
-        std::thread::sleep(Duration::from_millis(100));
+    let deadline = std::time::Instant::now() + Duration::from_millis(ms);
+    while std::time::Instant::now() < deadline {
         if is_live(ctx, node_id) {
             return true;
         }
+        std::thread::sleep(POLL);
     }
     is_live(ctx, node_id)
 }
+
+/// How often a wait above looks again: a link is used the moment it's up
+/// (a look is one map lookup; at 100 ms it cost ~50 ms a connect).
+const POLL: Duration = Duration::from_millis(10);
 
 pub(super) fn run_connect_ladder<P: Platform>(
     ctx: NetCtx<P>,
@@ -255,6 +259,7 @@ fn ladder_once<P: Platform>(
             stage: stage.into(),
             detail,
         });
+        crate::features::presence::progress(&ctx, &node_id, stage);
     };
 
     // Already direct: nothing to do. (Relayed: carry on, to upgrade.)
@@ -338,7 +343,7 @@ fn ladder_once<P: Platform>(
             if signaled && quick.iter().all(|h| h.is_finished()) {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(POLL);
         }
         // A link that just came up still has to register.
         if !quick.is_empty() && wait_direct(&ctx, &node_id, 300) {

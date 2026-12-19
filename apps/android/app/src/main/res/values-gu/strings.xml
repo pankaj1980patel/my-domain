@@ -16,10 +16,10 @@
     <!-- Shared -->
     <string name="back">પાછળ</string>
     <string name="connect">કનેક્ટ કરો</string>
-    <string name="wake_it">તેને જગાડો</string>
+    <string name="wake_it">કનેક્ટ કરો</string>
     <string name="wake_sent">આ નેટવર્ક પર જગાડવાનો સંકેત મોકલ્યો.</string>
     <string name="wake_sent_relayed">જગાડવાનો સંકેત મોકલ્યો, %1$s મારફતે પણ.</string>
-    <string name="wake_waking">જગાડી રહ્યાં છીએ…</string>
+    <string name="wake_waking">કનેક્ટ કરી રહ્યાં છીએ…</string>
     <string name="wake_hint">તે સ્લીપમાં હોય એવું લાગે છે. ‘તેને જગાડો’ તમારા ઘરના નેટવર્ક પર જગાડવાનો સંકેત મોકલે છે; જાગે પછી તે ફરી કનેક્ટ થાય છે.</string>
     <string name="wake_awake">%1$s જાગી ગયું છે.</string>
     <string name="wake_no_answer">%1$s જાગ્યું નહીં. તે આ જ નેટવર્ક પર હોવું જોઈએ અને નેટવર્ક ઍક્સેસથી જાગવા માટે સેટ કરેલું હોવું જોઈએ.</string>
@@ -298,11 +298,11 @@
     <string name="theme_light_desc">તેજસ્વી અને હળવું</string>
 
     <!-- Connection status (core/Words.kt) -->
-    <string name="link_direct">સીધું કનેક્ટેડ</string>
-    <string name="link_relay">ઇન્ટરનેટ મારફતે કનેક્ટેડ</string>
+    <string name="link_direct">ઑનલાઇન</string>
+    <string name="link_relay">ઑનલાઇન</string>
     <string name="link_connecting">કનેક્ટ થઈ રહ્યું છે…</string>
     <string name="link_failed">તેના સુધી પહોંચી શકાયું નહીં</string>
-    <string name="link_offline">કનેક્ટેડ નથી</string>
+    <string name="link_offline">ઑફલાઇન</string>
     <string name="quality_excellent">ઉત્તમ કનેક્શન</string>
     <string name="quality_good">સારું કનેક્શન</string>
     <string name="quality_weak">નબળું કનેક્શન</string>
@@ -310,7 +310,7 @@
     <string name="progress_signaled">તેને પાછું કનેક્ટ થવા કહી રહ્યાં છીએ…</string>
     <string name="progress_relay">ઇન્ટરનેટ મારફતે કનેક્ટ થઈ રહ્યું છે…</string>
     <string name="progress_punching">વધુ ઝડપી સીધો રસ્તો શોધી રહ્યાં છીએ…</string>
-    <string name="progress_waking">પુશ વડે તેને જગાડી રહ્યાં છીએ…</string>
+    <string name="progress_waking">પુશથી કનેક્ટ કરી રહ્યાં છીએ…</string>
     <string name="progress_asleep">સ્લીપમાં છે: કંઈક જરૂર પડે ત્યારે પુશથી જાગે છે.</string>
     <string name="progress_failed">ખાતરી કરો કે તેના પર my-domain ખુલ્લું છે અને તે ઑનલાઇન છે.</string>
 
@@ -1329,7 +1329,7 @@
     <string name="conn_drop_peer_quit">તેની ઍપ બંધ કરવામાં આવી</string>
     <string name="conn_drop_closed">બીજી બાજુએ બંધ કર્યું</string>
     <string name="conn_drop_lost">ગુમ થયું</string>
-    <string name="conn_reach_waking">%1$s ને પુશથી જગાડી રહ્યા છીએ…</string>
+    <string name="conn_reach_waking">પુશથી %1$s સાથે કનેક્ટ કરી રહ્યાં છીએ…</string>
     <string name="conn_reach_asleep">%1$s સ્લીપમાં છે: કંઈ જરૂર પડે ત્યારે તે પુશથી જાગે છે.</string>
     <string name="conn_reach_unreachable">%1$s ને જગાડતો પુશ મોકલી શકાયો નહીં.</string>
     <string name="dur_ms">%1$d ms</string>
@@ -2313,4 +2313,19 @@
     <string name="remote_kb_nav_full">નેવિગેશન કી</string>
     <string name="remote_kb_nav_arrows">ફક્ત તીર</string>
     <string name="remote_kb_nav_off">તીર નહીં</string>
+    <string name="link_asleep">સ્લીપમાં</string>
+    <string name="link_waking">કનેક્ટ કરી રહ્યાં છીએ…</string>
+    <string name="route_lan">સીધું · લોકલ નેટવર્ક</string>
+    <string name="route_direct">સીધું · ઇન્ટરનેટ</string>
+    <string name="route_relay">રિલે · એન્ક્રિપ્ટેડ</string>
+    <string name="route_bluetooth">સીધું · બ્લૂટૂથ</string>
+    <string name="wake_button">કનેક્ટ કરો</string>
+    <string name="wake_via_push">પુશથી %1$s સાથે કનેક્ટ કરી રહ્યાં છીએ…</string>
+    <string name="wake_connected">%1$s કનેક્ટ થયું.</string>
+    <string name="wake_still_asleep">%1$s હજી સ્લીપમાં છે. થોડી વારમાં ફરી પ્રયાસ કરો.</string>
+    <string name="wake_no_answer_push">%1$s એ જવાબ ન આપ્યો. તે બંધ અથવા ઑફલાઇન હોઈ શકે.</string>
+    <string name="frequent_title_for">%1$s પર વારંવાર વપરાયેલું</string>
+    <string name="gallery_ask_title">ફોટો ઍક્સેસની મંજૂરી આપો</string>
+    <string name="gallery_ask_text">%1$s તમારા ફોટા જોવા માંગે છે. મંજૂરી આપવા માટે ટૅપ કરો.</string>
+    <string name="gallery_ask_someone">એક ઉપકરણ</string>
 </resources>

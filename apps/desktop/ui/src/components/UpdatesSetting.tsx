@@ -64,8 +64,11 @@ export function UpdatesSetting() {
                 </button>
               </Show>
             </div>
-            <label class="switch-row">
-              <span>{t("updates.auto")}</span>
+            <label class="set-row switch-row">
+              <span class="set-text">
+                <span class="set-label">{t("updates.auto")}</span>
+                <span class="set-hint">{t("updates.autoHint")}</span>
+              </span>
               <input
                 type="checkbox"
                 role="switch"
@@ -74,7 +77,6 @@ export function UpdatesSetting() {
                 onChange={(e) => setAutoInstall(e.currentTarget.checked)}
               />
             </label>
-            <p class="muted small">{t("updates.autoHint")}</p>
             <p class="muted small">{t("updates.channel")}</p>
           </>
         )}

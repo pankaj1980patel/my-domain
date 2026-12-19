@@ -1,16 +1,37 @@
 //! Sending files between your devices, over whatever link the peer has
 //! (QUIC, punched, WebRTC or the relay).
 //!
-//!   file_offer  { from, id, name, size, sha256 }   sender → receiver (reliable)
+//!   file_offer  { from, id, name, size, sha256? }  sender → receiver (reliable)
 //!               (+ folder? for a file of a folder, see `features::folders`)
 //!   file_accept { from, id, offset }               receiver → sender
-//!   file_chunk  { from, id, off, data }            sender → receiver (base64)
+//!   file_chunk  { from, id, off, data, sha256? }   sender → receiver (base64)
 //!   file_ack    { from, id, upto }                 receiver → sender
 //!   file_done   { from, id, ok, error? }           receiver → sender
 //!   file_cancel { from, id }                       either way
 //!
-//! The file goes in `CHUNK`-sized pieces with at most `WINDOW` bytes
-//! unacknowledged. The receiver writes to `<downloads>/.mydomain-partial/
+//! The offer goes out at once: the file's SHA-256 isn't known yet (a photo
+//! backup's offer still carries it, to skip what's there already). The
+//! sender hashes while it reads and says the hash at the end: in the last
+//! `file_chunk` (`sha256`), or in the last record of a file stream; the
+//! receiver, which hashes as it writes, compares when all of it is in.
+//!
+//! Over QUIC (a link, or a Wi-Fi Direct lane) the bytes don't go as
+//! `file_chunk` messages: each transfer gets a unidirectional QUIC stream of
+//! its own (`transport::quic::FileTx`), so QUIC's flow control does the
+//! windowing and chat, notifications and input never wait behind them:
+//!
+//! ```text
+//! stream  = ["MDF1"] [u32 len][header record] ([u32 len][record])*
+//! header  = seal(AAD "mydomain file hdr v1", [id utf8])
+//! data    = seal(AAD "mydomain file v1" ‖ id, [1][off u64 BE][bytes])
+//! end     = seal(AAD "mydomain file v1" ‖ id, [2][size u64 BE][sha256 32 bytes, or none])
+//! ```
+//!
+//! (`seal`: XChaCha20-Poly1305 with the account key, as every message.)
+//! Progress still goes back as `file_ack` messages, at most every 100 ms.
+//! The relay and WebRTC have no streams: there the file goes as
+//! `file_chunk` messages, `CHUNK`-sized pieces with at most a window of
+//! them unacknowledged. The receiver writes to `<downloads>/.mydomain-partial/
 //! <id>.part` and acks how much it has; a chunk that doesn't continue the
 //! file is answered with the current length, and the sender rewinds to it.
 //! If the link drops, the transfer pauses and is offered again once the
@@ -76,11 +97,23 @@ use crate::platform::Platform;
 
 use super::{ControlHandler, ControlMsg};
 
-/// Raw bytes per chunk (about 120 KB on the wire after base64, JSON and
-/// encryption: well inside every transport's frame limit).
+/// Raw bytes per `file_chunk` over WebRTC (about 120 KB on the wire after
+/// base64, JSON and encryption: inside a data channel's 256 KB message).
 pub const CHUNK: usize = 64 * 1024;
-/// Most bytes in flight without an ack.
-const WINDOW: u64 = 16 * CHUNK as u64;
+/// Raw bytes per `file_chunk` through the relay (its frames may be 5 MB).
+const RELAY_CHUNK: usize = 128 * 1024;
+/// Chunks in flight without an ack, WebRTC / the relay.
+const RTC_WINDOW: u64 = 32;
+const RELAY_WINDOW: u64 = 32;
+/// Raw bytes per record on a file stream (a frame is 4 MB at most).
+const STREAM_CHUNK: usize = 512 * 1024;
+/// No ack for this long on a file stream: the receiver is gone.
+const STREAM_STALL: Duration = Duration::from_secs(30);
+/// Read buffer for hashing a file.
+const HASH_BUF: usize = 1024 * 1024;
+/// The receiver acks at most this often (or this many bytes apart).
+const ACK_EVERY: Duration = Duration::from_millis(100);
+const ACK_BYTES: u64 = 256 * 1024;
 /// No ack for this long: rewind to the last acked byte.
 const STALL: Duration = Duration::from_secs(5);
 /// How often a waiting sender checks that the link is still there.
@@ -109,6 +142,9 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 /// after the gap is answered with one).
 const REWIND_EVERY: Duration = Duration::from_millis(500);
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
+/// What a file stream's records are sealed with (the transfer id follows).
+const STREAM_AAD: &[u8] = b"mydomain file v1";
+const STREAM_HDR_AAD: &[u8] = b"mydomain file hdr v1";
 pub(crate) const PARTIAL_DIR: &str = ".mydomain-partial";
 /// Why a transfer whose file changed under it ends.
 const CHANGED: &str = "the file changed since it was offered";
@@ -170,6 +206,11 @@ struct Incoming {
     file: File,
     len: u64,
     hasher: Sha256,
+    /// The hash the sender said at the end (the offer's `sha` is empty).
+    final_sha: String,
+    /// What was last acked (bytes, time): acks are throttled.
+    ack_len: u64,
+    ack_at: Option<Instant>,
     /// A copied picture (`"clipboard": true` in the offer): the receiving
     /// host also puts it on its clipboard.
     clipboard: bool,
@@ -446,7 +487,7 @@ pub fn is_transfer_id(id: &str) -> bool {
 pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
     let mut f = File::open(path)?;
     let mut h = Sha256::new();
-    let mut buf = vec![0u8; CHUNK];
+    let mut buf = vec![0u8; HASH_BUF];
     loop {
         let n = f.read(&mut buf)?;
         if n == 0 {
@@ -861,9 +902,9 @@ fn sweep_partials<P: Platform>(ctx: &NetCtx<P>) {
 
 // --- sending ---------------------------------------------------------------
 
-/// Start sending `path` to `node`: hashes it (off the caller's thread) and
-/// offers it reliably (`send` queues it while the peer is unreachable).
-/// Returns the transfer id at once.
+/// Start sending `path` to `node`: offers it reliably at once (`send`
+/// queues it while the peer is unreachable; the hash follows the bytes, see
+/// the module docs). Returns the transfer id at once.
 pub fn start<P: Platform>(ctx: &NetCtx<P>, node: &str, path: &Path) -> crate::Result<String> {
     start_with_id(ctx, node, path, &crate::transport::outbox::new_id())
 }
@@ -918,11 +959,20 @@ pub fn start_with_extra<P: Platform>(
         id.clone(),
     );
     std::thread::spawn(move || {
-        let sha = match sha256_file(&path) {
-            Ok(s) => s,
-            Err(e) => {
-                return failed(&ctx, &id2, &node, &name, false, &format!("can't read: {e}"));
+        // Only a photo backup is hashed up front: the computer skips what it
+        // has (`backup::already_there`). Everything else is hashed as it's
+        // read for sending.
+        let sha = if extra.as_ref().is_some_and(|e| e.get("backup").is_some()) {
+            match sha256_file(&path) {
+                Ok(s) => s,
+                Err(e) => {
+                    return failed(&ctx, &id2, &node, &name, false, &format!("can't read: {e}"));
+                }
             }
+        } else if let Err(e) = File::open(&path) {
+            return failed(&ctx, &id2, &node, &name, false, &format!("can't read: {e}"));
+        } else {
+            String::new()
         };
         let persist = persists(extra.as_ref());
         let t = Outgoing {
@@ -1013,20 +1063,328 @@ pub fn outgoing_progress<P: Platform>(ctx: &NetCtx<P>, id: &str) -> Option<(u64,
     ctx.files.out.lock().get(id).map(|t| (t.acked, t.size))
 }
 
-/// Push chunks from `from` on, keeping the window full, until everything is
-/// acked, the link fails, or the transfer is gone.
+/// How an outgoing transfer's bytes go.
+enum Via {
+    /// A QUIC stream of their own (a link, or a Wi-Fi Direct lane).
+    Stream(crate::transport::quic::FileTx, bool),
+    /// `file_chunk` messages of `chunk` raw bytes, `window` unacked at most.
+    Messages { chunk: usize, window: u64 },
+}
+
+fn choose_via<P: Platform>(ctx: &NetCtx<P>, node: &str, id: &str) -> Via {
+    use crate::transport::TransportKind;
+    let route = ctx.ws_conns.lock().get(node).map(|(r, _)| *r);
+    let lane = ctx.quic.has_lane(node);
+    if lane || route.is_some() {
+        let header = super::rekey::send_key(ctx, node)
+            .and_then(|key| crate::crypto::seal(&key, STREAM_HDR_AAD, id.as_bytes()));
+        if let Some(header) = header {
+            if let Some(tx) = ctx.quic.open_file_stream(node, route, lane, header) {
+                // A lane is the way when it's up (as for `send`).
+                return Via::Stream(tx, lane);
+            }
+        }
+    }
+    let kind = ctx.p2p_conns.lock().get(node).map(|c| c.kind);
+    match kind {
+        Some(TransportKind::Relay) => Via::Messages {
+            chunk: RELAY_CHUNK,
+            window: RELAY_WINDOW * RELAY_CHUNK as u64,
+        },
+        Some(TransportKind::WebRtc) => Via::Messages {
+            chunk: CHUNK,
+            window: RTC_WINDOW * CHUNK as u64,
+        },
+        // Bluetooth and the rest: as it always was.
+        _ => Via::Messages {
+            chunk: CHUNK,
+            window: 16 * CHUNK as u64,
+        },
+    }
+}
+
+/// Take one from the test's count of chunks to damage, if any left (a plain
+/// compare-exchange loop: `fetch_update` is deprecated on newer Rust and
+/// its replacement missing on older).
+fn take_damage(files: &Files) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut cur = files.corrupt_chunks.load(Relaxed);
+    loop {
+        let Some(next) = cur.checked_sub(1) else {
+            return false;
+        };
+        match files
+            .corrupt_chunks
+            .compare_exchange_weak(cur, next, Relaxed, Relaxed)
+        {
+            Ok(_) => return true,
+            Err(now) => cur = now,
+        }
+    }
+}
+
+/// The hash of the file as it's read in order: `pos` bytes are in `hasher`.
+struct RunningHash {
+    hasher: Sha256,
+    pos: u64,
+}
+
+impl RunningHash {
+    fn new() -> RunningHash {
+        RunningHash {
+            hasher: Sha256::new(),
+            pos: 0,
+        }
+    }
+
+    /// The bytes at `off` are read: hashed if they continue what's hashed
+    /// (a rewind or a resume leaves a hole, see `finish`).
+    fn feed(&mut self, off: u64, bytes: &[u8]) {
+        if off == self.pos {
+            self.hasher.update(bytes);
+            self.pos += bytes.len() as u64;
+        }
+    }
+
+    /// The hash of the whole file: what was hashed if it's all of it, else
+    /// (a resume, a rewind) another pass over the file.
+    fn finish(self, path: &Path, size: u64) -> Option<String> {
+        if self.pos == size {
+            Some(hex(&self.hasher.finalize()))
+        } else {
+            sha256_file(path).ok()
+        }
+    }
+}
+
+/// Send transfer `id` from `from` on, until everything is acked, the link
+/// fails, or the transfer is gone.
 fn run_sender<P: Platform>(ctx: NetCtx<P>, id: String, from: u64) {
+    let mut from = from;
+    loop {
+        let Some(node) = ctx.files.out.lock().get(&id).map(|t| t.node.clone()) else {
+            return;
+        };
+        match choose_via(&ctx, &node, &id) {
+            Via::Stream(tx, lane) => match run_stream_sender(&ctx, &id, from, tx, lane) {
+                // The receiver asked for it again from an earlier byte (a
+                // damaged file): a stream can't go back, a new one starts.
+                Some(again) => from = again,
+                None => return,
+            },
+            Via::Messages { chunk, window } => {
+                return run_message_sender(ctx, id, from, chunk, window)
+            }
+        }
+    }
+}
+
+/// What a sender needs from its transfer to start: (peer, file, size,
+/// modification time, whether the hash is still to be made).
+type SenderFacts = (String, PathBuf, u64, Option<u64>, bool);
+
+fn sender_facts<P: Platform>(ctx: &NetCtx<P>, id: &str) -> Option<SenderFacts> {
+    ctx.files.out.lock().get(id).map(|t| {
+        (
+            t.node.clone(),
+            t.path.clone(),
+            t.size,
+            t.mtime,
+            t.sha.is_empty(),
+        )
+    })
+}
+
+/// Seal a file stream's record: `[tag][n u64 BE][bytes]` under the transfer.
+fn stream_record(key: &[u8; 32], id: &str, tag: u8, n: u64, bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut plain = Vec::with_capacity(9 + bytes.len());
+    plain.push(tag);
+    plain.extend_from_slice(&n.to_be_bytes());
+    plain.extend_from_slice(bytes);
+    let mut aad = STREAM_AAD.to_vec();
+    aad.extend_from_slice(id.as_bytes());
+    crate::crypto::seal(key, &aad, &plain)
+}
+
+/// `Some(offset)`: start another stream from there. `None`: done with it.
+fn run_stream_sender<P: Platform>(
+    ctx: &NetCtx<P>,
+    id: &str,
+    from: u64,
+    tx: crate::transport::quic::FileTx,
+    lane: bool,
+) -> Option<u64> {
+    use crate::transport::quic::{FileItem, Push};
     let files = &ctx.files;
-    let Some((node, path, size, mtime)) = files
-        .out
-        .lock()
-        .get(&id)
-        .map(|t| (t.node.clone(), t.path.clone(), t.size, t.mtime))
-    else {
+    let (node, path, size, mtime, hash_it) = sender_facts(ctx, id)?;
+    if !unchanged(&path, size, mtime) {
+        give_up(ctx, id, CHANGED);
+        return None;
+    }
+    // Paused: offered again on the next link (see `resume_paused`).
+    let pause = |t: &mut Outgoing| {
+        t.running = false;
+        t.paused_since.get_or_insert_with(Instant::now);
+    };
+    let Ok(mut file) = File::open(&path) else {
+        give_up(ctx, id, "the file couldn't be read");
+        return None;
+    };
+    // What a resumed transfer sent before is part of the hash.
+    let mut hash = RunningHash::new();
+    if hash_it && from > 0 {
+        let mut buf = vec![0u8; HASH_BUF];
+        let mut at = 0u64;
+        while at < from {
+            let want = buf.len().min((from - at) as usize);
+            match file.read(&mut buf[..want]) {
+                Ok(n) if n > 0 => {
+                    hash.feed(at, &buf[..n]);
+                    at += n as u64;
+                }
+                _ => {
+                    give_up(ctx, id, "the file couldn't be read");
+                    return None;
+                }
+            }
+        }
+    }
+    if file.seek(SeekFrom::Start(from)).is_err() {
+        give_up(ctx, id, "the file couldn't be read");
+        return None;
+    }
+    let mut hash = Some(hash);
+    let mut buf = vec![0u8; STREAM_CHUNK];
+    let mut pos = from;
+    let mut pending: Option<FileItem> = None;
+    let mut end_queued = false;
+    loop {
+        // Is it still going? (Cancelled, paused, link gone, receiver silent.)
+        {
+            let mut out = files.out.lock();
+            let t = out.get_mut(id)?;
+            if t.user_paused {
+                t.running = false;
+                return None;
+            }
+            if t.rewind {
+                // It asked for the file again (an accept at an earlier
+                // offset, or a gap): this stream ends, a new one starts.
+                t.rewind = false;
+                return Some(t.acked);
+            }
+            if t.acked >= size && end_queued && pending.is_none() {
+                // All there; `file_done` finishes it. If that got lost, the
+                // re-offer is answered from the receiver's memory.
+                pause(t);
+                return None;
+            }
+            if t.last_progress.elapsed() >= STREAM_STALL {
+                pause(t);
+                return None;
+            }
+            if end_queued && pending.is_none() {
+                // Everything is queued: wait for the receiver's acks.
+                files.acked.wait_for(&mut out, LINK_CHECK);
+                if let Some(t) = out.get_mut(id) {
+                    if !ctx.ws_conns.lock().contains_key(&node) && !ctx.quic.has_lane(&node) {
+                        pause(t); // link gone
+                        return None;
+                    }
+                }
+                continue;
+            }
+        }
+        if pending.is_none() {
+            let Some(key) = super::rekey::send_key(ctx, &node) else {
+                if let Some(t) = files.out.lock().get_mut(id) {
+                    pause(t);
+                }
+                return None;
+            };
+            if pos < size {
+                let want = buf.len().min((size - pos) as usize);
+                let n = match file.read(&mut buf[..want]) {
+                    Ok(n) if n > 0 => n,
+                    // Shorter than when it was offered, or unreadable now.
+                    _ => {
+                        give_up(ctx, id, "the file couldn't be read");
+                        return None;
+                    }
+                };
+                if let Some(h) = hash.as_mut().filter(|_| hash_it) {
+                    h.feed(pos, &buf[..n]);
+                }
+                if take_damage(files) {
+                    buf[0] ^= 0xff;
+                }
+                let Some(record) = stream_record(&key, id, 1, pos, &buf[..n]) else {
+                    give_up(ctx, id, "couldn't encrypt the file");
+                    return None;
+                };
+                pending = Some(FileItem::Data(record));
+                pos += n as u64;
+            } else {
+                let sha = match hash.take().filter(|_| hash_it) {
+                    Some(h) => match h.finish(&path, size) {
+                        Some(sha) => hex_bytes(&sha),
+                        None => {
+                            give_up(ctx, id, "the file couldn't be read");
+                            return None;
+                        }
+                    },
+                    None => Vec::new(),
+                };
+                let Some(record) = stream_record(&key, id, 2, size, &sha) else {
+                    give_up(ctx, id, "couldn't encrypt the file");
+                    return None;
+                };
+                pending = Some(FileItem::End(record));
+                end_queued = true;
+            }
+        }
+        let Some(item) = pending.take() else { continue };
+        match tx.push(item, LINK_CHECK) {
+            Ok(()) => {
+                if lane {
+                    super::wifi_direct::note_lane_used(ctx, &node);
+                }
+            }
+            Err(Push::Full(item)) => pending = Some(item),
+            Err(Push::Closed) => {
+                // The link went (or the receiver stopped it): paused; the
+                // next offer resumes it.
+                if let Some(t) = files.out.lock().get_mut(id) {
+                    pause(t);
+                }
+                return None;
+            }
+        }
+    }
+}
+
+/// The bytes of a hex string.
+fn hex_bytes(h: &str) -> Vec<u8> {
+    (0..h.len() / 2)
+        .filter_map(|i| u8::from_str_radix(h.get(2 * i..2 * i + 2)?, 16).ok())
+        .collect()
+}
+
+/// Push `file_chunk` messages from `from` on, keeping the window full,
+/// until everything is acked, the link fails, or the transfer is gone.
+fn run_message_sender<P: Platform>(
+    ctx: NetCtx<P>,
+    id: String,
+    from: u64,
+    chunk: usize,
+    window: u64,
+) {
+    let files = &ctx.files;
+    let Some((node, path, size, mtime, hash_it)) = sender_facts(&ctx, &id) else {
         return;
     };
-    // The offer's hash (and the receiver's partial file) is of the file as
-    // it was: a changed one can't go on.
+    // The receiver's partial file is of the file as it was: a changed one
+    // can't go on.
     if !unchanged(&path, size, mtime) {
         return give_up(&ctx, &id, CHANGED);
     }
@@ -1039,7 +1397,8 @@ fn run_sender<P: Platform>(ctx: NetCtx<P>, id: String, from: u64) {
         return give_up(&ctx, &id, "the file couldn't be read");
     };
     let mut pos = from;
-    let mut buf = vec![0u8; CHUNK];
+    let mut buf = vec![0u8; chunk];
+    let mut hash = RunningHash::new();
     let (mut stalls, mut seen_acked) = (0, from);
     loop {
         // Wait for room in the window (or the end), rewinding on a stall
@@ -1065,7 +1424,7 @@ fn run_sender<P: Platform>(ctx: NetCtx<P>, id: String, from: u64) {
                 pos = t.acked;
             }
             pos = pos.max(t.acked);
-            if pos >= size || pos - t.acked >= WINDOW {
+            if pos >= size || pos - t.acked >= window {
                 files.acked.wait_for(&mut out, LINK_CHECK);
                 let Some(t) = out.get_mut(&id) else { return };
                 // A side lane (Wi-Fi Direct, a hotspot) carries it on even
@@ -1084,42 +1443,36 @@ fn run_sender<P: Platform>(ctx: NetCtx<P>, id: String, from: u64) {
                 continue;
             }
         }
+        let want = buf.len().min((size - pos) as usize);
         let n = match file
             .seek(SeekFrom::Start(pos))
-            .and_then(|_| file.read(&mut buf))
+            .and_then(|_| file.read(&mut buf[..want]))
         {
             Ok(n) if n > 0 => n,
             // Shorter than when it was offered, or unreadable now.
             _ => return give_up(&ctx, &id, "the file couldn't be read"),
         };
-        // Take one from the test's count of chunks to damage, if any left
-        // (a plain compare-exchange loop: `fetch_update` is deprecated on
-        // newer Rust and its replacement missing on older).
-        let damage = {
-            use std::sync::atomic::Ordering::Relaxed;
-            let mut cur = files.corrupt_chunks.load(Relaxed);
-            loop {
-                let Some(next) = cur.checked_sub(1) else {
-                    break false;
-                };
-                match files
-                    .corrupt_chunks
-                    .compare_exchange_weak(cur, next, Relaxed, Relaxed)
-                {
-                    Ok(_) => break true,
-                    Err(now) => cur = now,
-                }
-            }
-        };
+        let last = pos + n as u64 >= size;
+        if hash_it {
+            hash.feed(pos, &buf[..n]);
+        }
+        let damage = take_damage(files);
         if damage {
             buf[0] ^= 0xff;
         }
-        let msg = json!({
+        let mut msg = json!({
             "type": "file_chunk", "from": me(&ctx), "id": id, "off": pos,
             "data": base64::engine::general_purpose::STANDARD.encode(&buf[..n]),
         });
         if damage {
             buf[0] ^= 0xff;
+        }
+        // The last chunk says the file's hash (see the module docs).
+        if last && hash_it {
+            match std::mem::replace(&mut hash, RunningHash::new()).finish(&path, size) {
+                Some(sha) => msg["sha256"] = sha.into(),
+                None => return give_up(&ctx, &id, "the file couldn't be read"),
+            }
         }
         if send(&ctx, &node, &msg).is_err() {
             if let Some(t) = files.out.lock().get_mut(&id) {
@@ -1491,6 +1844,14 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
             Some(t) if t.from != from => return,
             Some(t) if !legacy && t.size == size && t.sha == sha => {
                 t.last_seen = Instant::now();
+                // All of it in, but never told its hash (the stream broke
+                // before its end): it can't be checked, so it starts over.
+                if t.len == t.size && t.size > 0 && t.sha.is_empty() && t.final_sha.is_empty() {
+                    let _ = t.file.set_len(0);
+                    t.hasher = Sha256::new();
+                    t.len = 0;
+                    t.resumed = false;
+                }
                 t.resumed |= t.len > 0;
                 Some((t.len, t.resumed))
             }
@@ -1533,7 +1894,7 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
         let mut len = 0u64;
         if same {
             if let Ok(mut f) = File::open(&part) {
-                let mut buf = vec![0u8; CHUNK];
+                let mut buf = vec![0u8; HASH_BUF];
                 while let Ok(n) = f.read(&mut buf) {
                     if n == 0 {
                         break;
@@ -1543,7 +1904,8 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
                 }
             }
         }
-        if !same || len > size {
+        // (A whole file with no hash to check it by starts over, see above.)
+        if !same || len > size || (len == size && size > 0 && sha.is_empty()) {
             let _ = file.set_len(0);
             hasher = Sha256::new();
             len = 0;
@@ -1569,6 +1931,9 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
                     file,
                     len,
                     hasher,
+                    final_sha: String::new(),
+                    ack_len: len,
+                    ack_at: None,
                     clipboard: msg.json("clipboard").as_bool().unwrap_or(false),
                     progress_at: None,
                     last_seen: Instant::now(),
@@ -1609,45 +1974,81 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
 fn on_chunk<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
     let id = msg.str("id");
     let off = msg.json("off").as_u64().unwrap_or(u64::MAX);
-    let mut inc = ctx.files.inc.lock();
-    let Some(t) = inc.get_mut(&id) else { return };
-    if t.from != from {
+    let Ok(data) = base64::engine::general_purpose::STANDARD.decode(msg.str("data")) else {
         return;
+    };
+    let sha = msg.str("sha256");
+    ingest(ctx, from, &id, off, &data, Some(sha.as_str()).filter(|s| !s.is_empty()), false);
+}
+
+/// Bytes `off..` of incoming transfer `id`, from a `file_chunk` or a file
+/// stream's record. `sha`: the file's hash, if this carries it. `false`:
+/// the sender can't go on with this stream (a bad record, the transfer
+/// gone).
+fn ingest<P: Platform>(
+    ctx: &NetCtx<P>,
+    from: &str,
+    id: &str,
+    off: u64,
+    data: &[u8],
+    sha: Option<&str>,
+    stream: bool,
+) -> bool {
+    let mut inc = ctx.files.inc.lock();
+    let Some(t) = inc.get_mut(id) else {
+        return false;
+    };
+    if t.from != from {
+        return false;
     }
     t.last_seen = Instant::now();
+    if let Some(sha) = sha {
+        t.final_sha = sha.to_ascii_lowercase();
+    }
     // Ahead of what we have: a chunk before it was lost.
     let gap = off > t.len;
+    if stream && off != t.len {
+        // A stream is in order: this one is stale (the file was asked for
+        // again from elsewhere) or broken.
+        return false;
+    }
     if off == t.len {
-        let Ok(data) = base64::engine::general_purpose::STANDARD.decode(msg.str("data")) else {
-            return;
-        };
         if t.len + data.len() as u64 > t.size {
-            return;
+            return !stream;
         }
-        if t.file.write_all(&data).is_err() {
+        if t.file.write_all(data).is_err() {
             // Disk full, most likely: what was half-written is cut off.
-            let t = inc.remove(&id);
+            let t = inc.remove(id);
             drop(inc);
             if let Some(t) = t {
                 drop(t.file);
                 remove_partial(&t.part);
                 let why = "couldn't save the file (is the storage full?)";
-                ctx.files.finished(ctx, &id, Some(why));
-                failed(ctx, &id, from, &t.name, true, why);
+                ctx.files.finished(ctx, id, Some(why));
+                failed(ctx, id, from, &t.name, true, why);
                 let _ = send(
                     ctx,
                     from,
                     &json!({ "type": "file_done", "from": me(ctx), "id": id, "ok": false, "error": why }),
                 );
             }
-            return;
+            return false;
         }
-        t.hasher.update(&data);
+        t.hasher.update(data);
         t.len += data.len() as u64;
     }
-    // Ack what we have; a gap makes the sender resend from there.
     let (len, size, name, resumed, batch) =
         (t.len, t.size, t.name.clone(), t.resumed, t.batch.clone());
+    // Ack what we have; a gap makes the sender resend from there. Not every
+    // chunk: a few times a second is plenty for its window and progress.
+    let ack = gap
+        || len == size
+        || len.saturating_sub(t.ack_len) >= ACK_BYTES
+        || t.ack_at.is_none_or(|at| at.elapsed() >= ACK_EVERY);
+    if ack {
+        t.ack_len = len;
+        t.ack_at = Some(Instant::now());
+    }
     let show = t
         .progress_at
         .is_none_or(|at| at.elapsed() >= PROGRESS_EVERY)
@@ -1656,14 +2057,16 @@ fn on_chunk<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
         t.progress_at = Some(Instant::now());
     }
     drop(inc);
-    let _ = send(
-        ctx,
-        from,
-        &json!({ "type": "file_ack", "from": me(ctx), "id": id, "upto": len, "gap": gap }),
-    );
+    if ack {
+        let _ = send(
+            ctx,
+            from,
+            &json!({ "type": "file_ack", "from": me(ctx), "id": id, "upto": len, "gap": gap }),
+        );
+    }
     if show {
         ctx.sink.emit(CoreEvent::FileProgress {
-            id: id.clone(),
+            id: id.to_string(),
             node_id: from.to_string(),
             name,
             done: len,
@@ -1672,20 +2075,123 @@ fn on_chunk<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
             resumed,
             batch,
         });
-        super::batches::progress(ctx, &id, len, true);
+        super::batches::progress(ctx, id, len, true);
     }
     if len == size {
-        finish(ctx, &id);
+        finish(ctx, id);
+    }
+    true
+}
+
+/// What a file stream's reader does next.
+pub(crate) enum StreamStep {
+    More,
+    /// The end record was handled.
+    Done,
+    /// Nothing more is wanted from this stream.
+    Stop,
+}
+
+/// The transfer a file stream's header names, if it's one of ours from
+/// `peer` to take (a known, unrevoked device, and an incoming transfer of
+/// its).
+pub(crate) fn open_stream_header<P: Platform>(
+    ctx: &NetCtx<P>,
+    peer: &str,
+    header: &[u8],
+) -> Option<String> {
+    if ctx.revoked.is_revoked(peer) || !super::known(ctx, peer) {
+        return None;
+    }
+    let keys = super::rekey::open_keys(ctx, Some(peer));
+    let plain = keys
+        .iter()
+        .find_map(|(k, _)| crate::crypto::open(k, STREAM_HDR_AAD, header))?;
+    let id = String::from_utf8(plain).ok()?;
+    let ours = is_transfer_id(&id) && ctx.files.inc.lock().get(&id).is_some_and(|t| t.from == peer);
+    ours.then_some(id)
+}
+
+/// A record of file stream `id` from `peer`.
+pub(crate) fn on_stream_record<P: Platform>(
+    ctx: &NetCtx<P>,
+    peer: &str,
+    id: &str,
+    record: &[u8],
+) -> StreamStep {
+    let mut aad = STREAM_AAD.to_vec();
+    aad.extend_from_slice(id.as_bytes());
+    let keys = super::rekey::open_keys(ctx, Some(peer));
+    let Some(plain) = keys
+        .iter()
+        .find_map(|(k, _)| crate::crypto::open(k, &aad, record))
+    else {
+        ctx.decrypt_fail_count
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return StreamStep::Stop;
+    };
+    if plain.len() < 9 {
+        return StreamStep::Stop;
+    }
+    let mut n = [0u8; 8];
+    n.copy_from_slice(&plain[1..9]);
+    let n = u64::from_be_bytes(n);
+    crate::transport::note_use(&ctx.p2p_conns, peer);
+    match plain[0] {
+        1 => {
+            if ingest(ctx, peer, id, n, &plain[9..], None, true) {
+                StreamStep::More
+            } else {
+                StreamStep::Stop
+            }
+        }
+        2 => {
+            // The end: all of it, and the hash (32 bytes).
+            let sha = (plain.len() == 9 + 32).then(|| hex(&plain[9..]));
+            let finish_now = {
+                let mut inc = ctx.files.inc.lock();
+                match inc.get_mut(id) {
+                    Some(t) if t.from == peer => {
+                        if let Some(sha) = sha {
+                            t.final_sha = sha;
+                        }
+                        t.len == t.size && t.size == n
+                    }
+                    _ => false,
+                }
+            };
+            if finish_now {
+                finish(ctx, id);
+            }
+            StreamStep::Done
+        }
+        _ => StreamStep::Stop,
     }
 }
 
 /// All bytes are in: check the hash, move the file into place, tell both
 /// sides.
 fn finish<P: Platform>(ctx: &NetCtx<P>, id: &str) {
-    let Some(mut t) = ctx.files.inc.lock().remove(id) else {
-        return;
+    let mut t = {
+        let mut inc = ctx.files.inc.lock();
+        let Some(t) = inc.get(id) else { return };
+        // Nothing to check it by yet: the hash comes after the last bytes
+        // (the end of the stream, or the last chunk).
+        if t.size > 0 && t.sha.is_empty() && t.final_sha.is_empty() {
+            return;
+        }
+        let Some(t) = inc.remove(id) else { return };
+        t
     };
     let _ = t.file.sync_all();
+    if t.sha.is_empty() {
+        t.sha = if t.final_sha.is_empty() {
+            // An empty file.
+            hex(&Sha256::new().finalize())
+        } else {
+            t.final_sha.clone()
+        };
+    }
     let ok = hex(&t.hasher.clone().finalize()) == t.sha;
     // Damaged on the way: ask for it again from the start (any sender
     // takes an accept at 0), a couple of times.
@@ -1702,6 +2208,12 @@ fn finish<P: Platform>(ctx: &NetCtx<P>, id: &str) {
         t.retries += 1;
         t.len = 0;
         t.hasher = Sha256::new();
+        t.ack_len = 0;
+        // (Said again by the new copy; an offer's own hash stays.)
+        if t.final_sha == t.sha {
+            t.sha = String::new();
+        }
+        t.final_sha = String::new();
         t.last_seen = Instant::now();
         let (from, name, size, batch) = (t.from.clone(), t.name.clone(), t.size, t.batch.clone());
         ctx.files.inc.lock().insert(id.to_string(), t);
@@ -1834,7 +2346,13 @@ impl<P: Platform> ControlHandler<P> for FilesHandler {
                 t.backoff = FIRST_BACKOFF;
                 t.paused_since = None;
                 t.last_progress = Instant::now();
+                let before = t.acked;
                 t.acked = offset.min(t.size);
+                // Asked for again from an earlier byte (a damaged file)
+                // while still sending: it goes back now, not after a stall.
+                if t.running && t.acked < before {
+                    t.rewind = true;
+                }
                 t.resumed |= t.acked > 0;
                 files.acked.notify_all();
                 // Where it (re)starts: from the receiver's offset.

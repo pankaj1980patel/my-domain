@@ -8,6 +8,7 @@ import { cancelSpeedTest, diag, diagnose, speedBytes, speedRunning, startSpeedTe
 import { friendlyError, humanSize, timeAgo } from "../../lib/words";
 import { toast } from "../../components/ui";
 import { t, type Key } from "../../i18n";
+import { Icon } from "../../components/Icon";
 
 const VERDICT: Record<string, Key> = {
   lan: "conn.verdict.lan",
@@ -387,6 +388,7 @@ export default function ConnectionTile(props: { node: string }) {
 
       <div class="row">
         <button class="btn btn-soft" disabled={busy()} onClick={check}>
+          <Icon name="health" />
           {busy() ? t("conn.checking") : t("conn.check")}
         </button>
         <Show
@@ -398,11 +400,13 @@ export default function ConnectionTile(props: { node: string }) {
               title={linked() ? t("conn.speedHint", { size: humanSize(bytes()) }) : t("conn.speedNeedsLink", { name: name() })}
               onClick={speed}
             >
+              <Icon name="activity" />
               {t("conn.speed")}
             </button>
           }
         >
           <button class="btn btn-ghost" onClick={() => cancelSpeedTest(props.node).catch(() => {})}>
+            <Icon name="close" />
             {t("conn.speedCancel")}
           </button>
         </Show>

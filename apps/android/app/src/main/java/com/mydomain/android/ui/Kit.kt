@@ -1,10 +1,12 @@
 package com.mydomain.android.ui
 
+import dev.chrisbanes.haze.hazeEffect
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -155,7 +157,56 @@ fun SoftCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = MaterialTheme.shapes.medium
-    val border = if (T.isLight) BorderStroke(1.dp, T.border) else null
+    // Liquid glass (Cosmic Blue), as on the desktop: see-through navy, a
+    // soft light in the top-left corner, and an edge lit at the top that
+    // fades down the sides. Opaque enough (60–68 %) that grey text keeps
+    // 4.5:1 over the brightest stars (Android can't blur what's behind).
+    val glass = T.glass && color == T.surface
+    val border = when {
+        glass -> BorderStroke(
+            1.dp,
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.03f)),
+            ),
+        )
+        T.isLight -> BorderStroke(1.dp, T.border)
+        else -> null
+    }
+    val haze = LocalHaze.current
+    val glassFill = if (glass) {
+        // Android 12+: the sky blurred through a light navy tint, as on the
+        // desktop; earlier: the tint alone, opaque enough to read on.
+        (if (haze != null) {
+            Modifier.clip(shape).hazeEffect(
+                haze,
+                dev.chrisbanes.haze.HazeStyle(
+                    backgroundColor = T.bg,
+                    tint = dev.chrisbanes.haze.HazeTint(Color(0x80101A30)),
+                    blurRadius = 20.dp,
+                    noiseFactor = 0f,
+                    fallbackTint = dev.chrisbanes.haze.HazeTint(Color(0xAD0C1424)),
+                ),
+            )
+        } else {
+            Modifier.background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(Color(0x9A16223E), Color(0xAD080E1C)),
+                ),
+                shape,
+            )
+        })
+            .background(
+                androidx.compose.ui.graphics.Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = 0.06f), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset.Zero,
+                    radius = 700f,
+                ),
+                shape,
+            )
+    } else {
+        Modifier
+    }
+    val fill = if (glass) Color.Transparent else color
     val body: @Composable () -> Unit = {
         Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (title != null) CardTitle(title)
@@ -165,9 +216,9 @@ fun SoftCard(
     // Only a card you can tap is clickable: a disabled clickable Surface
     // would merge every line in it into one node read as "disabled".
     if (onClick != null) {
-        Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = shape, color = color, border = border, content = body)
+        Surface(onClick = onClick, modifier = modifier.fillMaxWidth().then(glassFill), shape = shape, color = fill, border = border, content = body)
     } else {
-        Surface(modifier = modifier.fillMaxWidth(), shape = shape, color = color, border = border, content = body)
+        Surface(modifier = modifier.fillMaxWidth().then(glassFill), shape = shape, color = fill, border = border, content = body)
     }
 }
 
@@ -290,7 +341,7 @@ fun <V> Pills(
                 }
                 Text(
                     p.label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                    color = if (on) T.accentFg else T.text2, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    color = if (on) T.accentFg else T.text2, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                 )
             }
         }
@@ -301,7 +352,7 @@ fun <V> Pills(
 @Composable
 fun InfoChip(@DrawableRes icon: Int?, text: String, h: Hue = Hue.Muted) {
     Row(
-        Modifier.clip(CircleShape).background(T.surface2).padding(horizontal = 10.dp, vertical = 5.dp),
+        Modifier.clip(CircleShape).background(controlFill).padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon?.let {
@@ -368,7 +419,7 @@ fun SectionTitle(title: String, action: String? = null, onAction: (() -> Unit)? 
     Row(modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             title, Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.titleMedium, color = T.text, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMedium, color = T.text, fontWeight = FontWeight.SemiBold,
         )
         if (action != null && onAction != null) {
             Text(
@@ -430,7 +481,8 @@ fun GroupCard(
 @Composable
 fun ActionTile(a: TileAction, modifier: Modifier = Modifier) {
     Column(
-        modifier.heightIn(min = 76.dp).clip(RoundedCornerShape(14.dp)).background(T.surface2)
+        modifier.heightIn(min = 76.dp).clip(RoundedCornerShape(14.dp)).background(controlFill)
+            .then(controlEdge?.let { Modifier.border(it, RoundedCornerShape(14.dp)) } ?: Modifier)
             .clickable(enabled = a.enabled, role = Role.Button, onClick = a.onClick)
             .disabledReason(a).padding(horizontal = 10.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -451,7 +503,7 @@ fun StatCard(@DrawableRes icon: Int, h: Hue, value: String, label: String, sub: 
             LIcon(icon, hue(h), 20.dp)
             Spacer(Modifier.width(6.dp))
             Text(
-                value, style = MaterialTheme.typography.titleLarge, color = T.text, fontWeight = FontWeight.Bold,
+                value, style = MaterialTheme.typography.titleLarge, color = T.text, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -479,7 +531,7 @@ fun TopBar(title: String?, bellCount: Int, onBell: () -> Unit, onSettings: () ->
             } else {
                 Text(
                     title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
-                    color = T.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -512,7 +564,7 @@ fun BackBar(title: String, onBack: () -> Unit, actions: (@Composable RowScope.()
         IconButton(onClick = onBack) { LIcon(R.drawable.ic_lucide_arrow_left, T.text, 24.dp, stringResource(R.string.back)) }
         Text(
             title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
-            color = T.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (actions != null) Row(verticalAlignment = Alignment.CenterVertically, content = actions)
     }

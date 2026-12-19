@@ -4,6 +4,7 @@
 // being kept here; muted apps are listed at the bottom to unmute. Replying
 // and buttons stay in the Notifications tile, for the ones still on the phone.
 
+import { Icon } from "../../components/Icon";
 import { createEffect, createMemo, createSignal, For, on, onMount, Show } from "solid-js";
 import {
   clearNotificationHistory,
@@ -116,6 +117,7 @@ export default function NotificationHistory(props: { node: string }) {
         <h2>{t("history.title")}</h2>
         <Show when={page().kept > 0}>
           <button class="btn btn-ghost btn-sm" title={t("history.clearHint", { name: name() })} onClick={clear}>
+            <Icon name="remove" />
             {t("history.clear")}
           </button>
         </Show>
@@ -166,34 +168,38 @@ export default function NotificationHistory(props: { node: string }) {
                     <For each={d.rows}>
                       {(e) => (
                         <li
-                          class="notif"
+                          class="hist-row"
                           id={foundId("notifications", e.id)}
                           tabIndex={-1}
                           classList={{ "history-dismissed": e.dismissed, "found-target": isFound("notifications", e.id) }}
                         >
-                          <div class="row">
-                            <span class="small muted grow notif-app">{e.app || name()}</span>
-                            <Show when={e.dismissed}>
-                              <span class="small muted">{t("history.dismissed")}</span>
+                          <span class="hist-badge" aria-hidden="true">
+                            {(e.app || name()).trim().charAt(0)}
+                          </span>
+                          <div class="hist-text">
+                            <strong class="hist-title">{e.title || e.body || e.app || name()}</strong>
+                            <Show when={e.title && e.body}>
+                              <p class="hist-body">{e.body}</p>
                             </Show>
-                            <span class="small muted">{timeOf(e.ts ?? 0)}</span>
+                          </div>
+                          <div class="hist-meta">
+                            <span>{e.app || name()}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{timeOf(e.ts ?? 0)}</span>
+                            <Show when={e.dismissed}>
+                              <span>· {t("history.dismissed")}</span>
+                            </Show>
                             <Show when={e.app}>
                               <button
-                                class="btn btn-ghost btn-sm"
+                                class="btn btn-ghost btn-sm btn-icon hist-mute"
                                 title={t("history.muteHint", { app: e.app })}
                                 aria-label={t("history.muteLabel", { app: e.app })}
                                 onClick={() => mute(e.app)}
                               >
-                                {t("history.mute")}
+                                <Icon name="volume-low" size={16} />
                               </button>
                             </Show>
                           </div>
-                          <Show when={e.title}>
-                            <strong class="notif-title">{e.title}</strong>
-                          </Show>
-                          <Show when={e.body}>
-                            <p class="notif-body small">{e.body}</p>
-                          </Show>
                         </li>
                       )}
                     </For>
@@ -208,6 +214,7 @@ export default function NotificationHistory(props: { node: string }) {
                 {t("history.showing", { shown: page().entries.length, total: page().total })}
               </span>
               <button class="btn btn-soft btn-sm" onClick={() => setLimit((l) => l + PAGE)}>
+                <Icon name="chevron-down" />
                 {t("history.more")}
               </button>
             </div>
@@ -227,6 +234,7 @@ export default function NotificationHistory(props: { node: string }) {
                     aria-label={t("history.unmuteLabel", { app: a })}
                     onClick={() => unmute(a)}
                   >
+                    <Icon name="speaker" />
                     {t("history.unmute")}
                   </button>
                 </span>

@@ -67,11 +67,13 @@ export function RemoteDownloadSetting() {
                 </For>
               </select>
             </label>
-            <label class="switch-row">
-              <span>{t("download.allowLan")}</span>
+            <label class="set-row switch-row">
+              <span class="set-text">
+                <span class="set-label">{t("download.allowLan")}</span>
+                <span class="set-hint">{t("download.allowLanHint")}</span>
+              </span>
               <input type="checkbox" role="switch" checked={cur().allow_lan} onChange={(e) => change({ allow_lan: e.currentTarget.checked })} />
             </label>
-            <p class="muted small">{t("download.allowLanHint")}</p>
             <Show when={cur().allowed.length > 0}>
               <div class="row small">
                 <span class="grow">

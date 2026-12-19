@@ -4,7 +4,7 @@
 // back to the button. An item closes the menu first, then runs, so a dialog
 // it opens hands focus back to the button when it closes.
 
-import { createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Icon, type IconName } from "./Icon";
 
 export type MenuItem = {
@@ -65,6 +65,25 @@ export function MenuButton(props: {
     } else return;
     e.preventDefault();
   };
+  // While open, every row / card around the button gets `menu-open` (app.css
+  // lifts it above the rows after it: each is its own glass stacking layer).
+  const LIFT = ".home-list > li, .device-grid > *, .tile, .quick-tile, li";
+  let lifted: Element[] = [];
+  const unlift = () => {
+    for (const el of lifted) el.classList.remove("menu-open");
+    lifted = [];
+  };
+  createEffect(() => {
+    unlift();
+    if (!open()) return;
+    for (let el = button?.parentElement; el; el = el.parentElement) {
+      if (el.matches(LIFT)) {
+        el.classList.add("menu-open");
+        lifted.push(el);
+      }
+    }
+  });
+  onCleanup(unlift);
   // A click anywhere else closes it.
   onMount(() => {
     if (props.startOpen) setOpen(true);
@@ -100,9 +119,11 @@ export function MenuButton(props: {
       <Show when={open()}>
         <div ref={menu} id={id} class="menu" role="menu" aria-label={props.label} onKeyDown={onMenuKey}>
           <For each={props.items}>
-            {(item) => (
+            {(item, i) => (
               <>
-                <Show when={item.danger || item.divider}>
+                {/* A rule sets a group (or a dangerous item) apart from
+                    what's above it: never above the first item. */}
+                <Show when={(item.danger || item.divider) && i() > 0}>
                   <div class="menu-sep" role="separator" />
                 </Show>
                 <button

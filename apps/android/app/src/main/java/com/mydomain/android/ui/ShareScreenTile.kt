@@ -32,8 +32,7 @@ fun ShareScreenTile(node: String, name: String) {
             Muted(stringResource(R.string.screen_share_now, name), Modifier.announce())
             NearbyMediaBadge(node)
             if (PhoneHelper.instance != null) {
-                SwitchRow(stringResource(R.string.screen_share_allow, name), ScreenShare.control) { ScreenShare.allowControl(it) }
-                Muted(stringResource(R.string.screen_share_allow_hint, name))
+                SwitchRow(stringResource(R.string.screen_share_allow, name), ScreenShare.control, hint = stringResource(R.string.screen_share_allow_hint, name)) { ScreenShare.allowControl(it) }
             } else if (SecureMode.isOn(ctx)) {
                 // Off on purpose: one tap to let the computer control it.
                 Muted(stringResource(R.string.secure_share_needs_helper, name))
@@ -46,14 +45,17 @@ fun ShareScreenTile(node: String, name: String) {
         // Permissions: per device, off until allowed.
         var allowed by remember(node) { mutableStateOf(PeerPerms.screenAllowed(node)) }
         Muted(stringResource(R.string.perm_section))
-        SwitchRow(stringResource(R.string.perm_screen_switch, name), allowed) {
+        SwitchRow(stringResource(R.string.perm_screen_switch, name), allowed, hint = stringResource(R.string.perm_screen_hint, name)) {
             if (PeerPerms.setScreenAllowed(node, it)) allowed = it
         }
-        Muted(stringResource(R.string.perm_screen_hint, name))
+        var controlAlways by remember(node) { mutableStateOf(ScreenShare.controlAlways(ctx, node)) }
+        SwitchRow(stringResource(R.string.perm_control_always_switch, name), controlAlways, hint = stringResource(R.string.perm_control_always_hint, name)) {
+            ScreenShare.setControlAlways(ctx, node, it)
+            controlAlways = it
+        }
         var cameraLocked by remember(node) { mutableStateOf(PeerPerms.cameraLockedAllowed(node)) }
-        SwitchRow(stringResource(R.string.perm_camera_locked_switch, name), cameraLocked) {
+        SwitchRow(stringResource(R.string.perm_camera_locked_switch, name), cameraLocked, hint = stringResource(R.string.perm_camera_locked_hint, name)) {
             if (PeerPerms.setCameraLockedAllowed(node, it)) cameraLocked = it
         }
-        Muted(stringResource(R.string.perm_camera_locked_hint, name))
     }
 }

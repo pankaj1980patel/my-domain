@@ -7,7 +7,6 @@
 
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use md_testkit::{test_config, MockPlatform, TestNode, WAIT};
 use mdcore::error::CoreError;
 use mdcore::features::camera::CameraState;
@@ -120,12 +119,7 @@ fn round_trip(test: &str, config: CoreConfig) {
             _ => None,
         })
         .expect("no camera frame");
-    assert_eq!(
-        base64::engine::general_purpose::STANDARD
-            .decode(got)
-            .unwrap(),
-        jpeg
-    );
+    assert_eq!(got, jpeg);
 
     // The computer turns the torch on and takes a photo.
     pc.engine

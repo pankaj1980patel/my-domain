@@ -33,6 +33,7 @@ import com.mydomain.android.ui.ThemeStore
 data class DevCredentials(val server: String, val user: String, val pass: String, val key: String)
 
 private const val ASK_WIFI_SCAN = 1002
+private const val ASK_PHOTOS = 1003
 
 /** Debug builds' sample mode (screenshots): the screens' preferences, apart
  *  from the real ones. */
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity() {
         devCredentials(intent)?.let { dev -> AppScope.bg("dev login") { devLogin(prefs, dev) } }
         if (savedInstanceState == null) takeShare(intent)
         askWifiScan(intent)
+        askPhotos(intent)
         openSettings(intent)
         if (savedInstanceState == null) openDevice(intent)
         if (savedInstanceState == null) openChat(intent)
@@ -85,17 +87,39 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == ASK_WIFI_SCAN) {
-            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-            // Denied for good ("Don't ask again"): Android shows no prompt
-            // any more, so open this app's settings to allow it there.
-            if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+        if (requestCode == ASK_PHOTOS) {
+            val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            // Denied for good: no prompt any more; this app's settings instead.
+            if (!granted && permissions.none { shouldShowRequestPermissionRationale(it) }) {
                 com.mydomain.android.ui.openOrSay(
                     this, Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
                 )
             }
+            return
+        }
+        if (requestCode == ASK_WIFI_SCAN) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            Log.i("MainActivity", "location answer: ${permissions.toList()} ${grantResults.toList()} rationale=${shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)}")
+            // Denied for good ("Don't ask again"): Android shows no prompt
+            // any more, so open this app's settings to allow it there.
+            if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                // Android has no public page for one permission: App info,
+                // with where to tap from there.
+                android.widget.Toast.makeText(this, R.string.location_allow_in_app_info, android.widget.Toast.LENGTH_LONG).show()
+                com.mydomain.android.ui.openOrSay(
+                    this, Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+                )
+            } else if (granted && !locationOn()) {
+                // Allowed, but Location is off: its switch next, not a second tap.
+                com.mydomain.android.ui.openOrSay(this, Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            }
             Controls.onChange()
         }
+    }
+
+    private fun locationOn(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return true
+        return getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled == true
     }
 
     /** A notification asked for the Settings screen (location sharing). */
@@ -206,6 +230,15 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(WifiNetworks.EXTRA_ASK, false) != true) return
         intent.removeExtra(WifiNetworks.EXTRA_ASK)
         runCatching { ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), ASK_WIFI_SCAN) }
+            .onFailure { Log.w("MainActivity", "location prompt failed", it) }
+    }
+
+    /** From the "wants to see your photos" notification (Gallery): ask
+     *  for photo access. */
+    private fun askPhotos(intent: Intent?) {
+        if (intent?.getBooleanExtra(Gallery.EXTRA_ASK, false) != true) return
+        intent.removeExtra(Gallery.EXTRA_ASK)
+        runCatching { ActivityCompat.requestPermissions(this, Gallery.permissions(), ASK_PHOTOS) }
     }
 
     /** Files, text or a link shared from another app (share sheet): the UI
@@ -249,6 +282,7 @@ class MainActivity : ComponentActivity() {
         if (debugLaunch(intent)) return
         openSettings(intent)
         askWifiScan(intent)
+        askPhotos(intent)
         openDevice(intent)
         openChat(intent)
         takeDownloadLink(intent)

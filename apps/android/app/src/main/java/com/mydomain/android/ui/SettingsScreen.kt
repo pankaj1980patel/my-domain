@@ -68,21 +68,24 @@ import kotlinx.coroutines.launch
 @Composable
 fun ClipSyncSwitch(label: String) {
     val prefs = LocalContext.current.getSharedPreferences("md", Context.MODE_PRIVATE)
-    SwitchRow(label, Core.clipSync) { on ->
-        Core.enableClipSync(on)
-        prefs.edit().putBoolean("clip_sync", on).apply()
-    }
     // Android 10+ hides copies made in other apps from background apps:
-    // say how they get sent here (ClipSync.kt).
-    if (Core.clipSync && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-        var auto by remember { mutableStateOf(com.mydomain.android.ClipLogWatch.running) }
+    // say how they get sent here (ClipSync.kt), under the switch.
+    val limited = Core.clipSync && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
+    var auto by remember { mutableStateOf(com.mydomain.android.ClipLogWatch.running) }
+    if (limited) {
         LaunchedEffect(Unit) {
             while (true) {
                 delay(1_000)
                 auto = com.mydomain.android.ClipLogWatch.running
             }
         }
-        Muted(stringResource(if (auto) R.string.settings_clip_sync_auto else R.string.settings_clip_sync_on_open))
+    }
+    SwitchRow(
+        label, Core.clipSync,
+        hint = if (limited) stringResource(if (auto) R.string.settings_clip_sync_auto else R.string.settings_clip_sync_on_open) else null,
+    ) { on ->
+        Core.enableClipSync(on)
+        prefs.edit().putBoolean("clip_sync", on).apply()
     }
 }
 
@@ -93,7 +96,7 @@ fun ClipSyncSwitch(label: String) {
 fun ShareCodesSwitch() {
     val prefs = LocalContext.current.getSharedPreferences("md", Context.MODE_PRIVATE)
     var on by remember { mutableStateOf(prefs.getBoolean(NotifListener.PREF_SHARE_CODES, false)) }
-    SwitchRow(stringResource(R.string.settings_share_codes), on) {
+    SwitchRow(stringResource(R.string.settings_share_codes), on, hint = stringResource(R.string.settings_share_codes_hint)) {
         on = it
         prefs.edit().putBoolean(NotifListener.PREF_SHARE_CODES, it).apply()
     }
@@ -118,7 +121,6 @@ fun ShareCodesSwitch() {
             }
         }
     }
-    Muted(stringResource(R.string.settings_share_codes_hint))
 }
 
 /** "Keep message history" ([ChatHistory]): on by default; turning it off
@@ -126,8 +128,7 @@ fun ShareCodesSwitch() {
 @Composable
 fun ChatHistorySwitch() {
     val ctx = LocalContext.current
-    SwitchRow(stringResource(R.string.settings_chat_history), ChatHistory.enabled) { ChatHistory.setEnabled(ctx, it) }
-    Muted(stringResource(R.string.settings_chat_history_hint))
+    SwitchRow(stringResource(R.string.settings_chat_history), ChatHistory.enabled, hint = stringResource(R.string.settings_chat_history_hint)) { ChatHistory.setEnabled(ctx, it) }
 }
 
 /** "Keep a clipboard history" ([ClipLog]): on by default; turning it off
@@ -135,8 +136,7 @@ fun ChatHistorySwitch() {
 @Composable
 fun ClipHistorySwitch() {
     val ctx = LocalContext.current
-    SwitchRow(stringResource(R.string.settings_clip_history), ClipLog.enabled) { ClipLog.setEnabled(ctx, it) }
-    Muted(stringResource(R.string.settings_clip_history_hint))
+    SwitchRow(stringResource(R.string.settings_clip_history), ClipLog.enabled, hint = stringResource(R.string.settings_clip_history_hint)) { ClipLog.setEnabled(ctx, it) }
 }
 
 /** "Never sync passwords and other concealed clips" ([ClipPrivacy]): on
@@ -145,11 +145,10 @@ fun ClipHistorySwitch() {
 fun HideConcealedSwitch() {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(ClipPrivacy.hideConcealed(ctx)) }
-    SwitchRow(stringResource(R.string.settings_clip_hide_concealed), on) {
+    SwitchRow(stringResource(R.string.settings_clip_hide_concealed), on, hint = stringResource(R.string.settings_clip_hide_concealed_hint)) {
         on = it
         ClipPrivacy.setHideConcealed(ctx, it)
     }
-    Muted(stringResource(R.string.settings_clip_hide_concealed_hint))
 }
 
 /** "Share names and icons with my other devices": the nicknames, icons
@@ -158,11 +157,10 @@ fun HideConcealedSwitch() {
 @Composable
 fun ShareLabelsSwitch() {
     var on by remember { mutableStateOf(Core.labelsShare()) }
-    SwitchRow(stringResource(R.string.settings_share_labels), on) {
+    SwitchRow(stringResource(R.string.settings_share_labels), on, hint = stringResource(R.string.settings_share_labels_hint)) {
         on = it
         Core.setLabelsShare(it)
     }
-    Muted(stringResource(R.string.settings_share_labels_hint))
 }
 
 /** Photo access, the photo backup (on/off, which computer, charging only)
@@ -250,11 +248,10 @@ fun TouchpadSettingsTile() {
     val prefs = LocalContext.current.getSharedPreferences("md", Context.MODE_PRIVATE)
     var on by remember { mutableStateOf(prefs.getBoolean(PREF_TOUCHPAD_SECURE, true)) }
     Tile(title = stringResource(R.string.touchpad_title)) {
-        SwitchRow(stringResource(R.string.settings_touchpad_secure), on) {
+        SwitchRow(stringResource(R.string.settings_touchpad_secure), on, hint = stringResource(R.string.settings_touchpad_secure_hint)) {
             on = it
             prefs.edit().putBoolean(PREF_TOUCHPAD_SECURE, it).apply()
         }
-        Muted(stringResource(R.string.settings_touchpad_secure_hint))
     }
 }
 
@@ -265,11 +262,10 @@ fun LocationSettingsTile() {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(PhoneLocation.allowed(ctx)) }
     Tile(title = stringResource(R.string.location_title)) {
-        SwitchRow(stringResource(R.string.location_switch), on) {
+        SwitchRow(stringResource(R.string.location_switch), on, hint = stringResource(R.string.location_hint)) {
             on = it
             PhoneLocation.setAllowed(ctx, it)
         }
-        Muted(stringResource(R.string.location_hint))
     }
 }
 
@@ -281,11 +277,10 @@ fun WifiDirectTile() {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(WifiDirect.enabled(ctx)) }
     Tile(title = stringResource(R.string.wifi_direct_title)) {
-        SwitchRow(stringResource(R.string.wifi_direct_switch), on) {
+        SwitchRow(stringResource(R.string.wifi_direct_switch), on, hint = stringResource(R.string.wifi_direct_hint)) {
             on = it
             WifiDirect.setEnabled(ctx, it)
         }
-        Muted(stringResource(R.string.wifi_direct_hint))
     }
 }
 
@@ -296,11 +291,10 @@ fun CameraSettingsTile() {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(CameraShare.keepWhileLocked(ctx)) }
     Tile(title = stringResource(R.string.camera_settings_title)) {
-        SwitchRow(stringResource(R.string.camera_keep_locked), on) {
+        SwitchRow(stringResource(R.string.camera_keep_locked), on, hint = stringResource(R.string.camera_keep_locked_hint)) {
             on = it
             CameraShare.setKeepWhileLocked(ctx, it)
         }
-        Muted(stringResource(R.string.camera_keep_locked_hint))
     }
 }
 
@@ -311,11 +305,10 @@ fun NearbySettingsTile() {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(com.mydomain.android.NearbyMode.enabled(ctx)) }
     Tile(title = stringResource(R.string.nearby_settings_title)) {
-        SwitchRow(stringResource(R.string.nearby_switch), on) {
+        SwitchRow(stringResource(R.string.nearby_switch), on, hint = stringResource(R.string.nearby_switch_hint)) {
             on = it
             com.mydomain.android.NearbyMode.set(ctx, it)
         }
-        Muted(stringResource(R.string.nearby_switch_hint))
     }
 }
 
@@ -326,11 +319,10 @@ fun WallpaperSettingsTile() {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(com.mydomain.android.PhoneWallpaper.enabled(ctx)) }
     Tile(title = stringResource(R.string.wallpaper_title)) {
-        SwitchRow(stringResource(R.string.wallpaper_switch), on) {
+        SwitchRow(stringResource(R.string.wallpaper_switch), on, hint = stringResource(R.string.wallpaper_hint)) {
             on = it
             com.mydomain.android.PhoneWallpaper.set(ctx, it)
         }
-        Muted(stringResource(R.string.wallpaper_hint))
     }
 }
 
@@ -391,6 +383,14 @@ fun HelperSettingsTile() {
         SoftButton(stringResource(R.string.helper_open), onClick = {
             open(listOf(com.mydomain.android.SecureMode.settingsIntent(ctx)))
         })
+        // Set from a computer (adb): shown so you can see if it was reset.
+        val noPrompt = remember { com.mydomain.android.ScreenShare.captureAllowed(ctx) }
+        Muted(stringResource(if (noPrompt) R.string.helper_no_prompt_on else R.string.helper_no_prompt_off))
+        var auto by remember { mutableStateOf(com.mydomain.android.ScreenShare.autoStartWanted(ctx)) }
+        SwitchRow(stringResource(R.string.helper_auto_screen), auto, hint = stringResource(R.string.helper_auto_screen_hint)) {
+            auto = it
+            com.mydomain.android.ScreenShare.setAutoStart(ctx, it)
+        }
     }
 }
 
@@ -548,12 +548,23 @@ fun SettingsScreen(
     val toast = LocalToast.current
     var open by rememberSaveable(focus) { mutableStateOf(SettingsGroup.of(focus)?.name) }
     val group = open?.let { n -> SettingsGroup.entries.firstOrNull { it.name == n } }
-    BackHandler(enabled = group != null) { open = null }
+    // Settings' own search: kept while a result's page is open, so Back
+    // returns to the results. [picked]: the tile that result marks.
+    var query by rememberSaveable { mutableStateOf("") }
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    val sections = remember { settingsFindables(ctx) }
+    val hits = remember(query) {
+        com.mydomain.android.core.Search.search(query, sections, limit = sections.size).firstOrNull()?.hits.orEmpty()
+    }
+    val close = { open = null; picked = null }
+    BackHandler(enabled = group != null) { close() }
+    BackHandler(enabled = group == null && query.isNotEmpty()) { query = "" }
 
     Column(Modifier.fillMaxSize()) {
         BackBar(
             stringResource(group?.title ?: R.string.settings_title),
-            onBack = { if (group != null) open = null else onBack() },
+            onBack = { if (group != null) close() else if (query.isNotEmpty()) query = "" else onBack() },
         )
         // Each page starts at its top (not where the list was scrolled to).
         key(open) {
@@ -562,8 +573,28 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (group != null) {
-                SettingsGroupPage(group, prefs, focus, onAutomations, onSetup, onHealth, onOnboarding)
+                SettingsGroupPage(group, prefs, picked ?: focus, onAutomations, onSetup, onHealth, onOnboarding)
             } else {
+                SettingsSearchField(query) { query = it }
+            }
+            if (group == null && query.isNotBlank()) {
+                if (hits.isEmpty()) {
+                    Muted(stringResource(R.string.settings_search_none, query.trim()), Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+                } else {
+                    RowGroup {
+                        hits.forEach { h ->
+                            val g = SettingsGroup.of(h.item.id)
+                            NavRow(
+                                g?.icon ?: R.drawable.ic_lucide_circle_help, g?.hue ?: Hue.Cyan, h.title,
+                                h.detail.ifEmpty { null } ?: g?.let { stringResource(it.title) },
+                                onClick = {
+                                    if (g == null) onHelp() else { picked = h.item.id; open = g.name }
+                                },
+                            )
+                        }
+                    }
+                }
+            } else if (group == null) {
                 // Who is signed in, at the top: opens Account & security.
                 SoftCard(onClick = { open = SettingsGroup.Account.name }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -610,6 +641,35 @@ fun SettingsScreen(
         }
         }
     }
+}
+
+/** The search field at the top of Settings: finds a tile by the words on it. */
+@Composable
+private fun SettingsSearchField(query: String, onQuery: (String) -> Unit) {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    androidx.compose.material3.OutlinedTextField(
+        query, onQuery,
+        modifier = Modifier.fillMaxWidth().focusHalo(12.dp, labelTop = true),
+        placeholder = { Text(stringResource(R.string.settings_search_hint), color = T.text3) },
+        singleLine = true,
+        leadingIcon = { LIcon(R.drawable.ic_lucide_search, T.text3, 22.dp) },
+        trailingIcon = if (query.isEmpty()) null else {
+            {
+                androidx.compose.material3.IconButton(onClick = { onQuery("") }) {
+                    LIcon(R.drawable.ic_lucide_x, T.text2, 22.dp, stringResource(R.string.search_clear))
+                }
+            }
+        },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
+        shape = MaterialTheme.shapes.small,
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = focusEdge, unfocusedBorderColor = T.controlBorder,
+            cursorColor = T.accent,
+            focusedContainerColor = focusFill, unfocusedContainerColor = T.surface2,
+            focusedTextColor = T.text, unfocusedTextColor = T.text,
+        ),
+    )
 }
 
 /** One group's page: its tiles, as they were on the one long page. */
@@ -661,10 +721,9 @@ internal fun SettingsGroupPage(
                 OwnFingerprint()
                 if (FormFactor.isTv(ctx)) {
                     // Receive only (the default) or the full app (TvMode).
-                    SwitchRow(stringResource(R.string.tv_mode_receive), com.mydomain.android.ui.tv.TvMode.receiveOnly) {
+                    SwitchRow(stringResource(R.string.tv_mode_receive), com.mydomain.android.ui.tv.TvMode.receiveOnly, hint = stringResource(R.string.tv_mode_receive_hint)) {
                         com.mydomain.android.ui.tv.TvMode.set(prefs, it)
                     }
-                    Muted(stringResource(R.string.tv_mode_receive_hint))
                 }
                 ClipSyncSwitch(stringResource(R.string.settings_clip_sync))
                 ChatHistorySwitch()

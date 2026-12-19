@@ -29,4 +29,11 @@ impl<P: Platform> Engine<P> {
     pub fn device_kinds(&self) -> BTreeMap<String, DeviceKind> {
         device_kind::all(&self.ctx)
     }
+
+    /// Every device at a glance (state, route, last seen, icon; see
+    /// `features::presence`), by node id. Changes come as
+    /// `CoreEvent::Presence`.
+    pub fn presences(&self) -> BTreeMap<String, crate::features::presence::Presence> {
+        crate::features::presence::all(&self.ctx).into_iter().collect()
+    }
 }

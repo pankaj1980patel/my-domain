@@ -64,6 +64,13 @@ unwrap_used = "warn"
 # Profiles can only live in the workspace root.
 [profile.release]
 strip = true
+# Inline across crates (the crypto, QUIC and serde hot paths).
+lto = "thin"
+
+# Debug builds (what runs day to day): the dependencies (crypto, QUIC, hashing,
+# JSON, image codecs) are fully optimised, our own crates stay quick to rebuild.
+[profile.dev.package."*"]
+opt-level = 3
 
 # The Android .so is size-sensitive (it ships inside the APK for 4 ABIs), so its
 # own code is optimised for size. This used to be a per-crate [profile.release]

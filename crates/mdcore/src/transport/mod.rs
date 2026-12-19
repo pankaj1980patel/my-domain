@@ -151,6 +151,7 @@ pub fn mark_live<P: Platform>(
             node_id: node_id.to_string(),
             transport: kind,
         });
+        crate::features::presence::refresh(ctx, node_id);
         crate::engine::learn_unknown(ctx, node_id);
         peer_came_up(ctx, node_id);
     }
@@ -213,6 +214,7 @@ pub fn relabel<P: Platform>(
             transport: kind,
         });
         crate::features::links_map::link_up(ctx, node_id);
+        crate::features::presence::refresh(ctx, node_id);
     }
 }
 
@@ -275,6 +277,7 @@ pub fn drop_live<P: Platform>(ctx: &NetCtx<P>, node_id: &str) {
         ctx.sink.emit(CoreEvent::PeerDisconnected {
             node_id: node_id.to_string(),
         });
+        crate::features::presence::refresh(ctx, node_id);
     }
 }
 
@@ -716,6 +719,30 @@ pub fn send_plaintext<P: Platform>(
     node_id: &str,
     pt: &Plaintext,
 ) -> crate::Result<()> {
+    send_plaintext_via(ctx, node_id, pt, false)
+}
+
+/// `send_payload` ahead of bulk frames (file chunks) queued on the link.
+pub fn send_payload_urgent<P: Platform>(
+    ctx: &NetCtx<P>,
+    from: &str,
+    node_id: &str,
+    text: &str,
+) -> crate::Result<()> {
+    let pt = Plaintext {
+        from: from.to_string(),
+        text: text.to_string(),
+        ..Default::default()
+    };
+    send_plaintext_via(ctx, node_id, &pt, true)
+}
+
+fn send_plaintext_via<P: Platform>(
+    ctx: &NetCtx<P>,
+    node_id: &str,
+    pt: &Plaintext,
+    urgent: bool,
+) -> crate::Result<()> {
     let frame = seal(ctx, node_id, pt)?;
     let sender = ctx
         .ws_conns
@@ -723,7 +750,12 @@ pub fn send_plaintext<P: Platform>(
         .get(node_id)
         .map(|(_, s)| s.clone())
         .ok_or_else(|| CoreError::NoLink("not connected".into()))?;
-    if !sender.send(frame) {
+    let queued = if urgent {
+        sender.send_urgent(frame)
+    } else {
+        sender.send(frame)
+    };
+    if !queued {
         return Err(CoreError::NoLink("connection closed".into()));
     }
     note_use(&ctx.p2p_conns, node_id);

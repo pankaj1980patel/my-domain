@@ -267,6 +267,15 @@ pub fn device_kinds(engine: State<Eng>) -> BTreeMap<String, DeviceKind> {
     engine.device_kinds()
 }
 
+/// Every one of your devices at a glance: Online / Connecting / Waking /
+/// Asleep / Offline, the route while online, last seen and the icon
+/// (mdcore `features::presence`). Changes come as "presence" events.
+#[tauri::command]
+#[specta::specta]
+pub fn presences(engine: State<Eng>) -> BTreeMap<String, mdcore::features::presence::Presence> {
+    engine.presences()
+}
+
 /// This computer's own kind (with its icon).
 #[tauri::command]
 #[specta::specta]

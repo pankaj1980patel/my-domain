@@ -1,5 +1,6 @@
 package com.mydomain.android.ui
 
+import dev.chrisbanes.haze.hazeSource
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
@@ -126,6 +127,8 @@ data class Tokens(
     /** Status dots glow (off in the quiet theme). */
     val dotGlow: Boolean,
     val isLight: Boolean,
+    /** Liquid glass cards (see-through, a lit top edge), as on the desktop. */
+    val glass: Boolean = false,
 ) {
     /** The brand gradient as a brush (diagonal, like the kit's 120deg). */
     val brush: Brush
@@ -139,20 +142,21 @@ private val Danger = Color(0xFFFB7185)
 /** Cosmic Blue: the brand default. Deep navy, Royal Blue actions, Electric
  *  Cyan for interaction, Cosmic Gold for highlights. */
 private val CosmicBlueTokens = Tokens(
-    bg = Color(0xFF050B18), surface = Color(0xC70B1630), surface2 = Color(0xDB101D35), bar = Color(0xF00B1630),
-    border = Color(0xFF203454), borderStrong = Color(0xFF2A456A), controlBorder = Color(0xFF5D7598),
-    text = Color(0xFFF4F8FF), text2 = Color(0xFFC6D5EA), text3 = Color(0xFF94A3B8),
-    primary = Color(0xFF1455D9), onPrimary = Color.White,
-    gradient = listOf(0f to Color(0xFF1455D9), 0.55f to Color(0xFF22C7F2), 1f to Color(0xFF713BDB)),
+    bg = Color(0xFF050B18), surface = Color(0xE6060B16), surface2 = Color(0xEB0C1423), bar = Color(0xF5060B16),
+    border = Color(0x21FFFFFF), borderStrong = Color(0x38FFFFFF), controlBorder = Color(0xFF5D7598),
+    text = Color(0xFFE9EEF6), text2 = Color(0xFFAFBCCB), text3 = Color(0xFF94A3B8),
+    primary = Color(0xFF1A4CC4), onPrimary = Color.White,
+    gradient = listOf(0f to Color(0xFF1A4CC4), 0.55f to Color(0xFF1F78C9), 1f to Color(0xFF4A3CB8)),
     // #22C7F2 alone is 2.0:1 under white.
     primaryScrim = Color(0x66050B18),
-    secondaryButton = Color(0xFF152744), secondaryButtonBorder = Color(0xFF2A456A),
+    secondaryButton = Color(0xFF111D32), secondaryButtonBorder = Color(0xFF1F3150),
     accent = Color(0xFF22C7F2), onAccent = Color(0xFF041321), accentFg = Color(0xFF22C7F2),
-    accentBg = Color(0x1F22C7F2), accentSoft = Color(0xFF64BFFF), highlight = Gold, highlightFg = Gold,
+    accentBg = Color(0x1222C7F2), accentSoft = Color(0xFF64BFFF), highlight = Gold, highlightFg = Gold,
     success = Success, successSoft = Color(0x2434D399), warning = Gold,
     danger = Danger, dangerSoft = Color(0x21FB7185),
     toastBg = Color(0xFFEAF7FF), toastFg = Color(0xFF071525),
-    starField = true, veil = Color(0x59050B18), glow = Color(0x55123E79), dotGlow = true, isLight = false,
+    starField = true, veil = Color(0x94040812), glow = Color(0x38123464), dotGlow = true, isLight = false,
+    glass = true,
 )
 
 /** Aurora Purple: expressive violet, Aurora Cyan interaction, pink highlights. */
@@ -268,6 +272,9 @@ object ThemeStore {
 
 val LocalTokens = staticCompositionLocalOf { CosmicBlueTokens }
 
+/** The sky behind every screen, for glass cards to blur (null: no glass). */
+val LocalHaze = staticCompositionLocalOf<dev.chrisbanes.haze.HazeState?> { null }
+
 /** The current design tokens: `T.text`, `T.border`, ... */
 val T: Tokens
     @Composable get() = LocalTokens.current
@@ -282,7 +289,8 @@ val Inter = FontFamily(
     Font(R.font.inter_extrabold, FontWeight.ExtraBold),
 )
 
-/** Kit type: Inter, 15 sp body at 1.55 line height, titles in extra-bold. */
+/** Kit type: Inter, 15 sp body at 1.55 line height; Apple-like weights,
+ *  as on the desktop: headlines bold, titles and buttons semibold. */
 private val type = Typography().let { base ->
     Typography(
         displayLarge = base.displayLarge.copy(fontFamily = Inter),
@@ -290,18 +298,18 @@ private val type = Typography().let { base ->
         displaySmall = base.displaySmall.copy(fontFamily = Inter),
         headlineLarge = base.headlineLarge.copy(fontFamily = Inter),
         headlineMedium = base.headlineMedium.copy(fontFamily = Inter),
-        headlineSmall = TextStyle(fontFamily = Inter, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.01).em),
-        titleLarge = TextStyle(fontFamily = Inter, fontSize = 18.sp, fontWeight = FontWeight.Bold),
-        titleMedium = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+        headlineSmall = TextStyle(fontFamily = Inter, fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em),
+        titleLarge = TextStyle(fontFamily = Inter, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em),
+        titleMedium = TextStyle(fontFamily = Inter, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
         titleSmall = base.titleSmall.copy(fontFamily = Inter),
         bodyLarge = TextStyle(fontFamily = Inter, fontSize = 15.sp, lineHeight = 23.sp),
         bodyMedium = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 21.sp),
         bodySmall = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 19.sp),
-        labelLarge = TextStyle(fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Bold),
-        labelMedium = TextStyle(fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+        labelLarge = TextStyle(fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        labelMedium = TextStyle(fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.Medium),
         // The kit's "eyebrow": small spaced capitals. Nothing in the app
         // is smaller than 12 sp.
-        labelSmall = TextStyle(fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.12.em),
+        labelSmall = TextStyle(fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.em),
     )
 }
 
@@ -354,7 +362,10 @@ fun MdTheme(content: @Composable () -> Unit) {
         MaterialTheme(colorScheme = scheme, typography = type, shapes = shapes) {
             // On a TV: the focus look and larger text (ui/tv/TvFocus.kt); no-op on phones.
             com.mydomain.android.ui.tv.TvAdapt {
+            val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
             Box(Modifier.fillMaxSize().background(t.bg)) {
+              // The sky: the layer the glass cards blur (LocalHaze).
+              Box(Modifier.fillMaxSize().then(if (t.glass) Modifier.hazeSource(haze) else Modifier)) {
                 if (t.starField) {
                     Image(
                         painterResource(R.drawable.space_bg), contentDescription = null,
@@ -375,7 +386,8 @@ fun MdTheme(content: @Composable () -> Unit) {
                         },
                     )
                 }
-                content()
+              }
+                CompositionLocalProvider(LocalHaze provides (if (t.glass) haze else null)) { content() }
             }
             }
         }

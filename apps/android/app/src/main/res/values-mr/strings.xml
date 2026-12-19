@@ -16,10 +16,10 @@
     <!-- Shared -->
     <string name="back">मागे</string>
     <string name="connect">कनेक्ट करा</string>
-    <string name="wake_it">जागे करा</string>
+    <string name="wake_it">कनेक्ट करा</string>
     <string name="wake_sent">या नेटवर्कवर जागे करण्याचा संदेश पाठवला.</string>
     <string name="wake_sent_relayed">जागे करण्याचा संदेश पाठवला, %1$s मार्फतही.</string>
-    <string name="wake_waking">जागे करत आहे…</string>
+    <string name="wake_waking">कनेक्ट करत आहे…</string>
     <string name="wake_hint">ते झोपलेले दिसते. ‘जागे करा’ तुमच्या घरच्या नेटवर्कवर जागे करण्याचा संदेश पाठवते; जागे झाल्यावर ते पुन्हा कनेक्ट होते.</string>
     <string name="wake_awake">%1$s जागे आहे.</string>
     <string name="wake_no_answer">%1$s जागे झाले नाही. ते याच नेटवर्कवर असायला हवे आणि नेटवर्क ॲक्सेससाठी जागे होण्याचे सेटिंग चालू असायला हवे.</string>
@@ -298,11 +298,11 @@
     <string name="theme_light_desc">उजळ आणि मोकळे</string>
 
     <!-- Connection status (core/Words.kt) -->
-    <string name="link_direct">थेट कनेक्ट केलेले</string>
-    <string name="link_relay">इंटरनेटद्वारे कनेक्ट केलेले</string>
+    <string name="link_direct">ऑनलाइन</string>
+    <string name="link_relay">ऑनलाइन</string>
     <string name="link_connecting">कनेक्ट करत आहे…</string>
     <string name="link_failed">पोहोचता आले नाही</string>
-    <string name="link_offline">कनेक्ट केलेले नाही</string>
+    <string name="link_offline">ऑफलाइन</string>
     <string name="quality_excellent">उत्तम कनेक्शन</string>
     <string name="quality_good">चांगले कनेक्शन</string>
     <string name="quality_weak">कमकुवत कनेक्शन</string>
@@ -310,7 +310,7 @@
     <string name="progress_signaled">त्याला परत कनेक्ट होण्यास सांगत आहे…</string>
     <string name="progress_relay">इंटरनेटद्वारे कनेक्ट करत आहे…</string>
     <string name="progress_punching">जलद थेट मार्ग शोधत आहे…</string>
-    <string name="progress_waking">पुश पाठवून जागे करत आहे…</string>
+    <string name="progress_waking">पुशने कनेक्ट करत आहे…</string>
     <string name="progress_asleep">झोपलेले: गरज पडल्यावर पुशने जागे होते.</string>
     <string name="progress_failed">त्यावर my-domain उघडे आहे आणि ते ऑनलाइन आहे याची खात्री करा.</string>
 
@@ -1329,7 +1329,7 @@
     <string name="conn_drop_peer_quit">त्याचे ॲप बंद केले</string>
     <string name="conn_drop_closed">दुसऱ्या बाजूने बंद केले</string>
     <string name="conn_drop_lost">हरवले</string>
-    <string name="conn_reach_waking">%1$s ला पुशने जागे करत आहे…</string>
+    <string name="conn_reach_waking">पुशने %1$s शी कनेक्ट करत आहे…</string>
     <string name="conn_reach_asleep">%1$s झोपलेले आहे: गरज पडल्यास ते पुशने जागे होते.</string>
     <string name="conn_reach_unreachable">%1$s ला जागे करणारा पुश पाठवता आला नाही.</string>
     <string name="dur_ms">%1$d ms</string>
@@ -2313,4 +2313,19 @@
     <string name="remote_kb_nav_full">नेव्हिगेशन कळा</string>
     <string name="remote_kb_nav_arrows">फक्त बाण</string>
     <string name="remote_kb_nav_off">बाण नाहीत</string>
+    <string name="link_asleep">झोपलेले</string>
+    <string name="link_waking">कनेक्ट करत आहे…</string>
+    <string name="route_lan">थेट · लोकल नेटवर्क</string>
+    <string name="route_direct">थेट · इंटरनेट</string>
+    <string name="route_relay">रिले · एन्क्रिप्टेड</string>
+    <string name="route_bluetooth">थेट · ब्लूटूथ</string>
+    <string name="wake_button">कनेक्ट करा</string>
+    <string name="wake_via_push">पुशने %1$s शी कनेक्ट करत आहे…</string>
+    <string name="wake_connected">%1$s कनेक्ट झाले.</string>
+    <string name="wake_still_asleep">%1$s अजून झोपलेले आहे. थोड्या वेळाने पुन्हा प्रयत्न करा.</string>
+    <string name="wake_no_answer_push">%1$s ने उत्तर दिले नाही. ते बंद किंवा ऑफलाइन असू शकते.</string>
+    <string name="frequent_title_for">%1$s वर नेहमी वापरलेले</string>
+    <string name="gallery_ask_title">फोटो ॲक्सेसला परवानगी द्या</string>
+    <string name="gallery_ask_text">%1$s ला तुमचे फोटो पाहायचे आहेत. परवानगी देण्यासाठी टॅप करा.</string>
+    <string name="gallery_ask_someone">एक डिव्हाइस</string>
 </resources>

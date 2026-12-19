@@ -62,20 +62,27 @@ class ScreenVideo private constructor(
 
     private fun output(index: Int, info: MediaCodec.BufferInfo, onFrame: (ByteArray, Boolean) -> Unit) {
         val buf = runCatching { codec.getOutputBuffer(index) }.getOrNull()
+        val isConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+        val key = !isConfig && info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+        // One copy out of the codec: a key frame goes straight in after the
+        // SPS and PPS (no second array for csd + frame).
+        val csd = if (key) config else null
         val bytes = if (buf != null && info.size > 0) {
             buf.position(info.offset)
             buf.limit(info.offset + info.size)
-            ByteArray(info.size).also { buf.get(it) }
+            val pre = csd?.size ?: 0
+            ByteArray(pre + info.size).also {
+                if (csd != null) System.arraycopy(csd, 0, it, 0, pre)
+                buf.get(it, pre, info.size)
+            }
         } else null
         runCatching { codec.releaseOutputBuffer(index, false) }
         if (bytes == null) return
-        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+        if (isConfig) {
             config = bytes
             return
         }
-        val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-        val csd = config
-        onFrame(if (key && csd != null) csd + bytes else bytes, key)
+        onFrame(bytes, key)
     }
 
     companion object {
@@ -119,7 +126,17 @@ class ScreenVideo private constructor(
         }
 
         private fun open(w: Int, h: Int, bitrate: Int, fps: Int, onFrame: (ByteArray, Boolean) -> Unit): ScreenVideo {
+            val codec = MediaCodec.createEncoderByType(MIME)
+            // Constant bitrate where the encoder has it: steady frame sizes,
+            // so a key frame doesn't burst and queue up behind itself.
+            val cbr = runCatching {
+                codec.codecInfo.getCapabilitiesForType(MIME).encoderCapabilities
+                    .isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+            }.getOrDefault(false)
             val format = MediaFormat.createVideoFormat(MIME, w, h).apply {
+                if (cbr) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+                // Run the encoder at the frame rate asked for (not a power-saving clock).
+                setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
@@ -131,7 +148,6 @@ class ScreenVideo private constructor(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setInteger(MediaFormat.KEY_LATENCY, 1)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
             }
-            val codec = MediaCodec.createEncoderByType(MIME)
             val thread = HandlerThread("screen-video").also { it.start() }
             try {
                 var self: ScreenVideo? = null
@@ -159,7 +175,7 @@ class ScreenVideo private constructor(
                 // Before start: its first output is the SPS and PPS, kept for the key frames.
                 val v = ScreenVideo(codec, surface, w, h, fps, thread).also { self = it }
                 codec.start()
-                Log.i(TAG, "video: ${w}x$h, $fps fps, ${bitrate / 1000} kbit/s")
+                Log.i(TAG, "video: ${w}x$h, $fps fps, ${bitrate / 1000} kbit/s${if (cbr) ", CBR" else ""}")
                 return v
             } catch (e: Throwable) {
                 runCatching { codec.release() }

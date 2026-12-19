@@ -397,6 +397,12 @@ pub fn send_video_to<P: Platform>(
         .count())
 }
 
+/// Whether a viewer's video queue overflowed (its backlog was dropped) since
+/// this was last called: the encoder should make a key frame now.
+pub fn video_key_wanted<P: Platform>(ctx: &NetCtx<P>) -> bool {
+    ctx.quic.take_video_key_wanted()
+}
+
 /// Ask `node`, whose video this device plays, for a key frame (one was
 /// missed, or the picture is starting).
 pub fn ask_key_frame<P: Platform>(ctx: &NetCtx<P>, node: &str) -> crate::Result<()> {
@@ -430,7 +436,7 @@ pub(crate) fn deliver_video<P: Platform>(
         key,
         width,
         height,
-        data: base64::engine::general_purpose::STANDARD.encode(h264),
+        data: h264.to_vec(),
     });
 }
 
@@ -443,7 +449,7 @@ pub(crate) fn deliver<P: Platform>(ctx: &NetCtx<P>, from: &str, seq: u64, jpeg: 
     ctx.sink.emit(CoreEvent::ScreenFrame {
         from: from.to_string(),
         seq,
-        jpeg: base64::engine::general_purpose::STANDARD.encode(jpeg),
+        jpeg: jpeg.to_vec(),
     });
 }
 
@@ -552,6 +558,9 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
                 if data.is_empty() || data.len() > MAX_VIDEO_BYTES * 4 / 3 + 4 {
                     return;
                 }
+                let Ok(data) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()) else {
+                    return;
+                };
                 let dim = |k: &str| msg.json(k).as_u64().unwrap_or(0).min(u64::from(u16::MAX)) as u16;
                 ctx.sink.emit(CoreEvent::ScreenVideo {
                     from,
@@ -580,6 +589,9 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
                 if data.is_empty() || data.len() > MAX_FRAME_BYTES * 4 / 3 + 4 {
                     return;
                 }
+                let Ok(data) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()) else {
+                    return;
+                };
                 ctx.sink.emit(CoreEvent::ScreenFrame {
                     from,
                     seq: msg.json("seq").as_u64().unwrap_or(0),

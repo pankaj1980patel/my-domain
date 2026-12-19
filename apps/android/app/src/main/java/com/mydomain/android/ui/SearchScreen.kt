@@ -156,21 +156,32 @@ private val SETTINGS_SECTIONS = listOf(
         listOf(R.string.secure_hint, R.string.secure_auto_after, R.string.secure_instant_title),
     ),
     SettingsSection("shizuku", R.string.shizuku_title, listOf(R.string.shizuku_hint)),
+    SettingsSection("sessions", R.string.account_sessions_title, emptyList()),
+    SettingsSection("removed-devices", R.string.removed_devices_title, emptyList()),
+    SettingsSection(
+        "wifi-direct", R.string.wifi_direct_title,
+        listOf(R.string.wifi_direct_switch, R.string.wifi_direct_hint),
+    ),
     SettingsSection("key", R.string.settings_device_key, listOf(R.string.settings_key_hint)),
     SettingsSection("appearance", R.string.settings_appearance, listOf(R.string.settings_appearance_hint)),
 )
 
-/** Help topics and Settings tiles as searched (they don't change while the
- *  app runs, so they're built once). */
-private fun staticFindables(ctx: Context, topics: List<HelpTopic>): List<Findable> {
+/** The Settings tiles as searched: also Settings' own search field. */
+internal fun settingsFindables(ctx: Context): List<Findable> {
     val settings = ctx.getString(R.string.tab_settings)
     // Secure mode turns the phone helper off: not in the sideload build.
-    val sections = SETTINGS_SECTIONS.filter { com.mydomain.android.Flavor.sensitiveServices || it.id != "secure-mode" }.map { s ->
+    return SETTINGS_SECTIONS.filter { com.mydomain.android.Flavor.sensitiveServices || it.id != "secure-mode" }.map { s ->
         Findable(
             FoundKind.SETTINGS, s.id, ctx.getString(s.title), settings,
             s.words.joinToString(" ") { ctx.getString(it) },
         )
     }
+}
+
+/** Help topics and Settings tiles as searched (they don't change while the
+ *  app runs, so they're built once). */
+private fun staticFindables(ctx: Context, topics: List<HelpTopic>): List<Findable> {
+    val sections = settingsFindables(ctx)
     val help = topics.map { t ->
         // The text as written (HelpTopic.body is lower-cased), for the snippet.
         Findable(FoundKind.HELP, t.id, t.title, t.keywords.joinToString(" "), HelpMarkdown.blocksText(t.blocks))
@@ -277,7 +288,7 @@ private fun rememberFindables(ctx: Context): List<Findable> {
 /** [text] with the query's words marked (bold on an accent wash). */
 @Composable
 fun highlighted(text: String, words: List<String>): AnnotatedString {
-    val mark = SpanStyle(background = T.accentBg, color = T.accentFg, fontWeight = FontWeight.Bold)
+    val mark = SpanStyle(background = T.accentBg, color = T.accentFg, fontWeight = FontWeight.SemiBold)
     return buildAnnotatedString {
         append(text)
         for (s in Search.matchRanges(text, words)) addStyle(mark, s.start, s.end)
@@ -323,7 +334,7 @@ fun SearchScreen(
         }
         OutlinedTextField(
             query, onQuery,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(field),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(field).focusHalo(12.dp, labelTop = true),
             label = { Text(stringResource(R.string.search_field)) },
             singleLine = true,
             leadingIcon = { LIcon(R.drawable.ic_lucide_search, T.text3, 22.dp) },
@@ -338,9 +349,9 @@ fun SearchScreen(
             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             shape = MaterialTheme.shapes.small,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = T.accent, unfocusedBorderColor = T.controlBorder,
+                focusedBorderColor = focusEdge, unfocusedBorderColor = T.controlBorder,
                 focusedLabelColor = T.accentFg, unfocusedLabelColor = T.text3, cursorColor = T.accent,
-                focusedContainerColor = T.surface2, unfocusedContainerColor = T.surface2,
+                focusedContainerColor = focusFill, unfocusedContainerColor = T.surface2,
                 focusedTextColor = T.text, unfocusedTextColor = T.text,
             ),
         )

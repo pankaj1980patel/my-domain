@@ -9,6 +9,7 @@ import { friendlyError } from "../../lib/words";
 import { toast } from "../../components/ui";
 import { t } from "../../i18n";
 import { focusSoon } from "../../lib/a11y";
+import { Icon } from "../../components/Icon";
 
 /** The phone keeps this much of the message. */
 const MAX_MESSAGE = 500;
@@ -66,6 +67,7 @@ export default function LostModeTile(props: { node: string }) {
                   <p class="muted small">{t("lost.hint", { name: name() })}</p>
                   <div class="row">
                     <button class="btn btn-soft" ref={openButton} onClick={openForm}>
+                      <Icon name="lock" />
                       {t("lost.open")}
                     </button>
                   </div>
@@ -108,9 +110,11 @@ export default function LostModeTile(props: { node: string }) {
                 <p class="muted small">{t("lost.startHint")}</p>
                 <div class="row">
                   <button class="btn btn-primary" type="submit" disabled={busy()}>
+                    <Icon name="lock" />
                     {t("lost.start")}
                   </button>
                   <button class="btn btn-ghost" type="button" onClick={closeForm}>
+                    <Icon name="close" />
                     {t("lost.cancel")}
                   </button>
                 </div>
@@ -124,6 +128,7 @@ export default function LostModeTile(props: { node: string }) {
               <span class="muted small lost-banner-hint">{t("lost.onHint", { name: name() })}</span>
             </span>
             <button class="btn btn-soft btn-sm" ref={stopButton} onClick={stop}>
+<Icon name="close" />
 
               {t("lost.stop")}
             </button>

@@ -15,6 +15,7 @@ import { t } from "../../i18n";
 import { NearbyBadge } from "../../components/NearbyBadge";
 import { AudioRouteBadge, AudioRoutePicker } from "../../components/AudioRoute";
 import { MuteHere } from "../../components/MuteHere";
+import { Icon } from "../../components/Icon";
 
 const isMac = () => /mac/i.test(navigator.platform || navigator.userAgent);
 
@@ -66,12 +67,14 @@ export default function ComputerAudioTile(props: { node: string }) {
           <Show
             when={playing() || asked()}
             fallback={
-              <button class="btn btn-soft btn-block" disabled={busy()} onClick={start}>
+              <button class="btn btn-primary" disabled={busy()} onClick={start}>
+                <Icon name="speaker" />
                 {t("computerAudio.start", { name: name() })}
               </button>
             }
           >
             <button class="btn btn-ghost btn-sm" onClick={stop}>
+              <Icon name="close" />
               {playing() ? t("computerAudio.stop") : t("computerAudio.cancel")}
             </button>
           </Show>

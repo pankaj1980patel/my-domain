@@ -233,6 +233,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:label="@string/app_name"
             android:theme="@style/Theme.App"
             android:windowSoftInputMode="adjustResize">
@@ -316,6 +317,13 @@
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- Your computers see this screen: Android's prompt, then the sharing. -->
+        <activity
+            android:name=".UnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Wakes the screen for an unlock typed on a computer (PhoneUnlock.kt). -->
         <activity
             android:name=".ScreenConsentActivity"
             android:exported="false"

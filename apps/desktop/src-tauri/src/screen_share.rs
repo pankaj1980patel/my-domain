@@ -203,7 +203,12 @@ fn cursor_spot(app: &AppHandle) -> Option<(u16, u16, u32, u32)> {
             x1 = x1.max(r.x + r.w);
             y1 = y1.max(r.y + r.h);
         }
-        crate::kvm_os::Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+        crate::kvm_os::Rect {
+            x: x0,
+            y: y0,
+            w: x1 - x0,
+            h: y1 - y0,
+        }
     };
     pictured_spot(area, cx, cy)
 }
@@ -292,7 +297,13 @@ fn snapshot(width: u32, quality: u8) -> Option<Vec<u8>> {
             return None;
         }
         let ok = Command::new("sips")
-            .args(["-Z", &width.to_string(), "-s", "formatOptions", &quality.to_string()])
+            .args([
+                "-Z",
+                &width.to_string(),
+                "-s",
+                "formatOptions",
+                &quality.to_string(),
+            ])
             .arg(&full)
             .arg("--out")
             .arg(&small)
@@ -369,13 +380,29 @@ mod tests {
 
     #[test]
     fn the_pointer_as_a_spot_on_the_picture() {
-        let main = Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 };
+        let main = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 1440.0,
+            h: 900.0,
+        };
         assert_eq!(pictured_spot(main, 0.0, 0.0), Some((0, 0, 1440, 900)));
-        assert_eq!(pictured_spot(main, 720.0, 450.0), Some((5000, 5000, 1440, 900)));
+        assert_eq!(
+            pictured_spot(main, 720.0, 450.0),
+            Some((5000, 5000, 1440, 900))
+        );
         // On another screen: not on the picture.
         assert_eq!(pictured_spot(main, 1500.0, 10.0), None);
-        let left = Rect { x: -1920.0, y: 0.0, w: 3360.0, h: 1080.0 };
-        assert_eq!(pictured_spot(left, -1920.0, 540.0), Some((0, 5000, 3360, 1080)));
+        let left = Rect {
+            x: -1920.0,
+            y: 0.0,
+            w: 3360.0,
+            h: 1080.0,
+        };
+        assert_eq!(
+            pictured_spot(left, -1920.0, 540.0),
+            Some((0, 5000, 3360, 1080))
+        );
     }
 
     #[test]

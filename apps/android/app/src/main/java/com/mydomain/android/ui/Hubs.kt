@@ -1,5 +1,9 @@
 package com.mydomain.android.ui
 
+import androidx.compose.ui.draw.alpha
+import androidx.compose.material3.IconButton
+import com.mydomain.android.core.isLive
+import com.mydomain.android.core.linkStateOf
 import androidx.compose.material3.Badge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -304,33 +308,50 @@ fun FilesHubScreen(
                 item { Muted(stringResource(R.string.files_hub_hint), Modifier.padding(horizontal = 4.dp)) }
                 val peers = sortedPeers()
                 if (peers.isEmpty()) item { EmptyState(stringResource(R.string.home_empty_title), stringResource(R.string.home_empty_body)) }
-                peers.forEach { n ->
-                    item(key = n) {
-                        val st = Core.deviceStatus[n]
-                        GroupCard(
-                            R.drawable.ic_lucide_folder, Hues.files, Core.peerName(n), null,
-                            onHeader = { onOpenDevice(n, "tab:files") },
-                            leading = { Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) { DeviceArt(n, 40.dp, maxWidth = 56.dp) } },
-                            actions = listOfNotNull(
-                                TileAction(R.drawable.ic_lucide_send, stringResource(R.string.dev_act_send), Hues.files, !send.busy, sending) {
-                                    target = n
-                                    send.files()
-                                },
-                                TileAction(R.drawable.ic_lucide_folder_open, stringResource(R.string.dev_act_send_folder), Hues.files, !send.busy, sending) {
-                                    target = n
-                                    send.folder()
-                                },
+                // One card, one compact row per device: online first, then
+                // the rest dimmed; its buttons send files or a folder, or
+                // browse its shared folders. The row opens its Files tab.
+                if (peers.isNotEmpty()) item(key = "devices") {
+                    val ordered = peers.sortedBy { if (isLive(linkStateOf(it))) 0 else 1 }
+                    SoftCard(padding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
+                        ordered.forEachIndexed { i, n ->
+                            if (i > 0) {
+                                androidx.compose.material3.HorizontalDivider(
+                                    Modifier.padding(start = 64.dp, end = 10.dp), thickness = 0.5.dp, color = T.text.copy(alpha = 0.08f),
+                                )
+                            }
+                            val st = Core.deviceStatus[n]
+                            val live = isLive(linkStateOf(n))
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { onOpenDevice(n, "tab:files") }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .alpha(if (live) 1f else 0.62f),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { DeviceArt(n, 36.dp, maxWidth = 44.dp) }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(Core.peerName(n), style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    StatusPill(n, compact = true)
+                                }
+                                IconButton(onClick = { target = n; send.files() }, enabled = !send.busy) {
+                                    LIcon(R.drawable.ic_lucide_send, hue(Hues.files), 20.dp, stringResource(R.string.dev_act_send))
+                                }
+                                IconButton(onClick = { target = n; send.folder() }, enabled = !send.busy) {
+                                    LIcon(R.drawable.ic_lucide_folder_input, hue(Hues.files), 20.dp, stringResource(R.string.dev_act_send_folder))
+                                }
                                 if (st?.sharedFolders != null) {
-                                    TileAction(R.drawable.ic_lucide_folder, stringResource(R.string.dev_act_browse), Hues.files) {
-                                        onOpenDevice(n, "tile:browse")
+                                    IconButton(onClick = { onOpenDevice(n, "tile:browse") }) {
+                                        LIcon(R.drawable.ic_lucide_folder_open, hue(Hues.files), 20.dp, stringResource(R.string.dev_act_browse))
                                     }
-                                } else {
-                                    null
-                                },
-                            ),
-                        )
+                                }
+                            }
+                        }
                     }
                 }
+                if (send.busy) item { Muted(sending, Modifier.padding(horizontal = 4.dp).announce()) }
             }
         }
     }
@@ -419,7 +440,6 @@ private fun ChatRow(node: String, last: Pair<String, Long>?, onOpen: () -> Unit)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LabelDot(node)
                 Text(Core.peerName(node), style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(

@@ -16,6 +16,8 @@ import { t } from "../../i18n";
 import { HelpLink } from "../../help/HelpLink";
 import { NearbyBadge } from "../../components/NearbyBadge";
 import { AudioRouteBadge, AudioRoutePicker } from "../../components/AudioRoute";
+import { Icon } from "../../components/Icon";
+import { CtlRow } from "../../components/CtlRow";
 
 export default function PhoneAudioTile(props: { node: string }) {
   const [st, setSt] = createSignal<PhoneAudioStatus | null>(null);
@@ -114,8 +116,7 @@ export default function PhoneAudioTile(props: { node: string }) {
           </Show>
           <NearbyBadge node={props.node} />
           <AudioRouteBadge node={props.node} />
-          <label class="row small">
-            <span class="muted">{t("phoneAudio.output")}</span>
+          <CtlRow icon="speaker" label={t("phoneAudio.output")}>
             <select aria-label={t("phoneAudio.output")} onFocus={refreshOutputs} onChange={(e) => setOutput(e.currentTarget.value)}>
               <option value="" selected={!st()?.output}>
                 {outs().default_output
@@ -130,10 +131,10 @@ export default function PhoneAudioTile(props: { node: string }) {
                 )}
               </For>
             </select>
-          </label>
-          <label class="row small phone-audio-volume">
-            <span class="muted">{t("phoneAudio.volume")}</span>
+          </CtlRow>
+          <CtlRow icon="volume-low" label={t("phoneAudio.volume")} hint={t("phoneAudio.phoneVolume")}>
             <input
+              class="ctl-range"
               type="range"
               min="0"
               max="100"
@@ -142,8 +143,7 @@ export default function PhoneAudioTile(props: { node: string }) {
               value={st()?.volume ?? 100}
               onInput={(e) => setVolume(Number(e.currentTarget.value))}
             />
-          </label>
-          <p class="muted small">{t("phoneAudio.phoneVolume")}</p>
+          </CtlRow>
         </div>
       </Show>
       <Show when={other()}>
@@ -156,12 +156,14 @@ export default function PhoneAudioTile(props: { node: string }) {
         <Show
           when={mine()}
           fallback={
-            <button class="btn btn-soft btn-block" disabled={busy()} onClick={start}>
+            <button class="btn btn-primary" disabled={busy()} onClick={start}>
+              <Icon name="mic" />
               {t("phoneAudio.start")}
             </button>
           }
         >
           <button class="btn btn-ghost btn-sm" onClick={stop}>
+            <Icon name="close" />
             {t("phoneAudio.stop")}
           </button>
         </Show>

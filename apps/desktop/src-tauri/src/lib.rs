@@ -47,6 +47,7 @@ mod location;
 #[cfg(target_os = "macos")]
 mod mac_notify;
 mod media_ctl;
+mod media_stream;
 mod mute_here;
 mod nearby;
 mod note_reminders;
@@ -415,10 +416,10 @@ impl EventSink for TauriSink {
             let _ = self.app.emit(ev.name(), ev.ui_payload());
             return;
         }
-        // A phone's screen video, up to 60 frames a second: to the window
-        // only, never logged.
-        if let CoreEvent::ScreenVideo { .. } = &ev {
-            let _ = self.app.emit(ev.name(), ev.ui_payload());
+        // Screen snapshots, a phone's screen video (up to 60 frames a
+        // second) and camera pictures: raw bytes to the window's channel
+        // (`media_stream`), never logged, no JSON.
+        if media_stream::on_event(&ev) {
             return;
         }
         if cfg!(debug_assertions) {
@@ -1126,6 +1127,18 @@ fn refresh_from_server(engine: State<Eng>) -> Result<(), CoreError> {
     engine.refresh_from_server()
 }
 
+/// Run a command's work on the blocking pool, off the window's thread: it may
+/// dial a device (`Engine::send` waits up to a few seconds for a link), and a
+/// plain command would hold the whole window still meanwhile. (Not an `async`
+/// command body: the core blocks on its own runtime, which panics inside one.)
+pub(crate) async fn off_ui<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    match tauri::async_runtime::spawn_blocking(f).await {
+        Ok(v) => v,
+        // The work itself panicked: carry it on, as a plain command would.
+        Err(e) => panic!("command work failed: {e}"),
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 fn scan_lan(engine: State<Eng>) {
@@ -1134,20 +1147,23 @@ fn scan_lan(engine: State<Eng>) {
 
 #[tauri::command]
 #[specta::specta]
-fn send_message(
+async fn send_message(
     node_id: String,
     text: String,
     id: Option<String>,
     app: AppHandle,
-    engine: State<Eng>,
 ) -> Result<String, CoreError> {
-    // The UI picks the id so it can match the delivery receipt to its bubble.
-    let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    // Kept before it goes, so a fast receipt finds it in the history.
-    chat_history::on_sending(&app, &node_id, &id, &text);
-    let result = engine.send_with_id(&node_id, &text, &id);
-    chat_history::on_send_result(&app, &id, &result);
-    result
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        // The UI picks the id so it can match the delivery receipt to its bubble.
+        let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        // Kept before it goes, so a fast receipt finds it in the history.
+        chat_history::on_sending(&app, &node_id, &id, &text);
+        let result = engine.send_with_id(&node_id, &text, &id);
+        chat_history::on_send_result(&app, &id, &result);
+        result
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1192,8 +1208,12 @@ fn clipboard_sync_enabled(engine: State<Eng>) -> bool {
 
 #[tauri::command]
 #[specta::specta]
-fn get_clipboard(node_id: String, engine: State<Eng>) -> Result<String, CoreError> {
-    engine.get_clipboard(&node_id)
+async fn get_clipboard(node_id: String, app: AppHandle) -> Result<String, CoreError> {
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.get_clipboard(&node_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1217,6 +1237,18 @@ fn remove_peer(node_id: String, engine: State<Eng>) {
 #[specta::specta]
 fn share_notification(title: String, body: String, app: Option<String>, engine: State<Eng>) {
     engine.share_notification(&title, &body, app.as_deref())
+}
+
+#[tauri::command]
+#[specta::specta]
+fn send_notification_to(
+    node_id: String,
+    title: String,
+    body: String,
+    app: Option<String>,
+    engine: State<Eng>,
+) {
+    engine.send_notification_to(&node_id, &title, &body, app.as_deref())
 }
 
 #[tauri::command]
@@ -1321,21 +1353,24 @@ fn subscribe_apps(node_id: String, apps_json: String, app: AppHandle) -> Result<
 /// or dismiss it (`index` -1). Returns the transport, or "queued".
 #[tauri::command]
 #[specta::specta]
-fn notification_action(
+async fn notification_action(
     node_id: String,
     key: String,
     index: i32,
     text: Option<String>,
     app: AppHandle,
-    engine: State<Eng>,
 ) -> Result<String, CoreError> {
-    let via = engine.notification_action(&node_id, &key, i64::from(index), text.as_deref())?;
-    // Still in the history, marked dismissed.
-    if index < 0 {
-        notif_history::on_dismissed(&app, &node_id, &key);
-    }
-    phone_notifs::on_acted(&app, &node_id, &key, index);
-    Ok(via)
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        let via = engine.notification_action(&node_id, &key, i64::from(index), text.as_deref())?;
+        // Still in the history, marked dismissed.
+        if index < 0 {
+            notif_history::on_dismissed(&app, &node_id, &key);
+        }
+        phone_notifs::on_acted(&app, &node_id, &key, index);
+        Ok(via)
+    })
+    .await
 }
 
 // --- quick device actions (find my device, status, open a link) ---
@@ -1347,48 +1382,68 @@ fn notification_action(
 /// `device-status-event`.
 #[tauri::command]
 #[specta::specta]
-fn request_status(node_id: String, engine: State<Eng>) -> Result<String, CoreError> {
-    engine.request_status(&node_id)
+async fn request_status(node_id: String, app: AppHandle) -> Result<String, CoreError> {
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.request_status(&node_id)
+    })
+    .await
 }
 
 /// Make a device ring.
 #[tauri::command]
 #[specta::specta]
-fn ring_device(node_id: String, engine: State<Eng>) -> Result<String, CoreError> {
-    engine.ring(&node_id)
+async fn ring_device(node_id: String, app: AppHandle) -> Result<String, CoreError> {
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.ring(&node_id)
+    })
+    .await
 }
 
 /// Open a web link (http/https only) on a device.
 #[tauri::command]
 #[specta::specta]
-fn open_url_on(node_id: String, url: String, engine: State<Eng>) -> Result<String, CoreError> {
-    engine.open_url(&node_id, &url)
+async fn open_url_on(node_id: String, url: String, app: AppHandle) -> Result<String, CoreError> {
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.open_url(&node_id, &url)
+    })
+    .await
 }
 
 /// Open a link on a device in a chosen app (an Android package such as
 /// "com.google.android.youtube"); without it, the device's browser.
 #[tauri::command]
 #[specta::specta]
-fn open_url_in_app(
+async fn open_url_in_app(
     node_id: String,
     url: String,
     app: String,
-    engine: State<Eng>,
+    ah: AppHandle,
 ) -> Result<String, CoreError> {
-    engine.open_url_in(&node_id, &url, &app)
+    off_ui(move || {
+        let engine = ah.state::<Eng>();
+        engine.open_url_in(&node_id, &url, &app)
+    })
+    .await
 }
 
 /// Search for `query` in `app` ("youtube", "spotify" or "web") on a device
 /// that lists the `search` action (its `search_apps` say which it has).
 #[tauri::command]
 #[specta::specta]
-fn search_on(
+async fn search_on(
     node_id: String,
     app: String,
     query: String,
-    engine: State<Eng>,
+    ah: AppHandle,
 ) -> Result<String, CoreError> {
-    engine.search_in_app(&node_id, &app, &query)
+    off_ui(move || {
+        let engine = ah.state::<Eng>();
+        engine.search_in_app(&node_id, &app, &query)
+    })
+    .await
 }
 
 // --- notifications ---
@@ -1544,13 +1599,17 @@ fn download_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
 /// Run an action a device listed in its status (`actions`).
 #[tauri::command]
 #[specta::specta]
-fn run_action(
+async fn run_action(
     node_id: String,
     name: String,
     args_json: String,
-    engine: State<Eng>,
+    app: AppHandle,
 ) -> Result<String, CoreError> {
-    engine.run_action(&node_id, &name, &args_json)
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.run_action(&node_id, &name, &args_json)
+    })
+    .await
 }
 
 /// Send a file to a device. Returns the transfer id; progress arrives as
@@ -1589,18 +1648,21 @@ fn cancel_file(id: String, engine: State<Eng>) {
 /// as a notification ("notify"). It gets a `text-shared` event.
 #[tauri::command]
 #[specta::specta]
-fn send_text(
+async fn send_text(
     node_id: String,
     text: String,
     mode: String,
     app: AppHandle,
-    engine: State<Eng>,
 ) -> Result<String, CoreError> {
-    let how = engine.send_text(&node_id, &text, &mode)?;
-    if mode == "clipboard" {
-        clip_history::on_sent(&app, &node_id, &text);
-    }
-    Ok(how)
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        let how = engine.send_text(&node_id, &text, &mode)?;
+        if mode == "clipboard" {
+            clip_history::on_sent(&app, &node_id, &text);
+        }
+        Ok(how)
+    })
+    .await
 }
 
 // --- browsing another device's shared folders ---
@@ -1610,14 +1672,18 @@ fn send_text(
 /// id; the answer is a `folder-listing` event with the same `req`.
 #[tauri::command]
 #[specta::specta]
-fn list_folder(
+async fn list_folder(
     node_id: String,
     root: String,
     path: String,
     offset: u32,
-    engine: State<Eng>,
+    app: AppHandle,
 ) -> Result<String, CoreError> {
-    engine.list_folder(&node_id, &root, &path, u64::from(offset))
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.list_folder(&node_id, &root, &path, u64::from(offset))
+    })
+    .await
 }
 
 /// Fetch a file from a device's shared folder into Downloads. Returns the
@@ -1625,13 +1691,17 @@ fn list_folder(
 /// (`file-progress`, `file-received` / `file-failed`).
 #[tauri::command]
 #[specta::specta]
-fn download_file(
+async fn download_file(
     node_id: String,
     root: String,
     path: String,
-    engine: State<Eng>,
+    app: AppHandle,
 ) -> Result<String, CoreError> {
-    engine.download_file(&node_id, &root, &path)
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.download_file(&node_id, &root, &path)
+    })
+    .await
 }
 
 /// The folders this computer lets your other devices browse.
@@ -1649,27 +1719,35 @@ fn shared_folders(engine: State<Eng>) -> Vec<mdcore::model::SharedFolder> {
 /// `gallery-thumb` per item (`jpeg`: base64).
 #[tauri::command]
 #[specta::specta]
-fn list_gallery(
+async fn list_gallery(
     node_id: String,
     offset: u32,
     limit: u32,
     thumbs: bool,
-    engine: State<Eng>,
+    app: AppHandle,
 ) -> Result<String, CoreError> {
-    engine.list_gallery(&node_id, u64::from(offset), limit, thumbs)
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.list_gallery(&node_id, u64::from(offset), limit, thumbs)
+    })
+    .await
 }
 
 /// Fetch a photo or video from a phone's gallery (`id` from the listing,
 /// `name` for the progress) into Downloads. Returns the transfer id.
 #[tauri::command]
 #[specta::specta]
-fn download_gallery_item(
+async fn download_gallery_item(
     node_id: String,
     id: String,
     name: String,
-    engine: State<Eng>,
+    app: AppHandle,
 ) -> Result<String, CoreError> {
-    engine.download_gallery_item(&node_id, &id, &name)
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.download_gallery_item(&node_id, &id, &name)
+    })
+    .await
 }
 
 /// Whether this computer tells your other devices when its battery is low
@@ -1693,8 +1771,12 @@ fn set_battery_alerts(
 /// lists "keep_awake".
 #[tauri::command]
 #[specta::specta]
-fn keep_awake(node_id: String, minutes: u32, engine: State<Eng>) -> Result<String, CoreError> {
-    engine.keep_awake(&node_id, minutes)
+async fn keep_awake(node_id: String, minutes: u32, app: AppHandle) -> Result<String, CoreError> {
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        engine.keep_awake(&node_id, minutes)
+    })
+    .await
 }
 
 /// The native "choose a file" dialog; `None` if the user closed it. Async so
@@ -1830,6 +1912,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         add_manual_peer,
         remove_peer,
         share_notification,
+        send_notification_to,
         share_call_notification,
         share_call_history,
         connect,
@@ -1950,6 +2033,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         webhooks::new_webhook_token,
         device_labels::get_device_labels,
         device_kind::device_kinds,
+        device_kind::presences,
         device_kind::own_device_kind,
         health::health_check,
         health::open_permission_page,
@@ -2009,6 +2093,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         screen_watch,
         screen_watch_with,
         screen_ask_key_frame,
+        media_stream::media_stream_open,
+        media_stream::media_stream_close,
         phone_screen::phone_touch,
         phone_screen::phone_camera_watch,
         phone_screen::phone_camera_control,

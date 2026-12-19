@@ -508,7 +508,7 @@ private fun Details(map: LinksMapInfo, pick: Picked, onClose: () -> Unit, onDevi
             val l = d.link
             val how = l?.how
             Tile(title = name) {
-                Text(stringResource(howRes(how)), color = toneColor(LinksMapPlan.tone(how)), fontWeight = FontWeight.Bold)
+                Text(stringResource(howRes(how)), color = toneColor(LinksMapPlan.tone(how)), fontWeight = FontWeight.SemiBold)
                 if (d.verified) VerifiedBadge()
                 if (d.problem == "key_changed") KeyChangeBanner(d.nodeId, showDismissed = true)
                 if (how != null) {
@@ -560,7 +560,7 @@ private fun Details(map: LinksMapInfo, pick: Picked, onClose: () -> Unit, onDevi
             val a = nameOf(map, o.a)
             val b = nameOf(map, o.b)
             Tile(title = stringResource(R.string.map_pair, a, b)) {
-                Text(stringResource(howRes(o.how)), color = toneColor(LinksMapPlan.tone(o.how)), fontWeight = FontWeight.Bold)
+                Text(stringResource(howRes(o.how)), color = toneColor(LinksMapPlan.tone(o.how)), fontWeight = FontWeight.SemiBold)
                 pathRes(o.how)?.let { Kv(stringResource(R.string.map_d_path), stringResource(it, a, b)) }
                 LinksMapPlan.latency(o.rttMs)?.let { Kv(stringResource(R.string.conn_rtt), it) }
                 Kv(stringResource(R.string.map_d_encryption), stringResource(encRes(o.how)))

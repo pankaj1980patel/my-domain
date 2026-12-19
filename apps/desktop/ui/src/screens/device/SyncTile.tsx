@@ -10,6 +10,7 @@ import { toast } from "../../components/ui";
 import { modeLabel, SyncPairRow } from "../../components/SyncPairRow";
 import { HelpLink } from "../../help/HelpLink";
 import { t } from "../../i18n";
+import { Icon } from "../../components/Icon";
 
 const MODES = ["both", "send", "receive"] as const;
 
@@ -57,6 +58,7 @@ export default function SyncTile(props: { node: string }) {
           when={path()}
           fallback={
             <button class="btn btn-soft" onClick={choose}>
+              <Icon name="plus" />
               {t("sync.add")}
             </button>
           }
@@ -85,12 +87,15 @@ export default function SyncTile(props: { node: string }) {
               </fieldset>
               <div class="row">
                 <button class="btn btn-primary btn-sm" disabled={busy()} onClick={start}>
+                  <Icon name="folder-sync" />
                   {t("sync.start")}
                 </button>
                 <button class="btn btn-ghost btn-sm" disabled={busy()} onClick={choose}>
+                  <Icon name="folder-open" />
                   {t("sync.otherFolder")}
                 </button>
                 <button class="btn btn-ghost btn-sm" disabled={busy()} onClick={() => setPath(null)}>
+                  <Icon name="close" />
                   {t("sync.cancel")}
                 </button>
               </div>

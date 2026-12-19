@@ -1,100 +1,117 @@
 package com.mydomain.android.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mydomain.android.R
+import com.mydomain.android.core.AppScope
 import com.mydomain.android.core.Core
+import com.mydomain.android.core.Core.str
 import com.mydomain.android.core.LinkState
-import com.mydomain.android.core.friendlyError
+import com.mydomain.android.core.Presences
+import com.mydomain.android.core.isLive
 import com.mydomain.android.core.linkStateOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** How long "Waking…" waits for the computer to connect. */
+/** How long a wake waits for the device to come online. */
 private const val WAKE_WAIT_MS = 60_000L
 
-/** How often it tries to connect meanwhile. */
+/** How often it tries again meanwhile. */
 private const val WAKE_RETRY_MS = 10_000L
 
 /**
- * "Wake it" on a computer's page while it's offline and said it may be
- * woken (Wake-on-LAN, see the core's features::wake): sends the magic
- * packet from here and from your other devices on its network, then shows
- * a spinner, trying to connect every 10 s, until it connects or a minute
- * passes.
+ * Wake: the one way to reach a device that's asleep or offline, from any
+ * screen (mirrors the desktop's lib/wake.ts). It connects, which pushes the
+ * device awake (the core's connect sends the push), and, for a computer
+ * that may be woken over the network, sends the Wake-on-LAN packet too. A
+ * toast says what's happening ("Waking I2405 via push…") and when it's
+ * connected; `then` runs once it is ("Wake it and view screen"). It runs on
+ * the app's scope, so leaving the screen doesn't stop it.
+ */
+object Waker {
+    /** Nodes being woken now. */
+    private val waking = mutableStateMapOf<String, Boolean>()
+
+    fun isWaking(node: String): Boolean = waking[node] == true
+
+    fun wake(node: String, toast: (String) -> Unit, then: (() -> Unit)? = null) {
+        if (isLive(linkStateOf(node))) {
+            then?.invoke()
+            return
+        }
+        if (isWaking(node)) return
+        waking[node] = true
+        val name = Core.peerName(node)
+        toast(str(R.string.wake_via_push, name))
+        AppScope.scope.launch {
+            // A computer that said it may be woken over the network: the packet too.
+            if (Core.canWake(node)) runCatching { Core.wake(node) }
+            runCatching { Core.connect(node) }
+            val until = System.currentTimeMillis() + WAKE_WAIT_MS
+            var lastTry = System.currentTimeMillis()
+            var ok = false
+            while (System.currentTimeMillis() < until) {
+                delay(250)
+                val s = withContext(Dispatchers.Main) { linkStateOf(node) }
+                if (isLive(s)) {
+                    ok = true
+                    break
+                }
+                if (System.currentTimeMillis() - lastTry > WAKE_RETRY_MS && s != LinkState.Connecting && s != LinkState.Waking) {
+                    lastTry = System.currentTimeMillis()
+                    runCatching { Core.connect(node) }
+                }
+            }
+            withContext(Dispatchers.Main) {
+                waking.remove(node)
+                if (ok) {
+                    toast(str(R.string.wake_connected, name))
+                    then?.invoke()
+                } else {
+                    val asleep = Presences.map[node]?.state == "asleep"
+                    toast(str(if (asleep) R.string.wake_still_asleep else R.string.wake_no_answer_push, name))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Wake on a device's page while it isn't online: one full-width button,
+ * "Waking…" with a spinner while it runs.
  */
 @Composable
-fun WakeIt(node: String) {
+fun WakeIt(node: String, modifier: Modifier = Modifier.fillMaxWidth()) {
     val toast = LocalToast.current
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val s = linkStateOf(node)
-    // Learnt from its status (kept across restarts): asked again when one comes.
-    val status = Core.deviceStatus[node]
-    val can = remember(node, status) { Core.canWake(node) }
-    var waking by remember(node) { mutableStateOf(false) }
-    val awake = s == LinkState.Direct || s == LinkState.Relay
-    val name = Core.peerName(node)
-    val awakeText = stringResource(R.string.wake_awake, name)
-    val noAnswer = stringResource(R.string.wake_no_answer, name)
-
-    // It connected: awake.
-    LaunchedEffect(waking, awake) {
-        if (waking && awake) {
-            waking = false
-            toast(awakeText)
+    if (isLive(s) && !Waker.isWaking(node)) return
+    if (Waker.isWaking(node)) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = T.accent, strokeWidth = 2.dp)
+            Muted(str(R.string.wake_via_push, Core.peerName(node)), Modifier.announce())
         }
+    } else {
+        PrimaryButton(str(R.string.wake_button), { Waker.wake(node, toast) }, modifier, icon = R.drawable.ic_lucide_link_2)
     }
-    // Meanwhile, try to connect now and then; give up after a minute.
-    LaunchedEffect(node, waking) {
-        if (!waking) return@LaunchedEffect
-        val until = System.currentTimeMillis() + WAKE_WAIT_MS
-        while (System.currentTimeMillis() < until) {
-            delay(WAKE_RETRY_MS)
-            if (linkStateOf(node) != LinkState.Connecting) runCatching { Core.connect(node) }
-        }
-        waking = false
-        toast(noAnswer)
-    }
+}
 
-    if (!can || !(waking || s == LinkState.Offline || s == LinkState.Failed)) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (waking) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(Modifier.size(16.dp), color = T.accent, strokeWidth = 2.dp)
-                Muted(stringResource(R.string.wake_waking), Modifier.announce())
-            }
-        } else {
-            GhostButton(stringResource(R.string.wake_it), {
-                scope.launch {
-                    try {
-                        val r = Core.wake(node)
-                        toast(
-                            if (r.relays.isEmpty()) ctx.getString(R.string.wake_sent)
-                            else ctx.getString(R.string.wake_sent_relayed, r.relays.joinToString(", ") { Core.peerName(it) }),
-                        )
-                        waking = true
-                    } catch (e: Exception) {
-                        toast(friendlyError(e))
-                    }
-                }
-            }, small = true)
-        }
-        Muted(stringResource(R.string.wake_hint))
+/** Wake as a small button (device rows). */
+@Composable
+fun WakeSmall(node: String) {
+    val toast = LocalToast.current
+    if (Waker.isWaking(node)) {
+        CircularProgressIndicator(Modifier.size(18.dp), color = T.accent, strokeWidth = 2.dp)
+    } else {
+        GhostButton(str(R.string.wake_button), { Waker.wake(node, toast) }, small = true, icon = R.drawable.ic_lucide_link_2)
     }
 }

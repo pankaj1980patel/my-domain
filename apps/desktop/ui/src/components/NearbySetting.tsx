@@ -22,8 +22,11 @@ export function NearbySetting() {
   };
   return (
     <>
-      <label class="switch-row">
-        <span>{t("nearby.setting")}</span>
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">{t("nearby.setting")}</span>
+          <span class="set-hint">{t("nearby.settingHint")}</span>
+        </span>
         <input
           type="checkbox"
           role="switch"
@@ -32,7 +35,6 @@ export function NearbySetting() {
           onChange={(e) => save(e.currentTarget.checked)}
         />
       </label>
-      <p class="muted small">{t("nearby.settingHint")}</p>
     </>
   );
 }

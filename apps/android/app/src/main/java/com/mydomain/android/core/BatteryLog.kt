@@ -45,19 +45,30 @@ object BatteryLog {
         if (file != null) return
         val f = File(context.filesDir, FILE)
         file = f
-        val now = nowS()
-        runCatching {
-            if (!f.exists()) return
-            val o = JSONObject(f.readText())
-            for (node in o.keys()) {
-                val arr = o.optJSONArray(node) ?: continue
-                val list = prune(
-                    (0 until arr.length()).mapNotNull { i ->
-                        arr.optJSONArray(i)?.let { BatterySample(it.optLong(0), it.optInt(1), it.optInt(2) == 1) }
-                    },
-                    now,
-                )
-                if (list.isNotEmpty()) samples[node] = list
+        // Read off the main thread; samples taken meanwhile stay (after the saved ones).
+        io.execute {
+            val now = nowS()
+            val loaded = HashMap<String, List<BatterySample>>()
+            runCatching {
+                if (!f.exists()) return@execute
+                val o = JSONObject(f.readText())
+                for (node in o.keys()) {
+                    val arr = o.optJSONArray(node) ?: continue
+                    val list = prune(
+                        (0 until arr.length()).mapNotNull { i ->
+                            arr.optJSONArray(i)?.let { BatterySample(it.optLong(0), it.optInt(1), it.optInt(2) == 1) }
+                        },
+                        now,
+                    )
+                    if (list.isNotEmpty()) loaded[node] = list
+                }
+            }
+            if (loaded.isEmpty()) return@execute
+            main.post {
+                for ((node, list) in loaded) {
+                    val fresh = samples[node]
+                    samples[node] = if (fresh.isNullOrEmpty()) list else list.filter { it.at < fresh.first().at } + fresh
+                }
             }
         }
     }

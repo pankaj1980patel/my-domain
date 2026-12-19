@@ -38,8 +38,10 @@ fun FrequentShortcuts(onOpenFocus: (String, String) -> Unit) {
         FrequentUse.top(ctx, 4) { u -> peers.any { it.nodeId == u.node } && DeviceFeature.of(u.feature) != null }
     }
     if (top.isEmpty()) return
+    // All for one device: its name once in the title, not under each tile.
+    val one = top.map { it.node }.distinct().singleOrNull()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle(stringResource(R.string.frequent_title))
+        SectionTitle(if (one != null) stringResource(R.string.frequent_title_for, Core.peerName(one)) else stringResource(R.string.frequent_title))
         for (row in top.chunked(2)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (u in row) {
@@ -59,12 +61,14 @@ fun FrequentShortcuts(onOpenFocus: (String, String) -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     stringResource(featureTitle(f)), style = MaterialTheme.typography.titleSmall, color = T.text,
-                                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
-                                    Core.peerName(u.node), style = MaterialTheme.typography.bodySmall, color = T.text2,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
+                                if (one == null) {
+                                    Text(
+                                        Core.peerName(u.node), style = MaterialTheme.typography.bodySmall, color = T.text2,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
