@@ -12,6 +12,9 @@ import ListIcon from "lucide-solid/icons/list";
 import ZoomInIcon from "lucide-solid/icons/zoom-in";
 import ZoomOutIcon from "lucide-solid/icons/zoom-out";
 import UnfoldVerticalIcon from "lucide-solid/icons/unfold-vertical";
+import FullscreenIcon from "lucide-solid/icons/fullscreen";
+import PinIcon from "lucide-solid/icons/pin";
+import PinOffIcon from "lucide-solid/icons/pin-off";
 import LockOpenIcon from "lucide-solid/icons/lock-open";
 import CopyIcon from "lucide-solid/icons/copy";
 import FoldVerticalIcon from "lucide-solid/icons/fold-vertical";
@@ -258,6 +261,9 @@ const ICONS = {
   "zoom-in": ZoomInIcon,
   "zoom-out": ZoomOutIcon,
   "fit-height": UnfoldVerticalIcon,
+  fullscreen: FullscreenIcon,
+  pin: PinIcon,
+  "pin-off": PinOffIcon,
   unlock: LockOpenIcon,
   copy: CopyIcon,
   "fit-tile": FoldVerticalIcon,

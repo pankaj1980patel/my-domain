@@ -70,6 +70,10 @@ fn actions(app: &AppHandle, status: &mut serde_json::Value) -> Vec<&'static str>
     if sound::has_media() {
         actions.push("media");
     }
+    // The screen's brightness (a phone keyboard's Fn keys).
+    if brightness::available() {
+        actions.push("brightness");
+    }
     if screen::can_lock() {
         actions.push("lock");
     }
@@ -128,7 +132,7 @@ pub fn local_actions(app: &AppHandle) -> Vec<String> {
 }
 
 /// A sibling (`from`) asked this computer to run an action (`volume {step}`,
-/// `mute {on}`, `media {key}`, `lock`, `slides {key}`: next, previous,
+/// `mute {on}`, `media {key}`, `brightness {step}`, `lock`, `slides {key}`: next, previous,
 /// black, or `run {id}`: a command from Settings); then the status is pushed
 /// again so it shows the new level.
 pub fn on_action(app: &AppHandle, from: &str, name: &str, args: &serde_json::Value) {
@@ -140,6 +144,7 @@ pub fn on_action(app: &AppHandle, from: &str, name: &str, args: &serde_json::Val
         }),
         "mute" => sound::mute(args["on"].as_bool()),
         "media" => sound::media(args["key"].as_str().unwrap_or_default()),
+        "brightness" => brightness::step(args["step"].as_i64().unwrap_or(1) >= 0),
         "lock" => screen::lock(),
         "search" => {
             let q = args["query"].as_str().unwrap_or_default();
@@ -271,14 +276,30 @@ mod sound {
         };
     }
 
-    // macOS has no command for media keys; posting the key events needs
-    // the Accessibility permission. Not offered yet.
-    #[cfg(not(target_os = "linux"))]
+    // macOS has no command for media keys: the keys' own events, which
+    // need the Accessibility permission (`super::nx`).
+    #[cfg(target_os = "macos")]
+    pub fn has_media() -> bool {
+        super::slides::mac::trusted()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn media(key: &str) {
+        let k = match key {
+            "play_pause" => super::nx::PLAY,
+            "next" => super::nx::NEXT,
+            "previous" => super::nx::PREVIOUS,
+            _ => return,
+        };
+        super::nx::tap(k);
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     pub fn has_media() -> bool {
         false
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     pub fn media(_key: &str) {}
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -291,6 +312,140 @@ mod sound {
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     pub fn mute(_on: Option<bool>) {}
+}
+
+/// The screen's brightness, a step up or down: Linux `brightnessctl` (a
+/// laptop's backlight; it asks logind, so no root), macOS the brightness
+/// keys' own events (needs Accessibility, `nx`).
+mod brightness {
+    #[cfg(target_os = "linux")]
+    pub fn available() -> bool {
+        let lit = std::fs::read_dir("/sys/class/backlight").is_ok_and(|mut d| d.next().is_some());
+        lit && std::process::Command::new("brightnessctl")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn step(up: bool) {
+        let by = if up { "10%+" } else { "10%-" };
+        let ok = std::process::Command::new("brightnessctl")
+            .args(["-q", "set", by])
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            eprintln!("[device] brightnessctl couldn't change the brightness");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn available() -> bool {
+        super::slides::mac::trusted()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn step(up: bool) {
+        super::nx::tap(if up { super::nx::BRIGHTNESS_UP } else { super::nx::BRIGHTNESS_DOWN });
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    pub fn available() -> bool {
+        false
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    pub fn step(_up: bool) {}
+}
+
+/// A Mac's special keys (brightness, play, next...) as the keyboard sends
+/// them: "system defined" events (subtype 8) whose data holds the key
+/// (`NX_KEYTYPE_*`) and down or up, posted as if typed. macOS delivers them
+/// once my-domain is allowed under Accessibility.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod nx {
+    use objc2::encode::{Encode, Encoding, RefEncode};
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2::msg_send;
+
+    pub const BRIGHTNESS_UP: i64 = 2;
+    pub const BRIGHTNESS_DOWN: i64 = 3;
+    pub const PLAY: i64 = 16;
+    pub const NEXT: i64 = 17;
+    pub const PREVIOUS: i64 = 18;
+
+    /// `NSEventTypeSystemDefined`, and the subtype special keys use.
+    const SYSTEM_DEFINED: usize = 14;
+    const SPECIAL_KEY: i16 = 8;
+    /// `kCGHIDEventTap`.
+    const HID_EVENT_TAP: u32 = 0;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Point {
+        x: f64,
+        y: f64,
+    }
+    // SAFETY: laid out as CGPoint (two doubles), which NSPoint is.
+    unsafe impl Encode for Point {
+        const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
+    }
+
+    /// A `CGEventRef`'s target.
+    #[repr(C)]
+    struct CgEvent {
+        _private: [u8; 0],
+    }
+    // SAFETY: only ever behind a pointer, as `struct __CGEvent *`.
+    unsafe impl RefEncode for CgEvent {
+        const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__CGEvent", &[]));
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventPost(tap: u32, event: *mut std::ffi::c_void);
+    }
+
+    /// Press and let go of special key `key`; false if it couldn't be made.
+    pub fn tap(key: i64) -> bool {
+        let Some(cls) = AnyClass::get(c"NSEvent") else {
+            return false;
+        };
+        objc2::rc::autoreleasepool(|_| {
+            for down in [true, false] {
+                let flags: usize = if down { 0xa00 } else { 0xb00 };
+                let data1 = (key << 16) | if down { 0xa << 8 } else { 0xb << 8 };
+                // SAFETY: NSEvent's documented class method, with arguments
+                // of its types; it returns an autoreleased event (or nil),
+                // kept alive by the pool around this. Its CGEvent is owned
+                // by the NSEvent, posted here and never released by us.
+                unsafe {
+                    let ev: *mut AnyObject = msg_send![
+                        cls,
+                        otherEventWithType: SYSTEM_DEFINED,
+                        location: Point { x: 0.0, y: 0.0 },
+                        modifierFlags: flags,
+                        timestamp: 0.0f64,
+                        windowNumber: 0isize,
+                        context: std::ptr::null_mut::<AnyObject>(),
+                        subtype: SPECIAL_KEY,
+                        data1: data1 as isize,
+                        data2: -1isize
+                    ];
+                    if ev.is_null() {
+                        return false;
+                    }
+                    let cg: *mut CgEvent = msg_send![ev, CGEvent];
+                    if cg.is_null() {
+                        return false;
+                    }
+                    CGEventPost(HID_EVENT_TAP, cg.cast());
+                }
+            }
+            true
+        })
+    }
 }
 
 /// Presentation remote: the keys a slide clicker sends, typed into whatever

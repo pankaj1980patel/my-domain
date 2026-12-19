@@ -177,6 +177,12 @@ pub trait EventListener: Send + Sync {
     /// several a second: the JPEG as bytes, so the viewer never parses JSON
     /// or base64 per frame. Never comes as `on_event`.
     fn on_screen_frame(&self, from: String, seq: u64, jpeg: Vec<u8>);
+    /// A `screen-video` event (a frame of a watched computer's screen as
+    /// H.264, Annex B; `key`: one a decoder can start from, its SPS and
+    /// PPS first), up to 60 a second, as bytes. `seq` counts the frames:
+    /// after a gap wait for a key frame and ask for one
+    /// (`screen_ask_key_frame`). Never comes as `on_event`.
+    fn on_screen_video(&self, from: String, seq: u64, key: bool, width: u16, height: u16, data: Vec<u8>);
 }
 
 /// The app's secure store for the session token and the derived device key
@@ -707,6 +713,18 @@ impl EventSink for ListenerSink {
             }
             if let CoreEvent::ScreenFrame { from, seq, jpeg } = ev {
                 l.on_screen_frame(from, seq, jpeg);
+                return;
+            }
+            if let CoreEvent::ScreenVideo {
+                from,
+                seq,
+                key,
+                width,
+                height,
+                data,
+            } = ev
+            {
+                l.on_screen_video(from, seq, key, width, height, data);
                 return;
             }
             l.on_event(name.to_string(), ev.to_json().to_string());
@@ -2414,6 +2432,25 @@ impl MdEngine {
         Ok(self.inner.screen_watch_with(&node_id, on, &quality, &speed)?)
     }
 
+    /// `screen_watch_with`, saying this viewer plays H.264 `video`: a
+    /// computer that can then sends `on_screen_video` frames, not snapshots.
+    pub fn screen_watch_video(
+        &self,
+        node_id: String,
+        on: bool,
+        quality: String,
+        speed: String,
+        video: bool,
+    ) -> MdResult<()> {
+        Ok(self.inner.screen_watch_video(&node_id, on, &quality, &speed, video)?)
+    }
+
+    /// Ask `node_id`, whose screen's video this phone plays, for a key frame
+    /// (one was missed, or none came yet).
+    pub fn screen_ask_key_frame(&self, node_id: String) -> MdResult<()> {
+        Ok(self.inner.screen_ask_key_frame(&node_id)?)
+    }
+
     /// The best picture quality and speed those watching this screen asked
     /// for: `[quality, speed]`, "low" | "medium" | "high" and "slow" |
     /// "normal" | "fast" (medium and normal when no one said).
@@ -2796,6 +2833,7 @@ mod tests {
         }
         fn on_audio_frame(&self, _: String, _: u64, _: u32, _: u8, _: Vec<u8>) {}
         fn on_screen_frame(&self, _: String, _: u64, _: Vec<u8>) {}
+        fn on_screen_video(&self, _: String, _: u64, _: bool, _: u16, _: u16, _: Vec<u8>) {}
     }
 
     fn event() -> CoreEvent {

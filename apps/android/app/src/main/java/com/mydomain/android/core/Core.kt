@@ -1655,12 +1655,15 @@ object Core {
 
     /** Start ([on]) or stop watching [node]'s screen; null when it went out. */
     fun screenWatch(node: String, on: Boolean): Throwable? =
-        runCatching { engine()?.screenWatch(node, on) }.exceptionOrNull()
+        if (on) screenWatchWith(node, true, "medium", "normal")
+        else runCatching { engine()?.screenWatch(node, false) }.exceptionOrNull()
+            .also { ScreenPlayer.stop(node) }
 
     /** [screenWatch], asking for a picture [quality] ("low", "medium",
-     *  "high") and [speed] ("slow", "normal", "fast"). */
+     *  "high") and [speed] ("slow", "normal", "fast"), and for video where
+     *  this phone plays it ([ScreenPlayer]). */
     fun screenWatchWith(node: String, on: Boolean, quality: String, speed: String): Throwable? =
-        runCatching { engine()?.screenWatchWith(node, on, quality, speed) }.exceptionOrNull()
+        runCatching { engine()?.screenWatchVideo(node, on, quality, speed, ScreenPlayer.supported) }.exceptionOrNull()
 
     /** Put [node]'s pointer at [x], [y] (0 to 10000 across its screen). */
     suspend fun inputPoint(node: String, x: Int, y: Int) =

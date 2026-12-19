@@ -186,6 +186,12 @@ fn cursor_while_watched(app: &AppHandle) {
 /// its main screen (the one at 0, 0); Linux all of them together.
 fn cursor_spot(app: &AppHandle) -> Option<(u16, u16, u32, u32)> {
     let (cx, cy) = crate::kvm_os::cursor()?;
+    pictured_spot(pictured_area(app)?, cx, cy)
+}
+
+/// The area the pictures show, in pointer units: a Mac's main screen (the
+/// one at 0, 0), Linux all of them together.
+fn pictured_area(app: &AppHandle) -> Option<crate::kvm_os::Rect> {
     let screens = crate::kvm_os::screens(app);
     let area = if cfg!(target_os = "macos") {
         screens
@@ -210,7 +216,7 @@ fn cursor_spot(app: &AppHandle) -> Option<(u16, u16, u32, u32)> {
             h: y1 - y0,
         }
     };
-    pictured_spot(area, cx, cy)
+    Some(area)
 }
 
 /// (`cx`, `cy`) as a spot on `area`, or None off it (another screen).
@@ -229,17 +235,30 @@ fn send_while_watched(app: &AppHandle) {
         let Some(engine) = app.try_state::<Eng>() else {
             return;
         };
-        if engine.screen_watchers().is_empty() {
+        let watchers = engine.screen_watchers();
+        if watchers.is_empty() {
             // Ends a Wayland screen cast.
             #[cfg(target_os = "linux")]
             md_portal::service::screen_stop();
             return;
         }
+        // Those that play video get it from `video::send_while_watched`
+        // while it runs; snapshots go to the rest.
+        let to: Vec<String> = if video::start(app, &engine) {
+            let playing = engine.screen_video_watchers();
+            watchers.into_iter().filter(|n| !playing.contains(n)).collect()
+        } else {
+            watchers
+        };
+        if to.is_empty() {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
         let started = Instant::now();
         let ((width, quality), every_wanted) = wanted(&engine);
         match snapshot(width, quality) {
             Some(jpeg) => {
-                if let Err(e) = engine.screen_frame(&jpeg) {
+                if let Err(e) = engine.screen_frame_to(&jpeg, &to) {
                     eprintln!("[screen] {e}");
                 }
             }
@@ -343,6 +362,264 @@ fn snapshot(width: u32, quality: u8) -> Option<Vec<u8>> {
     }
 }
 
+/// A viewer of this screen's video missed a frame (`CoreEvent::ScreenKeyFrame`):
+/// make a key frame soon.
+pub fn key_wanted() {
+    video::KEY.store(true, Ordering::Release);
+}
+
+/// This screen as H.264 video, for viewers that play it (`video: "h264"`
+/// in their watch: the desktop and the phone apps): far smoother than
+/// snapshots, and a fraction of the bytes, since each frame sends only what
+/// changed. Made by `ffmpeg` (Linux X11: `x11grab` + `libx264`, ultrafast
+/// and zero latency, no B-frames, a key frame every second with its SPS and
+/// PPS, an access-unit delimiter between frames). Each frame goes out as
+/// soon as the next starts; with no ffmpeg (or one that fails) the viewers
+/// get snapshots, as before. A key frame comes at once when a new viewer
+/// comes or one missed a frame (ffmpeg starts again: a fresh stream begins
+/// with one), at most once per `RESTART_GAP`.
+mod video {
+    use super::*;
+    use std::io::Read;
+    use std::sync::Mutex;
+
+    pub(super) static KEY: AtomicBool = AtomicBool::new(false);
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    /// When ffmpeg last failed: snapshots for `RETRY_AFTER` after that.
+    static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
+    const RETRY_AFTER: Duration = Duration::from_secs(60);
+    /// ffmpeg starts again (for a key frame now) at most this often.
+    const RESTART_GAP: Duration = Duration::from_millis(1500);
+    /// A key frame this recent does for one asked for.
+    const KEY_FRESH: Duration = Duration::from_millis(400);
+
+    /// Picture width, frames a second, x264 quality (CRF) and top bit rate
+    /// (bits a second) for the quality and speed asked for.
+    pub(super) fn settings(quality: &str, speed: &str) -> (u32, u32, u8, u32) {
+        let (width, crf, rate) = match quality {
+            "low" => (960, 32, 1_200_000),
+            "high" => (1920, 23, 8_000_000),
+            _ => (1280, 27, 3_000_000),
+        };
+        let fps = match speed {
+            "slow" => 15,
+            "fast" => 60,
+            _ => 30,
+        };
+        (width, fps, crf, rate)
+    }
+
+    /// The video's size: `width` (at most the screen's) by the screen's
+    /// shape, both even (H.264 wants them so).
+    pub(super) fn size(width: u32, area_w: f64, area_h: f64) -> (u16, u16) {
+        let w = (width as f64).min(area_w).max(2.0);
+        let h = (w * area_h / area_w).max(2.0);
+        let even = |v: f64| ((v.round() as u32) & !1).clamp(2, 4096) as u16;
+        (even(w), even(h))
+    }
+
+    /// Whether video is going to those that play it (started now if not).
+    pub(super) fn start(app: &AppHandle, engine: &Eng) -> bool {
+        if ffmpeg().is_none()
+            || FAILED.lock().unwrap().is_some_and(|t| t.elapsed() < RETRY_AFTER)
+            || engine.screen_video_watchers().is_empty()
+        {
+            return false;
+        }
+        if !RUNNING.swap(true, Ordering::AcqRel) {
+            let app = app.clone();
+            let spawned = std::thread::Builder::new()
+                .name("screen-video".into())
+                .spawn(move || {
+                    send_while_watched(&app);
+                    RUNNING.store(false, Ordering::Release);
+                });
+            if spawned.is_err() {
+                RUNNING.store(false, Ordering::Release);
+                return false;
+            }
+        }
+        true
+    }
+
+    /// ffmpeg, where it can record this screen: Linux X11 only for now (a
+    /// Mac needs ScreenCaptureKit; Wayland its portal's stream).
+    fn ffmpeg() -> Option<&'static str> {
+        #[cfg(target_os = "linux")]
+        {
+            static FOUND: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+            let found = *FOUND.get_or_init(|| {
+                ["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "ffmpeg"]
+                    .into_iter()
+                    .find(|p| has(p, &["-hide_banner", "-version"]))
+            });
+            found.filter(|_| !wayland())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            None
+        }
+    }
+
+    /// Kills ffmpeg when dropped.
+    struct Child(std::process::Child);
+    impl Drop for Child {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn spawn(bin: &str, w: u16, h: u16, fps: u32, crf: u8, rate: u32) -> Option<Child> {
+        let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
+        let child = Command::new(bin)
+            .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+            .args(["-f", "x11grab", "-draw_mouse", "0", "-framerate"])
+            .arg(fps.to_string())
+            .arg("-i")
+            .arg(display)
+            .arg("-vf")
+            .arg(format!("scale={w}:{h}:flags=fast_bilinear"))
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency"])
+            .args(["-profile:v", "baseline", "-bf", "0", "-pix_fmt", "yuv420p"])
+            .arg("-crf")
+            .arg(crf.to_string())
+            .arg("-maxrate")
+            .arg(rate.to_string())
+            .arg("-bufsize")
+            .arg((rate / 2).to_string())
+            .arg("-g")
+            .arg(fps.to_string())
+            .args(["-x264-params", "repeat-headers=1"])
+            .args(["-bsf:v", "h264_metadata=aud=insert"])
+            .args(["-flush_packets", "1", "-f", "h264", "-"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .ok()?;
+        Some(Child(child))
+    }
+
+    fn send_while_watched(app: &AppHandle) {
+        let Some(bin) = ffmpeg() else { return };
+        let mut started: Option<Instant> = None;
+        let mut sent_any = false;
+        loop {
+            let Some(engine) = app.try_state::<Eng>() else { return };
+            let mut viewers = engine.screen_video_watchers();
+            if viewers.is_empty() {
+                return;
+            }
+            let wants = engine.screen_wants();
+            let (width, fps, crf, rate) = settings(&wants.0, &wants.1);
+            let Some(area) = pictured_area(app) else {
+                *FAILED.lock().unwrap() = Some(Instant::now());
+                return;
+            };
+            let (w, h) = size(width, area.w, area.h);
+            if let Some(t) = started {
+                std::thread::sleep(RESTART_GAP.saturating_sub(t.elapsed()));
+            }
+            started = Some(Instant::now());
+            KEY.store(false, Ordering::Release);
+            let _ = engine.screen_video_key_wanted();
+            let Some(mut child) = spawn(bin, w, h, fps, crf, rate) else {
+                *FAILED.lock().unwrap() = Some(Instant::now());
+                return;
+            };
+            let Some(mut out) = child.0.stdout.take() else { return };
+            eprintln!("[screen] video {w}x{h} at {fps} fps to {}", viewers.len());
+            let mut units = Units::default();
+            let mut buf = vec![0u8; 256 * 1024];
+            let mut last_key: Option<Instant> = None;
+            let restart = 'read: loop {
+                let n = match out.read(&mut buf) {
+                    Ok(0) | Err(_) => break 'read false,
+                    Ok(n) => n,
+                };
+                for unit in units.push(&buf[..n]) {
+                    let Some(engine) = app.try_state::<Eng>() else { return };
+                    let key = is_key(&unit);
+                    if key {
+                        last_key = Some(Instant::now());
+                    }
+                    if unit.len() <= mdcore::features::screen::MAX_VIDEO_BYTES {
+                        match engine.screen_video_to(&unit, None, w, h, key) {
+                            Ok(_) => sent_any = true,
+                            Err(e) => eprintln!("[screen] video: {e}"),
+                        }
+                    }
+                    // Who watches, and what they asked for, now.
+                    let now = engine.screen_video_watchers();
+                    if now.is_empty() {
+                        return;
+                    }
+                    let came = now.iter().any(|n| !viewers.contains(n));
+                    viewers = now;
+                    let asked = KEY.load(Ordering::Acquire) || engine.screen_video_key_wanted();
+                    if asked {
+                        KEY.store(true, Ordering::Release);
+                    }
+                    let fresh = last_key.is_some_and(|t| t.elapsed() < KEY_FRESH);
+                    if asked && fresh {
+                        KEY.store(false, Ordering::Release);
+                    }
+                    if engine.screen_wants() != wants || came || (asked && !fresh) {
+                        break 'read true;
+                    }
+                }
+            };
+            drop(child);
+            // ffmpeg stopped by itself: snapshots if it never made video,
+            // else start again (the screen changed size?).
+            if !restart && !sent_any {
+                eprintln!("[screen] ffmpeg made no video: snapshots instead");
+                *FAILED.lock().unwrap() = Some(Instant::now());
+                return;
+            }
+        }
+    }
+
+    /// Splits an Annex B stream into access units at each delimiter (NAL 9).
+    #[derive(Default)]
+    pub(super) struct Units {
+        buf: Vec<u8>,
+    }
+
+    impl Units {
+        /// Adds `bytes`; returns the access units now whole (each ends
+        /// where the next one's delimiter starts).
+        pub(super) fn push(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
+            let from = self.buf.len().saturating_sub(4);
+            self.buf.extend_from_slice(bytes);
+            let mut units = Vec::new();
+            let mut start = 0;
+            let mut i = from.max(1);
+            while i + 3 < self.buf.len() {
+                let b = &self.buf;
+                if b[i] == 0 && b[i + 1] == 0 && b[i + 2] == 1 && b[i + 3] & 0x1f == 9 {
+                    let at = if b[i - 1] == 0 { i - 1 } else { i };
+                    if at > start {
+                        units.push(self.buf[start..at].to_vec());
+                    }
+                    start = at;
+                    i += 4;
+                } else {
+                    i += 1;
+                }
+            }
+            self.buf.drain(..start);
+            units
+        }
+    }
+
+    /// Whether an access unit holds an IDR slice (NAL 5).
+    pub(super) fn is_key(unit: &[u8]) -> bool {
+        unit.windows(4).any(|w| w[0] == 0 && w[1] == 0 && w[2] == 1 && w[3] & 0x1f == 5)
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn wayland() -> bool {
     md_portal::Session::wayland()
@@ -376,6 +653,40 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_splits_at_each_delimiter() {
+        let aud = [0u8, 0, 0, 1, 9, 0xf0];
+        let idr = [0u8, 0, 0, 1, 0x65, 1, 2, 3];
+        let p = [0u8, 0, 1, 0x41, 4, 5];
+        let mut s = Vec::new();
+        s.extend_from_slice(&aud);
+        s.extend_from_slice(&idr);
+        s.extend_from_slice(&aud);
+        s.extend_from_slice(&p);
+        s.extend_from_slice(&aud);
+        let mut u = video::Units::default();
+        // Byte by byte: a start code split across reads still counts.
+        let mut got = Vec::new();
+        for b in &s {
+            got.extend(u.push(std::slice::from_ref(b)));
+        }
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0], [&aud[..], &idr[..]].concat());
+        assert!(video::is_key(&got[0]));
+        assert_eq!(got[1], [&aud[..], &p[..]].concat());
+        assert!(!video::is_key(&got[1]));
+    }
+
+    #[test]
+    fn video_size_is_even_and_keeps_the_shape() {
+        assert_eq!(video::size(1280, 1920.0, 1080.0), (1280, 720));
+        assert_eq!(video::size(1920, 1366.0, 768.0), (1366, 768));
+        assert_eq!(video::size(1280, 1366.0, 768.0), (1280, 720));
+        let (w, h) = video::size(960, 1440.0, 900.0);
+        assert!(w % 2 == 0 && h % 2 == 0);
+        assert_eq!(video::settings("high", "fast"), (1920, 60, 23, 8_000_000));
+    }
     use crate::kvm_os::Rect;
 
     #[test]

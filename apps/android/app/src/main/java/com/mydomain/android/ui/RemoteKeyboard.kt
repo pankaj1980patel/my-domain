@@ -1,6 +1,7 @@
 package com.mydomain.android.ui
 
 import android.content.Context
+import org.json.JSONObject
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -68,6 +69,8 @@ private const val PREF_KEY_DP = "remote_kb_key_dp"
 private const val PREF_NUMPAD = "remote_kb_numpad"
 /** "full" (navigation keys and arrows), "arrows" (only) or "off". */
 private const val PREF_NAV = "remote_kb_nav_mode"
+/** The Fn row (brightness, volume, media keys) on or off. */
+private const val PREF_FN = "remote_kb_fn"
 private const val PREF_ALPHA = "remote_kb_alpha"
 private const val PREF_FLOAT = "remote_kb_float"
 private const val PREF_FLOAT_X = "remote_kb_float_x"
@@ -94,6 +97,7 @@ class KeyboardSettings internal constructor(private val prefs: android.content.S
     var keyDp by mutableStateOf(prefs.getFloat(PREF_KEY_DP, KEY_DP_DEFAULT))
     var numpad by mutableStateOf(prefs.getBoolean(PREF_NUMPAD, false))
     var nav by mutableStateOf(prefs.getString(PREF_NAV, "full") ?: "full")
+    var fn by mutableStateOf(prefs.getBoolean(PREF_FN, true))
 
     /** The right section: full → only the arrows → none → full. */
     fun nextNav() {
@@ -109,6 +113,7 @@ class KeyboardSettings internal constructor(private val prefs: android.content.S
     fun save() {
         prefs.edit()
             .putFloat(PREF_KEY_DP, keyDp).putBoolean(PREF_NUMPAD, numpad).putString(PREF_NAV, nav)
+            .putBoolean(PREF_FN, fn)
             .putFloat(PREF_ALPHA, alpha).putBoolean(PREF_FLOAT, floating)
             .putFloat(PREF_FLOAT_X, floatX).putFloat(PREF_FLOAT_Y, floatY).putFloat(PREF_FLOAT_W, floatW)
             .apply()
@@ -198,6 +203,8 @@ fun RemoteKeyboard(
                 stringResource(when (kb.nav) { "full" -> R.string.remote_kb_nav_full; "arrows" -> R.string.remote_kb_nav_arrows; else -> R.string.remote_kb_nav_off }),
                 kb.nav != "off",
             ) { kb.nextNav(); kb.save() }
+            Spacer(Modifier.width(6.dp))
+            Chip(stringResource(R.string.remote_kb_fn), kb.fn) { kb.fn = !kb.fn; kb.save() }
             val gripDesc = stringResource(if (floating) R.string.remote_kb_move else R.string.remote_kb_resize)
             Box(
                 Modifier.weight(1f).height(36.dp)
@@ -248,6 +255,7 @@ fun RemoteKeyboard(
                 Text("${(kb.alpha * 100).toInt()}%", color = T.text2, fontSize = 13.sp)
             }
         }
+        if (kb.fn) FnRow(node)
         val right = when (kb.nav) { "full" -> layout.nav; "arrows" -> layout.arrows; else -> null }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val units = RemoteKeys.widthOf(layout.main) +
@@ -300,6 +308,63 @@ fun RemoteKeyboard(
                     val w = size.width
                     drawLine(c, androidx.compose.ui.geometry.Offset(w, 0f), androidx.compose.ui.geometry.Offset(0f, w), strokeWidth = 3f)
                     drawLine(c, androidx.compose.ui.geometry.Offset(w, w / 2), androidx.compose.ui.geometry.Offset(w / 2, w), strokeWidth = 3f)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The keys a laptop's Fn row has: the screen's brightness, the volume, and
+ * previous / play-pause / next for whatever plays. They run [node]'s own
+ * actions (`brightness`, `mute`, `volume`, `media`), so each group shows
+ * only when the computer listed it.
+ */
+@Composable
+private fun FnRow(node: String) {
+    val actions = Core.deviceStatus[node]?.actions ?: return
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val run = { name: String, args: JSONObject ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        scope.launch { try { Core.runAction(node, name, args) } catch (e: Exception) { toast(friendlyError(e)) } }
+        Unit
+    }
+    val groups = buildList {
+        if ("brightness" in actions) add(listOf(
+            Triple(R.drawable.ic_lucide_sun_dim, R.string.ctl_brightness_down) { run("brightness", JSONObject().put("step", -1)) },
+            Triple(R.drawable.ic_lucide_sun, R.string.ctl_brightness_up) { run("brightness", JSONObject().put("step", 1)) },
+        ))
+        val sound = buildList {
+            if ("mute" in actions) add(Triple(R.drawable.ic_lucide_volume_x, R.string.ctl_mute) { run("mute", JSONObject()) })
+            if ("volume" in actions) {
+                add(Triple(R.drawable.ic_lucide_volume_1, R.string.ctl_volume_down) { run("volume", JSONObject().put("step", -1)) })
+                add(Triple(R.drawable.ic_lucide_volume_2, R.string.ctl_volume_up) { run("volume", JSONObject().put("step", 1)) })
+            }
+        }
+        if (sound.isNotEmpty()) add(sound)
+        if ("media" in actions) add(listOf(
+            Triple(R.drawable.ic_lucide_skip_back, R.string.ctl_previous) { run("media", JSONObject().put("key", "previous")) },
+            Triple(R.drawable.ic_lucide_play, R.string.ctl_play_pause) { run("media", JSONObject().put("key", "play_pause")) },
+            Triple(R.drawable.ic_lucide_skip_forward, R.string.ctl_next) { run("media", JSONObject().put("key", "next")) },
+        ))
+    }
+    if (groups.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        groups.forEach { keys ->
+            Row(
+                Modifier.background(T.surface2, RoundedCornerShape(10.dp)).padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                keys.forEach { (icon, label, onTap) ->
+                    IconButton(onTap, Modifier.size(width = 44.dp, height = 36.dp)) {
+                        LIcon(icon, tint = T.text, size = 19.dp, description = stringResource(label))
+                    }
                 }
             }
         }

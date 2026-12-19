@@ -1,5 +1,10 @@
 // One device: its status, then a tile per feature.
 
+import { masonry } from "../lib/masonry";
+import { hidOf, isModifier, mapped, MEDIA } from "../lib/hidKeys";
+
+/** This computer is a Mac (for swapping Command and Control). */
+const HERE_MAC = /mac/i.test(navigator.platform || navigator.userAgent);
 import DeviceArt, { frameOf } from "../components/DeviceArt";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
@@ -590,7 +595,7 @@ export default function Device(props: {
                     <Overview node={props.node} how={seen()?.how} onGo={goTo} onActivity={() => props.onActivity?.()} />
                   </div>
                 </Show>
-                <div class="tiles tab-panel" data-tab={current()} classList={{ "tiles-split": split() }} hidden={current() === "overview"} {...panelProps("device", current())}>
+                <div class="tiles tab-panel" ref={masonry} data-tab={current()} classList={{ "tiles-split": split() }} hidden={current() === "overview"} {...panelProps("device", current())}>
                   <Show when={split()}>
                     <ul class="sub-nav tile-wide" aria-label={t("device.tilesOf", { tab: t(TAB_LABEL[current()]) })}>
                       <For each={offeredTiles()}>
@@ -1477,7 +1482,28 @@ function avcCodec(b: Uint8Array): string | null {
 function ScreenTile(props: { node: string }) {
   const [watching, setWatching] = createSignal(false);
   const [hasFrame, setHasFrame] = createSignal(false);
-  const [full, setFull] = createSignal(false);
+  const [fullOn, setFullOn] = createSignal(false);
+  const full = fullOn;
+  // Full screen: the stage moves onto <body> meanwhile (a marker keeps its
+  // place), so no card around it (glass blur, a rising animation) can hold
+  // it inside the page; it goes back before the page changes it again.
+  let stageHome: Comment | undefined;
+  const setFull = (on: boolean) => {
+    if (on && stage && !stageHome && stage.parentNode) {
+      stageHome = document.createComment("screen stage");
+      stage.parentNode.insertBefore(stageHome, stage);
+      document.body.appendChild(stage);
+    } else if (!on && stageHome) {
+      if (stage) stageHome.replaceWith(stage);
+      else stageHome.remove();
+      stageHome = undefined;
+    }
+    setFullOn(on);
+  };
+  onCleanup(() => setFull(false));
+  /** Full screen's floating bar stays out (pinned) or slides away. */
+  const [barPinned, setBarPinned] = createSignal(localStorage.getItem("screen.barPinned") === "1");
+  createEffect(() => localStorage.setItem("screen.barPinned", barPinned() ? "1" : "0"));
   // "Control" (a phone's screen): kept per device between shares.
   const controlKey = `screen.control.${props.node}`;
   const [control, setControlNow] = createSignal(localStorage.getItem(controlKey) === "1");
@@ -1707,17 +1733,65 @@ function ScreenTile(props: { node: string }) {
     e.preventDefault();
     send([{ kind: "scroll", dx: Math.round(e.deltaX), dy: Math.round(e.deltaY) }]);
   };
-  const keys: Record<string, string> = {
-    Enter: "enter", Backspace: "backspace", Escape: "esc",
-    ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
+  // This keyboard, all of it, on the other computer: every key as its HID
+  // code, each press whole in one message (the modifiers held down, the key
+  // down and up, the modifiers up), so nothing stays held there and a held
+  // key repeats. Plain typing (nothing but Shift held) goes as text, so the
+  // letters come out the same whatever the two keyboard layouts.
+  const held: number[] = [];
+  let lone: number | undefined; // a modifier pressed with no other key yet
+  let swapMods = true;
+  commands.kvmSettings().then((s) => (swapMods = s.swap_mods), () => {});
+  const toMac = () => st()?.platform === "macos";
+  const code = (hid: number) => mapped(hid, HERE_MAC, toMac(), swapMods);
+  const pressKey = (hid: number) => {
+    const mods = held.map(code);
+    send([
+      ...mods.map((c) => ({ kind: "key_code", code: c, down: true })),
+      ...(hid ? [{ kind: "key_code", code: code(hid), down: true }, { kind: "key_code", code: code(hid), down: false }] : []),
+      ...mods.reverse().map((c) => ({ kind: "key_code", code: c, down: false })),
+    ]);
   };
   const keyDown = (e: KeyboardEvent) => {
-    if (!controls() || e.metaKey || e.ctrlKey) return;
-    const key = keys[e.key];
-    if (key) send([{ kind: "key", key }]);
-    else if (e.key.length === 1) send([{ kind: "text", text: e.key }]);
-    else return;
+    if (!controls()) return;
+    const media = MEDIA[e.code];
+    if (media) {
+      e.preventDefault();
+      runAction(props.node, "media", { key: media }).catch(() => {});
+      return;
+    }
+    const hid = hidOf(e.code);
+    if (hid === undefined) return;
+    // Taken here: not this window's shortcuts, Tab or leaving full screen.
     e.preventDefault();
+    e.stopPropagation();
+    if (isModifier(hid)) {
+      if (!held.includes(hid)) held.push(hid);
+      if (!e.repeat) lone = hid;
+      return;
+    }
+    lone = undefined;
+    const typing = !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !e.code.startsWith("Numpad");
+    if (typing) send([{ kind: "text", text: e.key }]);
+    else pressKey(hid);
+  };
+  const keyUp = (e: KeyboardEvent) => {
+    if (!controls()) return;
+    const hid = hidOf(e.code);
+    if (hid === undefined || !isModifier(hid)) return;
+    e.preventDefault();
+    const i = held.indexOf(hid);
+    if (i >= 0) held.splice(i, 1);
+    // A modifier on its own (the Windows key opens Start).
+    if (lone === hid) {
+      lone = undefined;
+      const c = code(hid);
+      send([{ kind: "key_code", code: c, down: true }, { kind: "key_code", code: c, down: false }]);
+    }
+  };
+  const keysLost = () => {
+    held.length = 0;
+    lone = undefined;
   };
 
   // A phone: where a press went down; it becomes a tap, long press or
@@ -1825,7 +1899,7 @@ function ScreenTile(props: { node: string }) {
     );
   };
 
-  // A phone's screen as video (H.264), decoded by the system's own decoder
+  // A phone's (or a Linux computer's) screen as video (H.264), decoded by the system's own decoder
   // (WebCodecs). Each frame builds on the one before: after a gap, or
   // before the first key frame, wait for a key frame and ask for one.
   const playsVideo = typeof VideoDecoder !== "undefined";
@@ -1890,7 +1964,7 @@ function ScreenTile(props: { node: string }) {
 
   const watch = async (on: boolean) => {
     const r = on
-      ? await commands.screenWatchWith(props.node, on, quality(), speed(), playsVideo && isPhone())
+      ? await commands.screenWatchWith(props.node, on, quality(), speed(), playsVideo)
       : await commands.screenWatch(props.node, on);
     if (r.status === "error") throw new Error(r.error);
   };
@@ -1903,9 +1977,10 @@ function ScreenTile(props: { node: string }) {
     unlisten = [];
     if (watching()) watch(false).catch(() => {});
     const wasFull = full();
+    // Back in the page before it leaves the page.
+    setFull(false);
     setWatching(false);
     setHasFrame(false);
-    setFull(false);
     restoreFull = undefined;
     if (wasFull) focusSoon(() => toggleButton);
     latest++;
@@ -2001,60 +2076,10 @@ function ScreenTile(props: { node: string }) {
   });
 
   const title = () => (isPhone() ? t("phoneScreen.title") : t("screen.title"));
-  return (
-    <article class="tile" classList={{ "tile-wide": watching() && (landscape() || zoom() > 1) }}>
-      <div class="tile-head">
-        <h2>{title()}</h2>
-        <Show when={isPhone()}>
-          <PhoneAdbInfo />
-        </Show>
-      </div>
-      <p class="muted small">{isPhone() ? t("phoneScreen.hint") : t("screen.hint")}</p>
-      {/* Locked: unlock it from here first (also while watching). */}
-      <Show when={isPhone() && st()?.locked && st()?.actions.includes("unlock")}>
-        <PhoneUnlock node={props.node} />
-      </Show>
-      <Show when={watching()}>
-        <NearbyBadge node={props.node} />
-        <div
-          class="screen-stage"
-          classList={{ "screen-stage-full": full(), "screen-stage-tall": tall() && !full() && tallH() > 0 }}
-          style={
-            tall() && !full() && tallH() > 0
-              ? { "--screen-tall-h": `${tallH()}px`, "--screen-tall-left": `${tallLeft()}px` }
-              : undefined
-          }
-          ref={(el) => {
-            stage = el;
-            requestAnimationFrame(() => {
-              const area = el.closest("main");
-              if (area) tallObserver?.observe(area);
-              if (tall()) measureTall();
-            });
-          }}
-          role={full() ? "dialog" : undefined}
-          aria-modal={full() ? "true" : undefined}
-          aria-label={full() ? title() : undefined}
-          onKeyDown={(e) => full() && trapTab(e, stage)}
-        >
-          <Show when={full()}>
-            <div class="screen-stage-bar">
-              <strong>{title()}</strong>
-              <span class="grow" />
-              <button class="btn btn-ghost btn-sm" ref={exitFullButton} onClick={exitFull}>
-                <Icon name="zoom-out" />
-                {t("phoneScreen.exitFull")}
-              </button>
-              <button class="btn btn-ghost btn-sm" onClick={stop}>
-                <Icon name="close" />
-                {t("screen.stop")}
-              </button>
-            </div>
-          </Show>
-          <Show when={!hasFrame()}>
-            <p class="muted small">{isPhone() ? t("phoneScreen.waiting") : t("screen.waiting")}</p>
-          </Show>
-          <Show when={hasFrame()}>
+  /** Zoom, fit, full screen, rotate and the picture gear: over the picture,
+   *  or in the floating bar at full screen. */
+  const toolbar = () => (
+    <>
             <div class="row screen-tools">
               <button
                 class="btn btn-ghost btn-sm btn-icon"
@@ -2092,6 +2117,14 @@ function ScreenTile(props: { node: string }) {
                   onClick={toggleTall}
                 >
                   <Icon name={tall() ? "fit-tile" : "fit-height"} size={18} />
+                </button>
+                <button
+                  class="btn btn-ghost btn-sm btn-icon"
+                  aria-label={t("phoneScreen.full")}
+                  title={t("phoneScreen.full")}
+                  onClick={enterFull}
+                >
+                  <Icon name="fullscreen" size={18} />
                 </button>
               </Show>
               <Show when={canRotate()}>
@@ -2139,7 +2172,71 @@ function ScreenTile(props: { node: string }) {
                 <p class="muted small">{t("screen.pictureHint")}</p>
               </div>
             </Show>
+    </>
+  );
+  return (
+    <article class="tile" classList={{ "tile-wide": watching() && (landscape() || zoom() > 1) }}>
+      <div class="tile-head">
+        <h2>{title()}</h2>
+        <Show when={isPhone()}>
+          <PhoneAdbInfo />
+        </Show>
+      </div>
+      <p class="muted small">{isPhone() ? t("phoneScreen.hint") : t("screen.hint")}</p>
+      {/* Locked: unlock it from here first (also while watching). */}
+      <Show when={isPhone() && st()?.locked && st()?.actions.includes("unlock")}>
+        <PhoneUnlock node={props.node} />
+      </Show>
+      <Show when={watching()}>
+        <NearbyBadge node={props.node} />
+        <div
+          class="screen-stage"
+          classList={{ "screen-stage-full": full(), "screen-stage-tall": tall() && !full() && tallH() > 0 }}
+          style={
+            tall() && !full() && tallH() > 0
+              ? { "--screen-tall-h": `${tallH()}px`, "--screen-tall-left": `${tallLeft()}px` }
+              : undefined
+          }
+          ref={(el) => {
+            stage = el;
+            requestAnimationFrame(() => {
+              const area = el.closest("main");
+              if (area) tallObserver?.observe(area);
+              if (tall()) measureTall();
+            });
+          }}
+          role={full() ? "dialog" : undefined}
+          aria-modal={full() ? "true" : undefined}
+          aria-label={full() ? title() : undefined}
+          onKeyDown={(e) => full() && trapTab(e, stage)}
+        >
+          <Show when={full()}>
+            <div class="screen-stage-bar" classList={{ pinned: barPinned() }}>
+              <strong class="screen-bar-title">{peerName(props.node)}</strong>
+              <Show when={hasFrame()}>{toolbar()}</Show>
+              <button
+                class="btn btn-ghost btn-sm btn-icon"
+                aria-label={t(barPinned() ? "screen.barUnpin" : "screen.barPin")}
+                title={t(barPinned() ? "screen.barUnpin" : "screen.barPin")}
+                aria-pressed={barPinned()}
+                onClick={() => setBarPinned(!barPinned())}
+              >
+                <Icon name={barPinned() ? "pin-off" : "pin"} size={18} />
+              </button>
+              <button class="btn btn-ghost btn-sm" ref={exitFullButton} onClick={exitFull}>
+                <Icon name="zoom-out" />
+                {t("phoneScreen.exitFull")}
+              </button>
+              <button class="btn btn-ghost btn-sm" onClick={stop}>
+                <Icon name="close" />
+                {t("screen.stop")}
+              </button>
+            </div>
           </Show>
+          <Show when={!hasFrame()}>
+            <p class="muted small">{isPhone() ? t("phoneScreen.waiting") : t("screen.waiting")}</p>
+          </Show>
+          <Show when={hasFrame() && !full()}>{toolbar()}</Show>
           <div
             class="screen-scroll"
             classList={{ "screen-zoomed": zoom() > 1, "screen-hidden": !hasFrame() }}
@@ -2164,6 +2261,8 @@ function ScreenTile(props: { node: string }) {
             onContextMenu={(e) => clickAt(e, "right")}
             onWheel={wheel}
             onKeyDown={keyDown}
+            onKeyUp={keyUp}
+            onBlur={keysLost}
             onPointerDown={(e) => {
               pressDown(e);
               panDown(e);

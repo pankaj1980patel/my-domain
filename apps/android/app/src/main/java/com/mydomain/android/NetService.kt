@@ -486,6 +486,16 @@ class NetService : Service() {
             }
         }
 
+        // A frame of a watched screen's video, as bytes: played by
+        // [com.mydomain.android.core.ScreenPlayer].
+        override fun onScreenVideo(from: String, seq: ULong, key: Boolean, width: UShort, height: UShort, data: ByteArray) {
+            try {
+                com.mydomain.android.core.ScreenPlayer.onFrame(from, seq.toLong(), key, width.toInt(), height.toInt(), data)
+            } catch (e: Throwable) {
+                Log.e("NetService", "screen video from $from failed", e)
+            }
+        }
+
         override fun onEvent(name: String, payloadJson: String) {
             try {
                 handleEvent(name, payloadJson)

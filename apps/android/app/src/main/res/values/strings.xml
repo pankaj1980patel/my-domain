@@ -513,6 +513,8 @@
     <string name="ctl_previous">Previous</string>
     <string name="ctl_play_pause">Play/Pause</string>
     <string name="ctl_next">Next</string>
+    <string name="ctl_brightness_down">Dimmer</string>
+    <string name="ctl_brightness_up">Brighter</string>
     <string name="ctl_ring_normal">Ring</string>
     <string name="ctl_ring_vibrate">Vibrate</string>
     <string name="ctl_ring_silent">Silent</string>
@@ -2293,6 +2295,7 @@
     <string name="browse_denied_title">%1$s couldn’t open your files</string>
     <string name="browse_denied_body">Tap to let my-domain read your files, then try again on that device.</string>
     <string name="remote_kb_numpad">Numpad</string>
+    <string name="remote_kb_fn">Fn</string>
     <string name="remote_kb_resize">Drag up or down to resize the keyboard</string>
     <string name="remote_kb_hide">Hide the keyboard</string>
     <string name="touchpad_keyboard">Keyboard</string>

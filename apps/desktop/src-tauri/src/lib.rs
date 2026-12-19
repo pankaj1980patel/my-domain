@@ -491,6 +491,8 @@ impl EventSink for TauriSink {
                 let (app, from, on) = (self.app.clone(), from.clone(), *on);
                 std::thread::spawn(move || screen_share::on_watch(&app, &from, on));
             }
+            // A viewer of this screen's video missed a frame: a key frame soon.
+            CoreEvent::ScreenKeyFrame { .. } => screen_share::key_wanted(),
             // A device asked for what it isn't allowed: the window comes
             // up for the owner's answer.
             CoreEvent::PermissionAsk { .. } => peer_perms::on_ask(&self.app),

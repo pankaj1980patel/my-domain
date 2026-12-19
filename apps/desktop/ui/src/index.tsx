@@ -5,6 +5,7 @@ import "./styles/tokens.css";
 import "./styles/app.css";
 import { initLanguage } from "./i18n";
 import { followThemeChanges, initTheme } from "./lib/theme";
+import { installTooltips } from "./lib/tooltips";
 
 initTheme();
 
@@ -32,5 +33,6 @@ if (panel) {
     : panel
       ? (await import("./screens/QuickPanel")).default
       : (await import("./App")).default;
+  installTooltips();
   render(() => <Root />, document.getElementById("root")!);
 })();
