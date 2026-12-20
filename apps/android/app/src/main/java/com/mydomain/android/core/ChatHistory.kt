@@ -158,6 +158,27 @@ object ChatHistory {
         scheduleSave()
     }
 
+    /** Write the file now (the app is leaving the screen: a kill must not
+     *  lose the last few seconds). Main thread. */
+    fun flush() {
+        val f = file ?: return
+        if (!enabled || !savePending) return
+        savePending = false
+        main.removeCallbacksAndMessages(null)
+        val snapshot = log.snapshot()
+        io.execute {
+            runCatching {
+                val json = ChatLog.encode(snapshot)
+                val tmp = File(f.path + ".tmp")
+                tmp.writeText(json)
+                if (!tmp.renameTo(f)) {
+                    f.writeText(json)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
     /** Write the file a few seconds from now (once, however many messages
      *  come). */
     private fun scheduleSave() {

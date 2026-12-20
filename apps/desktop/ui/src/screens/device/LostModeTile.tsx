@@ -3,7 +3,7 @@
 // on there. The phone stays locked. Shown when the phone lists `lost`; its
 // status says `lost: true` while it's on.
 
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { peerName, runAction, state } from "../../lib/core";
 import { friendlyError } from "../../lib/words";
 import { toast } from "../../components/ui";
@@ -21,6 +21,13 @@ export default function LostModeTile(props: { node: string }) {
   const [message, setMessage] = createSignal("");
   const [contact, setContact] = createSignal("");
   const [busy, setBusy] = createSignal(false);
+  // A start or stop that is waiting for the phone to be reachable. It ends
+  // when the phone's status says what was asked.
+  const [pending, setPending] = createSignal<"on" | "off" | undefined>();
+  createEffect(() => {
+    const p = pending();
+    if ((p === "on" && st()?.lost) || (p === "off" && !st()?.lost)) setPending(undefined);
+  });
   // Keyboard: opening the form puts focus in the message; closing it puts
   // focus back on what's there instead (Lost mode…, or Stop once it's on).
   let openButton: HTMLButtonElement | undefined;
@@ -41,6 +48,7 @@ export default function LostModeTile(props: { node: string }) {
     try {
       const via = await runAction(props.node, "lost", { on: true, message: message().trim(), contact: contact().trim() });
       toast(via === "queued" ? t("lost.queued", { name: name() }) : t("lost.started", { name: name() }), "ok");
+      setPending(via === "queued" ? "on" : undefined);
       closeForm();
     } catch (err) {
       toast(friendlyError(err), "error");
@@ -50,13 +58,23 @@ export default function LostModeTile(props: { node: string }) {
   };
   const stop = () =>
     runAction(props.node, "lost", { on: false })
-      .then(() => toast(t("lost.stopped", { name: name() })))
+      .then((via) => {
+        if (via === "queued") {
+          setPending("off");
+          toast(t("lost.stopQueued", { name: name() }), "ok");
+        } else toast(t("lost.stopped", { name: name() }));
+      })
       .catch((e) => toast(friendlyError(e), "error"));
+  // Stop asking: forget the waiting start (it may still arrive; Stop then ends it).
+  const cancelPending = () => setPending(undefined);
 
   return (
     <Show when={st()?.actions.includes("lost")}>
-      <article class="tile">
-        <h2>{t("lost.title")}</h2>
+      <section class="tile control-group">
+        <div class="dash-head">
+          <Icon name="lock" tone="red" />
+          <h3>{t("lost.title")}</h3>
+        </div>
         <Show
           when={st()?.lost}
           fallback={
@@ -65,6 +83,17 @@ export default function LostModeTile(props: { node: string }) {
               fallback={
                 <>
                   <p class="muted small">{t("lost.hint", { name: name() })}</p>
+                  <Show when={pending() === "on"}>
+                    <div class="lost-banner row" role="status">
+                      <span class="grow">
+                        <Icon name="clock" size={16} /> <span class="small">{t("lost.pending", { name: name() })}</span>
+                      </span>
+                      <button class="btn btn-ghost btn-sm" onClick={cancelPending}>
+                        <Icon name="close" />
+                        {t("lost.cancel")}
+                      </button>
+                    </div>
+                  </Show>
                   <div class="row">
                     <button class="btn btn-soft" ref={openButton} onClick={openForm}>
                       <Icon name="lock" />
@@ -126,15 +155,20 @@ export default function LostModeTile(props: { node: string }) {
             <span class="grow">
               <strong>{t("lost.on")}</strong>
               <span class="muted small lost-banner-hint">{t("lost.onHint", { name: name() })}</span>
+              <Show when={st()?.lostMessage}>
+                <span class="small lost-banner-hint">{t("lost.sentMessage", { message: st()!.lostMessage! })}</span>
+              </Show>
+              <Show when={pending() === "off"}>
+                <span class="small lost-banner-hint">{t("lost.pendingOff", { name: name() })}</span>
+              </Show>
             </span>
-            <button class="btn btn-soft btn-sm" ref={stopButton} onClick={stop}>
-<Icon name="close" />
-
+            <button class="btn btn-danger-soft btn-sm" ref={stopButton} onClick={stop}>
+              <Icon name="close" />
               {t("lost.stop")}
             </button>
           </div>
         </Show>
-      </article>
+      </section>
     </Show>
   );
 }

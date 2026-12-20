@@ -30,10 +30,12 @@ import { t } from "../../i18n";
 
 /** How long to wait for the phone before saying it didn't answer. */
 const ANSWER_WAIT_MS = 20_000;
-/** Lists on screen are asked for again this often. */
-const REFRESH_MS = 30_000;
+/** Lists on screen are asked for again this often, from a phone that
+ *  doesn't say when its data changes (an older app); one that does is
+ *  asked when it says so (`phone_data_changed`). */
+const REFRESH_MS = 120_000;
 /** An open conversation, more often. */
-const THREAD_REFRESH_MS = 8_000;
+const THREAD_REFRESH_MS = 30_000;
 
 type Answer = {
   from: string;
@@ -46,15 +48,56 @@ type Answer = {
 
 // Every answer, once, to whoever asked (by request id).
 const waiting = new Map<string, (a: Answer) => void>();
+// Phones that said their data changed at least once: they push, so they
+// aren't polled; and who wants to hear of it.
+const pushing = new Set<string>();
+const onChanged = new Set<(node: string) => void>();
 let listening: Promise<unknown> | undefined;
 function listenOnce() {
   listening ??= listen<Answer>("phone-data", (e) => {
+    if (e.payload.what === "changed") {
+      pushing.add(e.payload.from);
+      onChanged.forEach((f) => f(e.payload.from));
+      return;
+    }
     const done = waiting.get(e.payload.req);
     if (!done) return;
     waiting.delete(e.payload.req);
     done(e.payload);
   });
   return listening;
+}
+
+/** A sentence for the user; `code` is what the phone said, for the callers
+ *  that act on it (retrying quietly while the phone waits for its owner). */
+class PhoneError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The words for an error the phone sent (a fixed code, or older text). */
+function reason(code: string, name: string): string {
+  switch (code) {
+    case "not_allowed":
+      return t("phone.notAllowed", { name });
+    case "no_access":
+      return t("phone.noAccess", { name });
+    case "not on this device":
+    case "no_sms":
+      return t("phone.notHere", { name });
+    case "bad request":
+      return t("phone.badRequest");
+    case "too_many":
+      return t("phone.tooMany");
+    case "not_sent":
+      return t("phone.notSent", { name });
+    default:
+      return t("phone.failedTry", { name });
+  }
 }
 
 /** Ask phone `node` for `what`; the answer, or a sentence why there's none. */
@@ -65,7 +108,7 @@ async function ask(
 ): Promise<{ items: unknown[]; next: number | null }> {
   await listenOnce();
   const r = await commands.phoneDataGet(node, what, JSON.stringify(args));
-  if (r.status === "error") throw new Error(friendlyError(r.error));
+  if (r.status === "error") throw new PhoneError(friendlyError(r.error), "ask");
   const req = r.data;
   const a = await new Promise<Answer | undefined>((resolve) => {
     const timer = setTimeout(() => {
@@ -78,11 +121,8 @@ async function ask(
     });
   });
   const name = peerName(node);
-  if (!a) throw new Error(t("phone.noAnswer", { name }));
-  if (a.error === "not_allowed")
-    throw new Error(t("phone.notAllowed", { name }));
-  if (a.error === "no_access") throw new Error(t("phone.noAccess", { name }));
-  if (a.error) throw new Error(a.error);
+  if (!a) throw new PhoneError(t("phone.noAnswer", { name }), "no_answer");
+  if (a.error) throw new PhoneError(reason(a.error, name), a.error);
   return {
     items: Array.isArray(a.items) ? a.items : [],
     next: typeof a.next === "number" ? a.next : null,
@@ -102,9 +142,19 @@ function usePhoneList<T>(
   const [loading, setLoading] = createSignal(false);
   const [problem, setProblem] = createSignal<string>();
   let gen = 0;
+  // While the phone waits for its owner (or for Android's yes), ask again
+  // quietly every few seconds, for a couple of minutes.
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
   const load = async (more = false) => {
+    clearTimeout(retry);
     const a = args();
-    if (!a) return;
+    if (!a) {
+      // Nothing to ask for now: an answer still on its way is for something else.
+      gen++;
+      setLoading(false);
+      return;
+    }
     const mine = ++gen;
     setLoading(true);
     try {
@@ -116,8 +166,17 @@ function usePhoneList<T>(
       setItems(more ? [...items(), ...(r.items as T[])] : (r.items as T[]));
       setNext(r.next);
       setProblem(undefined);
+      retries = 0;
     } catch (e) {
-      if (mine === gen) setProblem(e instanceof Error ? e.message : String(e));
+      if (mine === gen) {
+        setProblem(e instanceof Error ? e.message : String(e));
+        const code = e instanceof PhoneError ? e.code : "";
+        if ((code === "not_allowed" || code === "no_access") && retries++ < 24) {
+          retry = setTimeout(() => {
+            if (!document.hidden) void load();
+          }, 5000);
+        }
+      }
     } finally {
       if (mine === gen) setLoading(false);
     }
@@ -126,13 +185,39 @@ function usePhoneList<T>(
     on([node, args], () => {
       setItems([]);
       setNext(null);
+      setProblem(undefined);
+      retries = 0;
       void load();
     }),
   );
+  // The phone said it changed: ask again now, or when the window is back.
+  let stale = false;
+  const changed = (from: string) => {
+    if (from !== node()) return;
+    if (document.hidden || loading()) stale = true;
+    else void load();
+  };
+  const shown = () => {
+    if (!document.hidden && stale && !loading()) {
+      stale = false;
+      void load();
+    }
+  };
+  void listenOnce().then(() => onChanged.add(changed));
+  document.addEventListener("visibilitychange", shown);
   const timer = setInterval(() => {
-    if (!document.hidden && !loading()) void load();
+    if (document.hidden || loading()) return;
+    if (!pushing.has(node()) || stale) {
+      stale = false;
+      void load();
+    }
   }, every);
-  onCleanup(() => clearInterval(timer));
+  onCleanup(() => {
+    clearInterval(timer);
+    clearTimeout(retry);
+    onChanged.delete(changed);
+    document.removeEventListener("visibilitychange", shown);
+  });
   return {
     items,
     next,
@@ -160,12 +245,22 @@ const length = (s: number) => {
 /** This computer carries calls for phone `node` now (Bluetooth). */
 function callsHere(node: string): boolean {
   const s = callStatus();
+  if (!s?.enabled || !s.connected) return false;
+  if (!s.device_name) return true;
   const nice = (n: string) => n.trim().toLowerCase();
-  return (
-    !!s?.enabled &&
-    !!s.connected &&
-    (!s.device_name || nice(s.device_name) === nice(peerName(node)))
+  const dev = nice(s.device_name);
+  if (dev === nice(peerName(node))) return true;
+  // Bluetooth shows the phone under its own name, which may differ from the
+  // name given here. If it matches no device, and this is the only phone,
+  // it is this one.
+  const named = state.peers.some(
+    (p) => nice(p.name) === dev || nice(peerName(p.node_id)) === dev,
   );
+  if (named) return false;
+  const phones = Object.keys(state.status).filter(
+    (n) => state.status[n]?.phoneData,
+  );
+  return phones.length === 1 && phones[0] === node;
 }
 
 /** Call `number` with phone `node`: through this computer if it's the
@@ -194,6 +289,94 @@ const [textTo, setTextTo] = createSignal<{
   name?: string;
 }>();
 
+// The Phone card shows one of Calls, Texts and Contacts at a time, per phone.
+type PhonePane = "calls" | "texts" | "contacts";
+const PANE_OF: Record<string, PhonePane> = {
+  "phone-call": "calls",
+  "phone-sms": "texts",
+  "phone-contacts": "contacts",
+};
+const [phonePane, setPhonePaneAll] = createSignal<Record<string, PhonePane>>({});
+const paneOf = (node: string): PhonePane => phonePane()[node] ?? "calls";
+
+/** A link to an old tile id (phone-call, phone-sms, phone-contacts) opens
+ *  that tab of the Phone card. Other ids are ignored. */
+export function showPhonePane(node: string, tile?: string) {
+  const pane = tile ? PANE_OF[tile] : undefined;
+  if (pane) setPhonePaneAll({ ...phonePane(), [node]: pane });
+}
+
+/** Calls, Texts and Contacts as tabs inside one card. A tab is built the
+ *  first time it's opened and then kept (a draft text or a search stays). */
+export function PhoneTile(props: { node: string }) {
+  const panes: { id: PhonePane; icon: IconName; label: () => string }[] = [
+    { id: "calls", icon: "call", label: () => t("phone.calls.title") },
+    { id: "texts", icon: "sms", label: () => t("phone.sms.title") },
+    { id: "contacts", icon: "contact", label: () => t("phone.contacts.title") },
+  ];
+  const [seen, setSeen] = createSignal<Set<PhonePane>>(new Set());
+  createEffect(() => {
+    const p = paneOf(props.node);
+    if (!seen().has(p)) setSeen(new Set([...seen(), p]));
+  });
+  let list: HTMLDivElement | undefined;
+  const pick = (id: PhonePane) => setPhonePaneAll({ ...phonePane(), [props.node]: id });
+  const onKey = (e: KeyboardEvent) => {
+    const i = panes.findIndex((p) => p.id === paneOf(props.node));
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = panes[(i + step + panes.length) % panes.length];
+    pick(next.id);
+    list?.querySelector<HTMLButtonElement>(`[data-pane="${next.id}"]`)?.focus();
+  };
+  return (
+    <article class="tile tile-wide phone-card">
+      <div class="phone-card-tabs" role="tablist" aria-label={t("device.tab.phone")} ref={list} onKeyDown={onKey}>
+        <For each={panes}>
+          {(p) => (
+            <button
+              type="button"
+              role="tab"
+              class="phone-card-tab"
+              data-pane={p.id}
+              id={`phone-tab-${p.id}`}
+              aria-selected={paneOf(props.node) === p.id}
+              aria-controls={`phone-pane-${p.id}`}
+              tabIndex={paneOf(props.node) === p.id ? 0 : -1}
+              onClick={() => pick(p.id)}
+            >
+              <Icon name={p.icon} size={16} />
+              {p.label()}
+            </button>
+          )}
+        </For>
+      </div>
+      <For each={panes}>
+        {(p) => (
+          <Show when={seen().has(p.id)}>
+            <div
+              class="phone-card-pane"
+              role="tabpanel"
+              id={`phone-pane-${p.id}`}
+              aria-labelledby={`phone-tab-${p.id}`}
+              hidden={paneOf(props.node) !== p.id}
+            >
+              {p.id === "calls" ? (
+                <PhoneCallsTile node={props.node} />
+              ) : p.id === "texts" ? (
+                <PhoneSmsTile node={props.node} />
+              ) : (
+                <PhoneContactsTile node={props.node} />
+              )}
+            </div>
+          </Show>
+        )}
+      </For>
+    </article>
+  );
+}
+
 function Problem(props: { text?: string; onRetry: () => void }) {
   return (
     <Show when={props.text}>
@@ -209,6 +392,18 @@ function Problem(props: { text?: string; onRetry: () => void }) {
           {t("phone.retry")}
         </button>
       </div>
+    </Show>
+  );
+}
+
+/** "Asking Pixel…" while the first answer is on its way. */
+function Asking(props: { node: string; show: boolean }) {
+  return (
+    <Show when={props.show}>
+      <p class="phone-empty" role="status">
+        <span class="wake-spin" aria-hidden="true" />
+        {t("phone.loading", { name: peerName(props.node) })}
+      </p>
     </Show>
   );
 }
@@ -257,9 +452,10 @@ function Avatar(props: { name?: string }) {
 /** "Text" anywhere: that number in Texts, with the Texts tab shown. */
 function textNumber(node: string, number: string, name?: string) {
   setTextTo({ node, number, name });
+  showPhonePane(node, "phone-sms");
   window.dispatchEvent(
     new CustomEvent("md-device-tile", {
-      detail: { node, tab: "phone", tile: "phone-sms" },
+      detail: { node, tab: "talk", tile: "phone-sms" },
     }),
   );
 }
@@ -288,12 +484,21 @@ export function PhoneCallsTile(props: { node: string }) {
     void callNumber(props.node, number());
   };
   const digits = (n: string) => n.replace(/[^\d+]/g, "");
+  const [kind, setKind] = createSignal<"all" | "missed" | "in" | "out">("all");
+  const byKind = () => {
+    const k = kind();
+    if (k === "all") return calls.items();
+    return calls.items().filter((c) =>
+      k === "missed"
+        ? c.kind === "missed" || c.kind === "rejected"
+        : c.kind === k,
+    );
+  };
   const shown = () => {
     const q = number().trim();
-    if (!q) return calls.items();
+    if (!q) return byKind();
     const d = digits(q);
-    return calls
-      .items()
+    return byKind()
       .filter(
         (c) =>
           (d && digits(c.number).includes(d)) ||
@@ -369,7 +574,8 @@ export function PhoneCallsTile(props: { node: string }) {
             aria-label={t("calls.call")}
             title={t("calls.call")}
           >
-            <Icon name="call" size={24} />
+            <Icon name="call" size={22} />
+            {t("phone.call")}
           </button>
         </form>
         <section class="phone-recents" aria-label={t("phone.callLog")}>
@@ -381,45 +587,79 @@ export function PhoneCallsTile(props: { node: string }) {
               onClick={() => void calls.reload()}
             />
           </div>
+          <div class="phone-chips" role="group" aria-label={t("phone.filterCalls")}>
+            <For
+              each={
+                [
+                  ["all", t("phone.all")],
+                  ["missed", t("phone.kind.missed")],
+                  ["in", t("phone.kind.in")],
+                  ["out", t("phone.kind.out")],
+                ] as const
+              }
+            >
+              {([k, label]) => (
+                <button
+                  type="button"
+                  class="phone-chip"
+                  classList={{ on: kind() === k }}
+                  aria-pressed={kind() === k}
+                  onClick={() => setKind(k)}
+                >
+                  {label}
+                </button>
+              )}
+            </For>
+          </div>
           <Problem text={calls.problem()} onRetry={() => void calls.reload()} />
+          <Asking
+            node={props.node}
+            show={
+              !calls.problem() && calls.loading() && calls.items().length === 0
+            }
+          />
           <Show
             when={!calls.problem() && !calls.loading() && shown().length === 0}
           >
             <p class="phone-empty">
               <Icon name="history" size={28} />
-              {number() ? t("phone.noMatch") : t("phone.noCalls")}
+              {number() || kind() !== "all"
+                ? t("phone.noMatch")
+                : t("phone.noCalls")}
             </p>
           </Show>
-          <ul class="phone-list">
+          <ul class="phone-list" aria-busy={calls.loading()}>
             <For each={shown()}>
               {(c) => (
                 <li>
                   <div
-                    class="phone-row"
-                    role="button"
-                    tabIndex={0}
+                    class="phone-row phone-row-split"
                     classList={{
                       missed: c.kind === "missed" || c.kind === "rejected",
                     }}
-                    title={t("phone.useNumber")}
-                    onClick={() => c.number && setNumber(c.number)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && c.number) setNumber(c.number);
-                    }}
                   >
-                    <span class="phone-kind" aria-hidden="true">
-                      <Icon name={CALL_ICON[c.kind] ?? "phone"} size={16} />
-                    </span>
-                    <span class="phone-row-main">
-                      <span class="phone-row-name">
-                        {c.name || c.number || t("phone.unknown")}
+                    <button
+                      type="button"
+                      class="phone-row-use"
+                      title={t("phone.useNumber")}
+                      disabled={!c.number}
+                      onClick={() => c.number && setNumber(c.number)}
+                    >
+                      <span class="phone-kind" aria-hidden="true">
+                        <Icon name={CALL_ICON[c.kind] ?? "phone"} size={16} />
                       </span>
-                      <span class="phone-row-sub">
-                        {t(`phone.kind.${c.kind}` as "phone.kind.in") || c.kind}
-                        {c.duration > 0 ? " · " + length(c.duration) : ""}
+                      <span class="phone-row-main">
+                        <span class="phone-row-name">
+                          {c.name || c.number || t("phone.unknown")}
+                        </span>
+                        <span class="phone-row-sub">
+                          {t(`phone.kind.${c.kind}` as "phone.kind.in") ||
+                            c.kind}
+                          {c.duration > 0 ? " · " + length(c.duration) : ""}
+                        </span>
                       </span>
-                    </span>
-                    <span class="phone-row-time">{when(c.date)}</span>
+                      <span class="phone-row-time">{when(c.date)}</span>
+                    </button>
                     <span class="phone-row-acts">
                       <Show when={c.number}>
                         <RowButton
@@ -481,6 +721,27 @@ type Sms = {
   pending?: boolean;
 };
 
+/** Digits only, the last ten: to tell whether two numbers are one person's. */
+const sameNumber = (n: string) => n.replace(/[^\d+]/g, "").slice(-10);
+
+/** How many texts a message makes: 160 letters in one, 70 if it has
+ *  letters outside the basic set (Hindi, emoji ...); parts hold a little less. */
+function smsParts(text: string): number {
+  const chars = [...text].length;
+  if (!chars) return 0;
+  // eslint-disable-next-line no-control-regex
+  const basic = /^[\x00-\x7f£¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ¡ÄÖÑÜ§¿äöñüà]*$/.test(
+    text,
+  );
+  const [one, many] = basic ? [160, 153] : [70, 67];
+  return chars <= one ? 1 : Math.ceil(chars / many);
+}
+/** Same as the core's longest text (characters). */
+const MAX_SMS = 2000;
+
+/** A text just sent from here, shown until the phone files it. */
+type Local = { address: string; body: string; at: number };
+
 /** Messages: conversations, one open with its texts and a reply box; a new
  *  text to any number. */
 export function PhoneSmsTile(props: { node: string }) {
@@ -503,16 +764,16 @@ export function PhoneSmsTile(props: { node: string }) {
   const [body, setBody] = createSignal("");
   const [to, setTo] = createSignal("");
   const [sending, setSending] = createSignal(false);
+  const [local, setLocal] = createSignal<Local[]>([]);
   // "Text" from elsewhere on the page: that number, its conversation if
   // there is one.
   createEffect(() => {
     const want = textTo();
     if (!want || want.node !== props.node) return;
     setTextTo(undefined);
-    const norm = (n: string) => n.replace(/[^\d+]/g, "").slice(-10);
     const found = threads
       .items()
-      .find((x) => norm(x.address) === norm(want.number));
+      .find((x) => sameNumber(x.address) === sameNumber(want.number));
     setOpen(
       found
         ? { thread: found.thread, address: found.address, name: found.name }
@@ -520,23 +781,60 @@ export function PhoneSmsTile(props: { node: string }) {
     );
     setTo(want.number);
   });
-  const send = async (e: Event) => {
-    e.preventDefault();
-    const target = open()?.address ?? to();
-    const text = body().trim();
-    if (!target.trim() || !text || sending()) return;
-    setSending(true);
-    try {
-      await ask(props.node, "sms_send", { to: target.trim(), body: text });
-      setBody("");
-      toast(t("phone.sent"), "ok");
-      // The phone files it a moment later.
+  // Texts sent from here that the phone hasn't listed yet, for the open chat.
+  const pendingHere = () => {
+    const o = open();
+    if (!o?.address) return [];
+    const seen = messages.items();
+    return local().filter(
+      (l) =>
+        sameNumber(l.address) === sameNumber(o.address) &&
+        !seen.some((m) => m.sent && m.body === l.body && m.date >= l.at - 120_000),
+    );
+  };
+  const reloadSoon = () => {
+    // The phone files the text a moment after it takes it: look again a few times.
+    for (const ms of [1500, 5000, 15000]) {
       setTimeout(() => {
         void threads.reload();
         void messages.reload();
-      }, 1500);
+      }, ms);
+    }
+    // Then stop showing it as waiting.
+    setTimeout(
+      () => setLocal(local().filter((l) => Date.now() - l.at < 30_000)),
+      31_000,
+    );
+  };
+  const send = async (e: Event) => {
+    e.preventDefault();
+    const target = (open()?.address || to()).trim();
+    const text = body().trim();
+    if (!target || !text || sending()) return;
+    if ([...text].length > MAX_SMS) return;
+    setSending(true);
+    // Clear at once (typing goes on); put it back if it didn't go.
+    setBody("");
+    const mine: Local = { address: target, body: text, at: Date.now() };
+    try {
+      await ask(props.node, "sms_send", { to: target, body: text });
+      setLocal([...local(), mine]);
+      toast(t("phone.sentBy", { name: peerName(props.node) }), "ok");
+      // A new number: the box becomes its header, and its chat is found once filed.
+      if (!open()?.address) setOpen({ address: target });
+      reloadSoon();
     } catch (err) {
-      toast(err instanceof Error ? err.message : String(err), "error");
+      if (!body()) setBody(text);
+      const unsure = err instanceof PhoneError && err.code === "no_answer";
+      toast(
+        unsure
+          ? t("phone.sendUnsure")
+          : err instanceof Error
+            ? err.message
+            : String(err),
+        "error",
+      );
+      if (unsure) reloadSoon();
     } finally {
       setSending(false);
     }
@@ -544,11 +842,10 @@ export function PhoneSmsTile(props: { node: string }) {
   // A new conversation's thread shows up once the text is filed.
   createEffect(() => {
     const o = open();
-    if (!o || o.thread) return;
-    const norm = (n: string) => n.replace(/[^\d+]/g, "").slice(-10);
+    if (!o || o.thread || !o.address) return;
     const found = threads
       .items()
-      .find((x) => norm(x.address) === norm(o.address));
+      .find((x) => sameNumber(x.address) === sameNumber(o.address));
     if (found)
       setOpen({
         thread: found.thread,
@@ -556,7 +853,40 @@ export function PhoneSmsTile(props: { node: string }) {
         name: found.name,
       });
   });
+  // Show the newest text: at the bottom when a chat opens or a text comes,
+  // unless the reader scrolled up; older ones added on top keep the view.
+  let bubbles: HTMLOListElement | undefined;
+  let stick = true;
+  let anchor: { h: number; top: number } | undefined;
+  createEffect(
+    on(
+      () => open()?.thread ?? open()?.address,
+      () => {
+        stick = true;
+      },
+    ),
+  );
+  createEffect(() => {
+    messages.items();
+    pendingHere();
+    requestAnimationFrame(() => {
+      if (!bubbles) return;
+      if (anchor) {
+        bubbles.scrollTop = anchor.top + (bubbles.scrollHeight - anchor.h);
+        anchor = undefined;
+      } else if (stick) bubbles.scrollTop = bubbles.scrollHeight;
+    });
+  });
+  const earlier = () => {
+    if (bubbles) {
+      anchor = { h: bubbles.scrollHeight, top: bubbles.scrollTop };
+      stick = false;
+    }
+    void messages.more();
+  };
   const who = (x: { name?: string; address: string }) => x.name || x.address;
+  const parts = () => smsParts(body());
+  const over = () => [...body()].length - MAX_SMS;
   return (
     <article class="tile tile-wide">
       <h2>{t("phone.sms.title")}</h2>
@@ -585,6 +915,14 @@ export function PhoneSmsTile(props: { node: string }) {
             text={threads.problem()}
             onRetry={() => void threads.reload()}
           />
+          <Asking
+            node={props.node}
+            show={
+              !threads.problem() &&
+              threads.loading() &&
+              threads.items().length === 0
+            }
+          />
           <Show
             when={
               !threads.problem() &&
@@ -597,7 +935,11 @@ export function PhoneSmsTile(props: { node: string }) {
               {t("phone.noTexts")}
             </p>
           </Show>
-          <ul class="phone-list" aria-label={t("phone.conversations")}>
+          <ul
+            class="phone-list"
+            aria-label={t("phone.conversations")}
+            aria-busy={threads.loading()}
+          >
             <For each={threads.items()}>
               {(x) => (
                 <li>
@@ -666,6 +1008,15 @@ export function PhoneSmsTile(props: { node: string }) {
             {(o) => (
               <>
                 <div class="row phone-thread-head">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-icon phone-thread-back"
+                    aria-label={t("topbar.back")}
+                    title={t("topbar.back")}
+                    onClick={() => setOpen(undefined)}
+                  >
+                    <Icon name="arrow-left" size={18} />
+                  </button>
                   <Show
                     when={o().address}
                     fallback={
@@ -696,10 +1047,40 @@ export function PhoneSmsTile(props: { node: string }) {
                 />
                 <ol
                   class="phone-bubbles"
+                  ref={bubbles}
+                  aria-busy={messages.loading()}
                   aria-label={t("phone.messagesWith", {
                     name: who(o()) || t("phone.newText"),
                   })}
+                  onScroll={(e) => {
+                    const b = e.currentTarget;
+                    stick = b.scrollHeight - b.scrollTop - b.clientHeight < 40;
+                  }}
                 >
+                  <Show when={messages.next() !== null}>
+                    <li class="phone-earlier">
+                      <button
+                        class="btn btn-ghost btn-sm"
+                        type="button"
+                        onClick={earlier}
+                        disabled={messages.loading()}
+                      >
+                        <Icon name="history" size={14} />
+                        {t("phone.earlier")}
+                      </button>
+                    </li>
+                  </Show>
+                  <Show
+                    when={
+                      o().thread &&
+                      messages.loading() &&
+                      messages.items().length === 0
+                    }
+                  >
+                    <li class="phone-empty">
+                      <Asking node={props.node} show />
+                    </li>
+                  </Show>
                   <For each={[...messages.items()].reverse()}>
                     {(m) => (
                       <li
@@ -717,27 +1098,50 @@ export function PhoneSmsTile(props: { node: string }) {
                       </li>
                     )}
                   </For>
+                  <For each={pendingHere()}>
+                    {(l) => (
+                      <li class="phone-bubble mine">
+                        <span class="phone-bubble-text">{l.body}</span>
+                        <span class="phone-bubble-time">
+                          {t("phone.sending")}
+                        </span>
+                      </li>
+                    )}
+                  </For>
                 </ol>
                 <form class="composer" onSubmit={send}>
-                  <textarea
-                    rows={2}
-                    aria-label={t("phone.message")}
-                    placeholder={t("phone.message")}
-                    value={body()}
-                    onInput={(e) => setBody(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        void send(e);
-                      }
-                    }}
-                  />
+                  <div class="phone-compose-box">
+                    <textarea
+                      rows={2}
+                      aria-label={t("phone.message")}
+                      placeholder={t("phone.message")}
+                      value={body()}
+                      onInput={(e) => setBody(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        // An input method (Hindi, Tamil, Chinese ...) uses
+                        // Enter to pick a word: that isn't "send".
+                        if (e.isComposing || e.keyCode === 229) return;
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          void send(e);
+                        }
+                      }}
+                    />
+                    <span class="phone-compose-hint muted small">
+                      {over() > 0
+                        ? t("phone.tooLong", { count: String(over()) })
+                        : parts() > 1
+                          ? t("phone.textCount", { count: String(parts()) })
+                          : t("phone.sendHint")}
+                    </span>
+                  </div>
                   <button
                     class="btn btn-primary"
                     type="submit"
                     disabled={
                       !body().trim() ||
                       sending() ||
+                      over() > 0 ||
                       !(o().address || to().trim())
                     }
                   >
@@ -790,6 +1194,11 @@ export function PhoneContactsTile(props: { node: string }) {
     () => ({ query: search() }),
     5 * 60_000,
   );
+  // Starred people first (the phone lists them by name).
+  const sorted = () => {
+    const all = people.items();
+    return [...all.filter((c) => c.starred), ...all.filter((c) => !c.starred)];
+  };
   const row = (c: Contact): JSX.Element => (
     <li class="phone-contact">
       <Avatar name={c.name} />
@@ -809,13 +1218,21 @@ export function PhoneContactsTile(props: { node: string }) {
               </span>
               <RowButton
                 icon="sms"
-                label={t("phone.textThem", { name: c.name })}
+                label={
+                  c.numbers.length > 1
+                    ? t("phone.textThemAt", { name: c.name, label: n.label || n.number })
+                    : t("phone.textThem", { name: c.name })
+                }
                 onClick={() => textNumber(props.node, n.number, c.name)}
               />
               <RowButton
                 icon="call"
                 tone="call"
-                label={t("phone.callThem", { name: c.name })}
+                label={
+                  c.numbers.length > 1
+                    ? t("phone.callThemAt", { name: c.name, label: n.label || n.number })
+                    : t("phone.callThem", { name: c.name })
+                }
                 onClick={() => void callNumber(props.node, n.number)}
               />
             </span>
@@ -840,6 +1257,10 @@ export function PhoneContactsTile(props: { node: string }) {
           }}
         />
         <Problem text={people.problem()} onRetry={() => void people.reload()} />
+        <Asking
+          node={props.node}
+          show={!people.problem() && people.loading() && people.items().length === 0}
+        />
         <Show
           when={
             !people.problem() &&
@@ -852,8 +1273,8 @@ export function PhoneContactsTile(props: { node: string }) {
             {search() ? t("phone.noMatch") : t("phone.noContacts")}
           </p>
         </Show>
-        <ul class="phone-list" aria-label={t("phone.contacts")}>
-          <For each={people.items()}>{row}</For>
+        <ul class="phone-list" aria-label={t("phone.contacts")} aria-busy={people.loading()}>
+          <For each={sorted()}>{row}</For>
         </ul>
         <Show when={people.next() !== null}>
           <button

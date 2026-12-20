@@ -421,6 +421,9 @@ pub struct AudioShare {
     opus_dec: Mutex<HashMap<String, (u32, super::opus_audio::Dec)>>,
     /// Source: the loss each sink said it saw (percent).
     their_loss: Mutex<HashMap<String, f32>>,
+    /// Source: QUIC's packet counts per sink at the start of the current
+    /// window: (when, lost, sent, loss percent over the last window).
+    quic_loss: Mutex<HashMap<String, (Instant, u64, u64, f32)>>,
     /// The route chosen here per device (read from `kv` once).
     routes: Mutex<HashMap<String, AudioRoute>>,
     /// The route each device said in its `audio_play`.
@@ -580,7 +583,13 @@ pub fn listen<P: Platform>(ctx: &NetCtx<P>, node: &str, on: bool) -> crate::Resu
         return Err(CoreError::NoLink("not connected yet: connecting".into()));
     }
     if on {
-        ctx.extras.audio.listening.lock().insert(node.to_string());
+        // A new listen (not a renewal) starts its counts from zero.
+        let fresh = ctx.extras.audio.listening.lock().insert(node.to_string());
+        if fresh {
+            if let Some(r) = ctx.extras.audio.rx.lock().get_mut(node) {
+                r.stats = AudioRxStats::default();
+            }
+        }
     }
     let me = ctx.identity.lock().node_id.clone();
     let mut msg = json!({ "type": "audio_play", "from": me, "on": on });
@@ -746,6 +755,9 @@ pub fn send_frame_to<P: Platform>(
     Ok(sent)
 }
 
+/// How long QUIC's loss count is taken over.
+const LOSS_WINDOW: Duration = Duration::from_secs(5);
+
 /// The loss (percent) to expect sending to `node`: the larger of what it
 /// said and QUIC's own count.
 fn loss_to<P: Platform>(ctx: &NetCtx<P>, node: &str) -> f32 {
@@ -757,10 +769,25 @@ fn loss_to<P: Platform>(ctx: &NetCtx<P>, node: &str) -> f32 {
         .get(node)
         .copied()
         .unwrap_or(0.0);
+    // QUIC counts since the connection began: use the last 5 s, so a bad
+    // minute long ago doesn't keep the encoder's FEC (and bitrate) up.
     let quic = ctx
         .quic
         .path_stats(node)
-        .and_then(|(_, lost, sent)| crate::transport::quality::loss_pct(lost, sent))
+        .map(|(_, lost, sent)| {
+            let now = Instant::now();
+            let mut m = ctx.extras.audio.quic_loss.lock();
+            let e = m.entry(node.to_string()).or_insert((now, lost, sent, 0.0));
+            if now.duration_since(e.0) >= LOSS_WINDOW || lost < e.1 || sent < e.2 {
+                let pct = crate::transport::quality::loss_pct(
+                    lost.saturating_sub(e.1),
+                    sent.saturating_sub(e.2),
+                )
+                .unwrap_or(0.0);
+                *e = (now, lost, sent, pct);
+            }
+            e.3
+        })
         .unwrap_or(0.0);
     said.max(quic)
 }
@@ -1083,6 +1110,11 @@ impl<P: Platform> ControlHandler<P> for AudioShareHandler {
                 }
                 let on = msg.json("on").as_bool().unwrap_or(false);
                 learned(ctx, &from, true, false);
+                // A stop forgets what the last listen said about the link.
+                if !on {
+                    a.their_route.lock().remove(&from);
+                    a.their_loss.lock().remove(&from);
+                }
                 if let Some(r) = msg.json("route").as_str() {
                     a.their_route
                         .lock()

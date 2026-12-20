@@ -51,7 +51,7 @@ impl IntoResponse for AppError {
             AppError::NotFound(m) => (StatusCode::NOT_FOUND, m),
             AppError::TooMany => (
                 StatusCode::TOO_MANY_REQUESTS,
-                "too many tries, wait a minute".to_string(),
+                "too many tries, try again later".to_string(),
             ),
             AppError::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
             AppError::Internal(m) => {

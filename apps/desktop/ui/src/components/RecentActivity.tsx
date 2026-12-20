@@ -5,7 +5,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "s
 import { listen } from "@tauri-apps/api/event";
 import { commands, type ActivityItem_Serialize as ActivityItem } from "../bindings";
 import { peerName } from "../lib/core";
-import { activityIcon, activityText } from "../lib/activity";
+import { activityFailed, activityIcon, activityText } from "../lib/activity";
 import { timeAgo } from "../lib/words";
 import { Icon, IconChip, type Tone } from "./Icon";
 import { t } from "../i18n";
@@ -24,14 +24,25 @@ export const KIND_TONE: Record<string, Tone> = {
 export function RecentActivity(props: { node?: string; limit?: number; onViewAll: () => void }) {
   const [items, setItems] = createSignal<ActivityItem[] | null>(null);
   const limit = () => props.limit ?? 4;
+  // The "x min ago" words move on while the page stays open.
+  const [tick, setTick] = createSignal(0);
   const load = () =>
     commands
       .activityFeed({ node: props.node ?? null, kinds: null, text: null, before_ts: null, before_id: null, limit: limit() })
       .then((p) => setItems(p.items.slice(0, limit())), () => setItems([]));
   createEffect(on(() => props.node, load));
   onMount(() => {
+    // activity-changed only comes for links, calls and rings; files, clips and
+    // messages are picked up by the slow reload.
     const off = listen("activity-changed", load);
-    onCleanup(() => off.then((f) => f()).catch(() => {}));
+    const every = window.setInterval(() => {
+      setTick((n) => n + 1);
+      if (!document.hidden) void load();
+    }, 30_000);
+    onCleanup(() => {
+      window.clearInterval(every);
+      off.then((f) => f()).catch(() => {});
+    });
   });
   return (
     <section class="tile dash-card" aria-labelledby="recent-activity">
@@ -54,10 +65,10 @@ export function RecentActivity(props: { node?: string; limit?: number; onViewAll
         <ul class="dash-feed">
           <For each={items()}>
             {(a) => (
-              <li>
+              <li classList={{ "tone-error": activityFailed(a) }}>
                 <IconChip name={activityIcon(a)} tone={KIND_TONE[a.kind] ?? "cyan"} />
                 <span class="dash-feed-text">{activityText(a, a.node ? peerName(a.node) : "")}</span>
-                <span class="muted small dash-feed-time">{timeAgo(a.ts ?? 0)}</span>
+                <span class="muted small dash-feed-time">{(tick(), timeAgo(a.ts ?? 0))}</span>
               </li>
             )}
           </For>

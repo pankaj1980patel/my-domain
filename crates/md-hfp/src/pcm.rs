@@ -14,8 +14,11 @@ use std::sync::Mutex;
 pub type Sink = Box<dyn FnMut(&[f32]) + Send>;
 
 /// The microphone queue's limit, in milliseconds: more than this waiting
-/// means the microphone runs ahead of the link; the oldest goes.
-const MIC_MAX_MS: u32 = 120;
+/// means the microphone runs ahead of the link. Over it, the queue is cut
+/// to [`MIC_KEEP_MS`] (a short skip, not a standing delay).
+const MIC_MAX_MS: u32 = 40;
+/// What a trimmed microphone queue keeps (the newest).
+const MIC_KEEP_MS: u32 = 20;
 
 pub struct ScoPcm {
     rate: u32,
@@ -49,8 +52,11 @@ impl ScoPcm {
         let cap = (self.rate * MIC_MAX_MS / 1000) as usize;
         if let Ok(mut q) = self.mic.lock() {
             q.extend(samples.iter().copied());
-            let extra = q.len().saturating_sub(cap);
-            q.drain(..extra);
+            if q.len() > cap {
+                let keep = (self.rate * MIC_KEEP_MS / 1000) as usize;
+                let extra = q.len() - keep;
+                q.drain(..extra);
+            }
         }
     }
 
@@ -118,8 +124,8 @@ mod tests {
         let pcm = ScoPcm::new(8000);
         pcm.push_mic(&[0.0; 5000]);
         pcm.push_mic(&[0.5; 960]);
-        // 120 ms at 8 kHz = 960 samples: only the newest are left.
-        let out = pcm.to_air(960 * 2);
+        // Over 40 ms (320 samples at 8 kHz): cut to the newest 20 ms (160).
+        let out = pcm.to_air(160 * 2);
         assert!(out.chunks(2).all(|b| b == [0x00, 0x40]));
         assert_eq!(pcm.to_air(2), vec![0, 0]);
     }

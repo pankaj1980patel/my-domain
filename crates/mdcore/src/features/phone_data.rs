@@ -16,6 +16,13 @@
 //!  - `contacts`: people with a phone number (`query`, `offset`, `limit`);
 //!  - `sms_send`: send a text (`to`, `body`); `items` is empty on success.
 //!
+//!   phone_data_changed { from }                       phone → asker
+//!
+//! The phone says this when its texts, calls or contacts changed (the host
+//! debounces), to the devices allowed `phone` *always* that have a live
+//! link; they ask again for what they show. A computer that has seen one
+//! from a phone stops polling it; an older phone never sends it.
+//!
 //! Only from a device allowed `phone` here (`features::perms`): one that
 //! isn't is answered "not allowed" and the owner is asked (Allow once /
 //! Always / Don't allow). A device whose host never said it has these
@@ -38,14 +45,25 @@ use super::perms::Perm;
 use super::{ControlHandler, ControlMsg};
 
 /// What can be asked for.
-pub const KINDS: [&str; 5] = ["sms_threads", "sms_thread", "call_log", "contacts", "sms_send"];
+pub const KINDS: [&str; 5] = [
+    "sms_threads",
+    "sms_thread",
+    "call_log",
+    "contacts",
+    "sms_send",
+];
 /// Most items in one page.
 pub const MAX_PAGE: u64 = 200;
 /// Most bytes of items in one answer (a frame must fit any link).
 pub const MAX_REPLY: usize = 512 * 1024;
-/// Longest text sent (a few SMS parts' worth more is still one message to
-/// the phone, which splits it).
+/// Longest text sent, in characters (a few SMS parts' worth more is still
+/// one message to the phone, which splits it). Characters, not bytes: a
+/// Hindi or emoji text is as long as it looks.
 pub const MAX_SMS: usize = 2000;
+/// Texts one computer may send through a phone: at most this many...
+const SMS_BURST: usize = 10;
+/// ...in this long.
+const SMS_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
 /// Longest phone number or contact search.
 const MAX_FIELD: usize = 64;
 
@@ -53,6 +71,23 @@ const MAX_FIELD: usize = 64;
 #[derive(Default)]
 pub struct PhoneData {
     pub enabled: AtomicBool,
+    /// When each computer last sent a text (newest last), for the rate limit.
+    sent: std::sync::Mutex<std::collections::HashMap<String, Vec<std::time::Instant>>>,
+}
+
+impl PhoneData {
+    /// May `node` send another text now? Counts it if so.
+    fn may_send(&self, node: &str) -> bool {
+        let now = std::time::Instant::now();
+        let mut all = self.sent.lock().unwrap_or_else(|e| e.into_inner());
+        let times = all.entry(node.to_string()).or_default();
+        times.retain(|t| now.duration_since(*t) < SMS_WINDOW);
+        if times.len() >= SMS_BURST {
+            return false;
+        }
+        times.push(now);
+        true
+    }
 }
 
 fn me<P: Platform>(ctx: &NetCtx<P>) -> String {
@@ -90,7 +125,7 @@ pub fn clean_args(what: &str, args: &Value) -> Option<Value> {
         "sms_send" => {
             let to = field(&args["to"]).filter(|t| is_number(t))?;
             let body = args["body"].as_str()?;
-            if body.trim().is_empty() || body.len() > MAX_SMS {
+            if body.trim().is_empty() || body.chars().count() > MAX_SMS {
                 return None;
             }
             json!({ "to": to, "body": body })
@@ -112,8 +147,7 @@ pub fn is_id(id: &str) -> bool {
 /// short sender name some services use (letters and digits).
 pub fn is_number(n: &str) -> bool {
     n.chars().any(|c| c.is_ascii_alphanumeric())
-        && n
-            .chars()
+        && n.chars()
             .all(|c| c.is_ascii_alphanumeric() || " +-().#*".contains(c))
 }
 
@@ -125,13 +159,30 @@ pub fn get<P: Platform>(
     what: &str,
     args: &Value,
 ) -> crate::Result<String> {
-    let args = clean_args(what, args)
-        .ok_or_else(|| crate::error::CoreError::InvalidInput(format!("can't ask for {what} like that")))?;
+    let args = clean_args(what, args).ok_or_else(|| {
+        crate::error::CoreError::InvalidInput(format!("can't ask for {what} like that"))
+    })?;
     let req = crate::transport::outbox::new_id();
     let m = json!({ "type": "phone_data_get", "from": me(ctx), "req": req, "what": what, "args": args });
     let name = ctx.identity.lock().name.clone();
     crate::transport::send_payload(ctx, &name, node, &m.to_string())?;
     Ok(req)
+}
+
+/// The phone's data changed: tell every device allowed `phone` always, over
+/// its live link (never the outbox: a late note is no use).
+pub fn changed<P: Platform>(ctx: &NetCtx<P>) {
+    if !ctx.extras.phone_data.enabled.load(Ordering::Relaxed) {
+        return;
+    }
+    let nodes: Vec<String> = ctx.peers.lock().keys().cloned().collect();
+    let m = json!({ "type": "phone_data_changed", "from": me(ctx) }).to_string();
+    let name = ctx.identity.lock().name.clone();
+    for node in nodes {
+        if super::perms::always(ctx, Perm::Phone, &node) && crate::transport::is_live(ctx, &node) {
+            let _ = crate::transport::send_payload(ctx, &name, &node, &m);
+        }
+    }
 }
 
 /// Answer request `req` from `to` (the host's items, already JSON).
@@ -180,12 +231,24 @@ pub struct PhoneDataHandler;
 
 impl<P: Platform> ControlHandler<P> for PhoneDataHandler {
     fn kinds(&self) -> &'static [&'static str] {
-        &["phone_data_get", "phone_data"]
+        &["phone_data_get", "phone_data", "phone_data_changed"]
     }
 
     fn handle(&self, ctx: &NetCtx<P>, msg: &ControlMsg) {
         let from = msg.sender();
         if !super::known(ctx, &from) {
+            return;
+        }
+        if msg.kind() == "phone_data_changed" {
+            // The window asks again (`what` "changed": no request behind it).
+            ctx.sink.emit(CoreEvent::PhoneData {
+                from,
+                req: "changed".into(),
+                what: "changed".into(),
+                items: Value::Array(vec![]),
+                next: None,
+                error: None,
+            });
             return;
         }
         let what = msg.str("what");
@@ -209,7 +272,15 @@ impl<P: Platform> ControlHandler<P> for PhoneDataHandler {
                 let Some(args) = clean_args(&what, &msg.json("args")) else {
                     return no("bad request");
                 };
-                ctx.sink.emit(CoreEvent::PhoneDataRequest { from, req, what, args });
+                if what == "sms_send" && !ctx.extras.phone_data.may_send(&from) {
+                    return no("too_many");
+                }
+                ctx.sink.emit(CoreEvent::PhoneDataRequest {
+                    from,
+                    req,
+                    what,
+                    args,
+                });
             }
             "phone_data" => {
                 let items = match msg.json("items") {
@@ -239,18 +310,45 @@ mod tests {
         let a = clean_args("sms_threads", &json!({ "limit": 9999, "evil": 1 })).unwrap();
         assert_eq!(a, json!({ "offset": 0, "limit": MAX_PAGE }));
         assert!(clean_args("sms_thread", &json!({ "thread": "../x" })).is_none());
-        assert_eq!(clean_args("sms_thread", &json!({ "thread": "42" })).unwrap()["thread"], "42");
+        assert_eq!(
+            clean_args("sms_thread", &json!({ "thread": "42" })).unwrap()["thread"],
+            "42"
+        );
         assert!(clean_args("unknown", &json!({})).is_none());
         assert_eq!(clean_args("contacts", &json!({})).unwrap()["query"], "");
     }
 
     #[test]
     fn a_text_needs_a_number_and_words() {
-        assert!(clean_args("sms_send", &json!({ "to": "+91 98765-43210", "body": "hi" })).is_some());
+        assert!(clean_args(
+            "sms_send",
+            &json!({ "to": "+91 98765-43210", "body": "hi" })
+        )
+        .is_some());
         assert!(clean_args("sms_send", &json!({ "to": "VM-HDFCBK", "body": "hi" })).is_some());
         assert!(clean_args("sms_send", &json!({ "to": "+91", "body": "  " })).is_none());
         assert!(clean_args("sms_send", &json!({ "to": "a;b", "body": "hi" })).is_none());
-        assert!(clean_args("sms_send", &json!({ "to": "123", "body": "x".repeat(MAX_SMS + 1) })).is_none());
+        assert!(clean_args(
+            "sms_send",
+            &json!({ "to": "123", "body": "x".repeat(MAX_SMS + 1) })
+        )
+        .is_none());
         assert!(clean_args("sms_send", &json!({ "to": "12\n3", "body": "hi" })).is_none());
+        // Counted in characters: 1500 Hindi letters (4500 bytes) are fine.
+        assert!(clean_args(
+            "sms_send",
+            &json!({ "to": "123", "body": "अ".repeat(1500) })
+        )
+        .is_some());
+    }
+
+    #[test]
+    fn a_computer_may_send_only_so_many_texts() {
+        let p = PhoneData::default();
+        for _ in 0..SMS_BURST {
+            assert!(p.may_send("a"));
+        }
+        assert!(!p.may_send("a"));
+        assert!(p.may_send("b"));
     }
 }

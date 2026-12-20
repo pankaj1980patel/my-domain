@@ -244,6 +244,42 @@ fn run_ladder<P: Platform>(
     }
 }
 
+/// The relay rung: open the relay socket, route `node_id` through it, offer
+/// the relay to the peer (a signal, which also wakes a sleeping phone) and
+/// greet it; then wait for its answer.
+fn relay_rung<P: Platform>(
+    ctx: &NetCtx<P>,
+    server_url: &Arc<Mutex<Option<String>>>,
+    token: &Arc<Mutex<Option<String>>>,
+    node_id: &str,
+    emit: &(dyn Fn(&str, Option<String>) + Sync),
+) {
+    let target = relay_target(ctx, server_url, token);
+    if target.is_none() {
+        links_map::tried(ctx, node_id, "relay", "signed_out");
+    }
+    let Some((url, tok)) = target else {
+        return;
+    };
+    emit("relay", None);
+    let opened = transport::relay::ensure_relay(ctx, &url, &tok);
+    if let Err(e) = &opened {
+        links_map::tried(ctx, node_id, "relay", links_map::relay_reason(e));
+    }
+    if opened.is_ok() {
+        transport::relay::add_relay_link(ctx, node_id);
+        let sid = uuid::Uuid::new_v4().to_string();
+        let _ = send_signal_via(server_url, token, ctx, node_id, &Signal::RelayOffer { sid });
+        transport::relay::send_hello(ctx, node_id);
+        if !wait_live(ctx, node_id, 8000) {
+            diag::note(ctx, node_id, "relay_no_answer", None);
+            links_map::tried(ctx, node_id, "relay", "peer_offline");
+        }
+    } else {
+        diag::note(ctx, node_id, "relay_unreachable", None);
+    }
+}
+
 fn ladder_once<P: Platform>(
     ctx: NetCtx<P>,
     server_url: Arc<Mutex<Option<String>>>,
@@ -325,9 +361,22 @@ fn ladder_once<P: Platform>(
         let start = std::time::Instant::now();
         let deadline = start + QUICK_WAIT;
         let mut signaled = !rungs.signaled_quic;
+        // The relay rung runs beside the quick ones (not after them): a
+        // cold-woken phone then has its relay socket and the offer by the
+        // time the push has woken it, instead of 3 s or more later.
+        let relay_started = std::sync::atomic::AtomicBool::new(false);
         while std::time::Instant::now() < deadline {
             if transport::is_direct(&ctx, &node_id) {
                 return true;
+            }
+            if rungs.relay
+                && start.elapsed() >= HEAD_START
+                && !is_live(&ctx, &node_id)
+                && !relay_started.swap(true, Ordering::AcqRel)
+            {
+                let (ctx, server_url, token, node_id, emit) =
+                    (&ctx, &server_url, &token, &node_id, &emit);
+                quick.push(s.spawn(move || relay_rung(ctx, server_url, token, node_id, emit)));
             }
             let rung0_done = quick.iter().all(|h| h.is_finished());
             if !signaled && (rung0_done || start.elapsed() >= HEAD_START) {
@@ -354,37 +403,14 @@ fn ladder_once<P: Platform>(
         // rungs failed, messages flow through the relay right away, while
         // signaled QUIC, hole punching and WebRTC keep trying to upgrade the
         // link in the background (a direct link replaces the relayed one
-        // when it comes up).
-        if rungs.relay && !is_live(&ctx, &node_id) {
-            let target = relay_target(&ctx, &server_url, &token);
-            if target.is_none() {
-                links_map::tried(&ctx, &node_id, "relay", "signed_out");
-            }
-            if let Some((url, tok)) = target {
-                emit("relay", None);
-                let opened = transport::relay::ensure_relay(&ctx, &url, &tok);
-                if let Err(e) = &opened {
-                    links_map::tried(&ctx, &node_id, "relay", links_map::relay_reason(e));
-                }
-                if opened.is_ok() {
-                    transport::relay::add_relay_link(&ctx, &node_id);
-                    let sid = uuid::Uuid::new_v4().to_string();
-                    let _ = send_signal_via(
-                        &server_url,
-                        &token,
-                        &ctx,
-                        &node_id,
-                        &Signal::RelayOffer { sid },
-                    );
-                    transport::relay::send_hello(&ctx, &node_id);
-                    if !wait_live(&ctx, &node_id, 8000) {
-                        diag::note(&ctx, &node_id, "relay_no_answer", None);
-                        links_map::tried(&ctx, &node_id, "relay", "peer_offline");
-                    }
-                } else {
-                    diag::note(&ctx, &node_id, "relay_unreachable", None);
-                }
-            }
+        // when it comes up). Normally it was started in the loop above,
+        // `HEAD_START` in, beside the quick rungs; this is for when they
+        // all finished sooner.
+        if rungs.relay
+            && !is_live(&ctx, &node_id)
+            && !relay_started.swap(true, Ordering::AcqRel)
+        {
+            relay_rung(&ctx, &server_url, &token, &node_id, &emit);
         }
         for h in quick {
             let _ = h.join();

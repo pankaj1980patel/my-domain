@@ -440,6 +440,11 @@ impl Transfers {
         e.stage = (!item.finished()).then(|| item.state.clone());
     }
 
+    /// Forget one finished transfer (a failed one that was sent again).
+    pub fn forget(&mut self, id: &str) {
+        self.list.retain(|e| e.id != id || !e.finished());
+    }
+
     /// Forget every finished transfer.
     pub fn clear_finished(&mut self) {
         self.list.retain(|e| !e.finished());
@@ -772,13 +777,27 @@ pub fn transfer_retry(
 ) -> Result<String, CoreError> {
     let entry = history.inner.lock().ok().and_then(|t| t.get(&id).cloned());
     match engine.retry_file(&id) {
-        Ok(new) => Ok(new),
+        Ok(new) => {
+            // The core made a new transfer and forgot the failed one: drop
+            // its row too, or a second click would send the file again.
+            if new != id {
+                update(&app, |t, _| {
+                    t.forget(&id);
+                    true
+                });
+            }
+            Ok(new)
+        }
         // A file sent before this run (the core forgot it): from its path.
         Err(e) => match entry {
             Some(x) if !x.incoming && x.kind.is_none() && x.link.is_none() => {
                 let path = x.path.filter(|p| Path::new(p).is_file()).ok_or(e)?;
                 let new = engine.send_file(&x.node_id, &path)?;
                 on_sending(&app, &new, &x.node_id, &path);
+                update(&app, |t, _| {
+                    t.forget(&id);
+                    true
+                });
                 Ok(new)
             }
             _ => Err(e),
@@ -790,12 +809,13 @@ pub fn transfer_retry(
 /// batch's id and how many files it holds.
 #[tauri::command]
 #[specta::specta]
-pub fn send_batch(
+pub async fn send_batch(
     node_id: String,
     paths: Vec<String>,
-    engine: State<crate::Eng>,
+    app: AppHandle,
 ) -> Result<BatchStarted, CoreError> {
-    let b = engine.send_batch(&node_id, &paths)?;
+    // Walking a big folder must not freeze the window.
+    let b = crate::off_ui(move || app.state::<crate::Eng>().send_batch(&node_id, &paths)).await?;
     Ok(BatchStarted {
         id: b.id,
         count: b.count.min(u64::from(u32::MAX)) as u32,
@@ -1040,6 +1060,17 @@ mod tests {
         assert!(t.get("t1").is_some(), "the other transfer is kept");
         let files = t.listed().iter().filter(|e| e.batch.is_some()).count();
         assert_eq!(files, MAX_BATCH_FILES);
+    }
+
+    #[test]
+    fn a_retried_failed_row_is_forgotten_but_not_one_under_way() {
+        let mut t = Transfers::default();
+        t.failed("old", "p", "a.txt", false, "boom", 1.0);
+        t.progress("live", "p", "b", 1, 2, false, false, None, 2.0);
+        t.forget("old");
+        t.forget("live");
+        let ids: Vec<String> = t.listed().into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, ["live"]);
     }
 
     #[test]

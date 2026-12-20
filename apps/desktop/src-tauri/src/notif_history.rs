@@ -62,11 +62,18 @@ pub struct HistoryPage {
     pub apps: Vec<String>,
 }
 
-/// Keep `entry` first in `list`, dropping an older one with the same device
-/// and key, and the oldest past `max`.
+/// Keep `entry` first in `list`, dropping an older one that is a plain
+/// repeat (same device, key, title and text), and the oldest past `max`.
+/// A chat keeps one key for every message, so a new message under the same
+/// key is kept as its own entry: the earlier ones are what people look for.
 pub fn record(list: &mut Vec<HistoryEntry>, entry: HistoryEntry, max: usize) {
     if let Some(key) = &entry.key {
-        list.retain(|e| !(e.from == entry.from && e.key.as_ref() == Some(key)));
+        list.retain(|e| {
+            !(e.from == entry.from
+                && e.key.as_ref() == Some(key)
+                && e.title == entry.title
+                && e.body == entry.body)
+        });
     }
     list.insert(0, entry);
     list.truncate(max);
@@ -205,7 +212,7 @@ impl NotifHistory {
         });
     }
 
-    fn save_now(&self) {
+    pub fn save_now(&self) {
         let Some(path) = &self.path else {
             return;
         };
@@ -219,6 +226,13 @@ impl NotifHistory {
         if let Err(e) = write_atomic(path, &json) {
             eprintln!("[history] couldn't save the notification history: {e}");
         }
+    }
+}
+
+/// Write the history now (quitting, so the last few seconds aren't lost).
+pub fn flush(app: &AppHandle) {
+    if let Some(h) = app.try_state::<NotifHistory>() {
+        h.save_now();
     }
 }
 
@@ -266,8 +280,8 @@ pub fn on_notification(
             id,
             from: from.to_string(),
             app: source.to_string(),
-            title: title.to_string(),
-            body: body.to_string(),
+            title: title.chars().take(256).collect(),
+            body: body.chars().take(4096).collect(),
             key: key.filter(|k| !k.is_empty()).map(str::to_string),
             ts: now_ms(),
             dismissed: false,
@@ -423,7 +437,7 @@ mod tests {
     }
 
     #[test]
-    fn an_update_replaces_the_same_notification() {
+    fn a_repeat_replaces_but_a_new_message_is_kept() {
         let mut list = Vec::new();
         record(&mut list, entry(1, "p", "Chat", "1 message", Some("k")), 10);
         record(&mut list, entry(2, "p", "Mail", "news", Some("m")), 10);
@@ -434,11 +448,15 @@ mod tests {
             entry(4, "p", "Chat", "2 messages", Some("k")),
             10,
         );
+        // A repeat of the same text replaces the older one.
+        let mut again = entry(7, "p", "Chat", "2 messages", Some("k"));
+        again.body = "body 4".into();
+        record(&mut list, again, 10);
         // Without a key, nothing is replaced.
         record(&mut list, entry(5, "p", "Chat", "plain", None), 10);
         record(&mut list, entry(6, "p", "Chat", "plain", None), 10);
         let ids: Vec<u32> = list.iter().map(|e| e.id).collect();
-        assert_eq!(ids, [6, 5, 4, 3, 2]);
+        assert_eq!(ids, [6, 5, 7, 3, 2, 1]);
     }
 
     #[test]

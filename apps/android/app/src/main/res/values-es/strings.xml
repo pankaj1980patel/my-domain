@@ -286,7 +286,7 @@
     <string name="settings_language_hint">my-domain usa el idioma de tu teléfono si está disponible. Para usar otro solo en esta app, elígelo aquí.</string>
     <string name="settings_language_hint_old">my-domain usa el idioma de tu teléfono si está disponible. Los temas de ayuda están en inglés por ahora.</string>
     <!-- Themes: the brand kit's five palettes (docs/design/theme.md) -->
-    <string name="theme_cosmic_blue_desc">El aspecto de la marca: azul marino intenso y azul vivo</string>
+    <string name="theme_cosmic_blue_desc">Carbón neutro, cómodo para la vista</string>
     <string name="theme_light_desc">Luminoso y ligero</string>
 
     <!-- Connection status (core/Words.kt) -->

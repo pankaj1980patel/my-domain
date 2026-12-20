@@ -12,7 +12,8 @@ import {
   type Onboarding_Serialize,
   type Step,
 } from "../bindings";
-import { peerName, unwrap } from "./core";
+import { peerName, state, unwrap } from "./core";
+import { loadAllVerified } from "./verify";
 import { humanSize } from "./words";
 import { t, type Key } from "../i18n";
 import { en } from "../i18n/en";
@@ -30,7 +31,9 @@ export const STEPS: Step[] = ["name", "devices", "features", "permissions", "con
 const [report, setReport] = createSignal<HealthReport | null>(null);
 const [running, setRunning] = createSignal(false);
 const [ranAt, setRanAt] = createSignal(0);
-export { report, running, ranAt };
+const [healthError, setHealthError] = createSignal("");
+let serverAt = 0;
+export { report, running, ranAt, healthError };
 
 /** Run the check. `server` asks the server too (a few seconds). */
 export async function runHealth(server = true): Promise<HealthReport | null> {
@@ -47,12 +50,22 @@ export async function runHealth(server = true): Promise<HealthReport | null> {
     }
     setReport(r);
     setRanAt(Date.now());
+    setHealthError("");
+    if (server) serverAt = Date.now();
+    loadAllVerified(state.peers.map((x) => x.node_id));
     return r;
-  } catch {
+  } catch (e) {
+    setHealthError(String(e instanceof Error ? e.message : e));
     return null;
   } finally {
     setRunning(false);
   }
+}
+
+/** Ask the server again when its line is older than 30 s (the Health page
+ *  opening, the network coming back). */
+export function refreshServerIfStale(): void {
+  if (!running() && Date.now() - serverAt > 30_000) void runHealth(true);
 }
 
 /** Red lines now (the sidebar and Home badge). */
@@ -87,8 +100,12 @@ export function watchHealth(): () => void {
   );
   // Back from System Settings or a prompt: permissions may have changed.
   window.addEventListener("focus", quick);
+  // The network is back: a red "server unreachable" may be stale.
+  const online = () => void runHealth(true);
+  window.addEventListener("online", online);
   return () => {
     window.removeEventListener("focus", quick);
+    window.removeEventListener("online", online);
     clearInterval(timer);
     if (soon) clearTimeout(soon);
     for (const off of offs) off.then((f) => f(), () => {});

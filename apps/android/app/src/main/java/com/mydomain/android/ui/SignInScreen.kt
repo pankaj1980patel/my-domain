@@ -174,7 +174,6 @@ fun SignInScreen(prefs: SharedPreferences) {
                 modifier = Modifier.size(112.dp).offset(x = if (T.isLight) 0.dp else (-14).dp),
             )
             Wordmark()
-            Tagline()
             Text(
                 stringResource(
                     when {

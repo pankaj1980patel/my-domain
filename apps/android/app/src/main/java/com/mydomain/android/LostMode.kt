@@ -22,6 +22,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,7 +95,10 @@ object LostMode {
 
     /** `lost: true` in the status while it's on. */
     fun state(ctx: Context, o: JSONObject) {
-        if (isOn(ctx)) o.put("lost", true)
+        if (isOn(ctx)) {
+            o.put("lost", true)
+            message(ctx).takeIf { it.isNotEmpty() }?.let { o.put("lost_message", it) }
+        }
     }
 
     /** Another device's `lost` action. `on` is required, so an empty
@@ -107,8 +111,8 @@ object LostMode {
             return true
         }
         val message = (if (args.isNull("message")) "" else args.optString("message")).trim().take(MAX_MESSAGE)
-        val contact = (if (args.isNull("contact")) "" else args.optString("contact")).filter { it.isDigit() || it in "+*#" }
-        if (contact.length > MAX_CONTACT) return false
+        // A number too long is cut, so lost mode still starts.
+        val contact = (if (args.isNull("contact")) "" else args.optString("contact")).filter { it.isDigit() || it in "+*#" }.take(MAX_CONTACT)
         prefs(app).edit()
             .putBoolean(KEY_ON, true)
             .putString(KEY_MESSAGE, message)
@@ -289,7 +293,22 @@ class LostModeActivity : ComponentActivity() {
             }
             return
         }
+        // Not locked (the phone was handed over unlocked, or the app is on
+        // screen): with a PIN, pattern or password set, ask for it anyway, so
+        // whoever holds the phone can't switch lost mode off with a tap.
+        if (km != null && km.isDeviceSecure) {
+            val ask = km.createConfirmDeviceCredentialIntent(null, null)
+            if (ask != null) {
+                confirm.launch(ask)
+                return
+            }
+        }
         turnOff()
+    }
+
+    /** The PIN, pattern or password prompt of [found]. */
+    private val confirm = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) turnOff()
     }
 
     private fun turnOff() {
@@ -351,8 +370,13 @@ private fun LostScreen(message: String, contact: String, onCall: () -> Unit, onF
  */
 class LostModeBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) runCatching { NoteReminders.check(context.applicationContext) }
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) runCatching { TimerAlarms.check(context.applicationContext) }
+        // Exported for the system's boot broadcasts, so another app can send
+        // a fake one: the boot work runs once per boot only.
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            if (!BootGuard.firstThisBoot(context, "lostmode_boot")) return
+            runCatching { NoteReminders.check(context.applicationContext) }
+            runCatching { TimerAlarms.check(context.applicationContext) }
+        }
         if (!LostMode.isOn(context)) return
         when (intent.action) {
             Intent.ACTION_LOCKED_BOOT_COMPLETED -> LostMode.show(context, false)

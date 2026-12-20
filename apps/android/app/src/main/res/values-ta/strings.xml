@@ -286,7 +286,7 @@
     <string name="settings_language_hint">உங்கள் ஃபோனின் மொழி கிடைத்தால், my-domain அதையே பயன்படுத்தும். இந்த ஆப்பிற்கு மட்டும் வேறு மொழி வேண்டுமெனில், இங்கே தேர்வுசெய்யவும்.</string>
     <string name="settings_language_hint_old">உங்கள் ஃபோனின் மொழி கிடைத்தால், my-domain அதையே பயன்படுத்தும். உதவித் தலைப்புகள் தற்போது ஆங்கிலத்தில் உள்ளன.</string>
     <!-- Themes: the brand kit's five palettes (docs/design/theme.md) -->
-    <string name="theme_cosmic_blue_desc">பிராண்ட் தோற்றம்: அடர் கடற்படை நீலம், பளிச்சிடும் நீலம்</string>
+    <string name="theme_cosmic_blue_desc">மென்மையான கரி நிறம், கண்களுக்கு இதமானது</string>
     <string name="theme_light_desc">பிரகாசமும் காற்றோட்டமும்</string>
 
     <!-- Connection status (core/Words.kt) -->

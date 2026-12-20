@@ -310,7 +310,7 @@ private fun Report(d: JSONObject, name: String) {
     }
     val color = when {
         link == null -> T.danger
-        !link.optBoolean("direct") -> T.warning
+        !link.optBoolean("direct") -> T.text2
         else -> T.success
     }
     Text(line, Modifier.announce(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = color)

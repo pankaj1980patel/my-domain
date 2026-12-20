@@ -65,6 +65,8 @@ fun CommandsTile(node: String, name: String) {
                     if (via == "queued") ctx.getString(R.string.run_queued, name)
                     else ctx.getString(R.string.run_asked, name, what)
                 )
+                // Not reachable: it runs when it is back, nothing to wait for.
+                if (via == "queued") return@launch
                 val started = System.currentTimeMillis()
                 while (true) {
                     val last = Core.deviceStatus[node]?.lastRun
@@ -91,6 +93,7 @@ fun CommandsTile(node: String, name: String) {
 
     Tile(title = stringResource(R.string.run_title)) {
         Muted(stringResource(R.string.run_hint, name))
+        if (commands.isEmpty()) Muted(stringResource(R.string.run_none, name))
         commands.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.name, style = MaterialTheme.typography.bodyMedium, color = T.text, modifier = Modifier.weight(1f))

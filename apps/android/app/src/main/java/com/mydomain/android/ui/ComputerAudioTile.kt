@@ -22,10 +22,14 @@ fun ComputerAudioTile(node: String, name: String, fromPhone: Boolean = false) {
                     else stringResource(if (fromPhone) R.string.paudio_hear_waiting else R.string.caudio_tile_waiting, name),
                     Modifier.announce(),
                 )
+                GhostButton(
+                    stringResource(if (ComputerAudio.flowing) R.string.audio_stop else R.string.audio_cancel),
+                    { ComputerAudio.stop() },
+                    icon = R.drawable.ic_lucide_x,
+                )
                 NearbyMediaBadge(node)
                 ViaBluetoothBadge(node)
-                ComputerAudioDetails()
-                GhostButton(stringResource(R.string.audio_stop), { ComputerAudio.stop() })
+                if (ComputerAudio.flowing) ComputerAudioDetails()
             }
             else -> {
                 Muted(
@@ -33,7 +37,10 @@ fun ComputerAudioTile(node: String, name: String, fromPhone: Boolean = false) {
                     else stringResource(if (fromPhone) R.string.paudio_hear_body else R.string.caudio_tile_body, name),
                 )
                 ComputerAudio.lastStop?.let { Muted(it, Modifier.announce()) }
-                SoftButton(stringResource(R.string.caudio_tile_start, name), { ComputerAudio.playHere(ctx, node) })
+                SoftButton(
+                    stringResource(R.string.caudio_tile_start, name), { ComputerAudio.playHere(ctx, node) },
+                    icon = R.drawable.ic_lucide_volume_2,
+                )
             }
         }
         AudioRoutePicker(node)

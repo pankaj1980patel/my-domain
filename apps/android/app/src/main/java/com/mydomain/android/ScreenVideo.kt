@@ -32,11 +32,37 @@ class ScreenVideo private constructor(
     @Volatile private var config: ByteArray? = null
     @Volatile private var released = false
     private var lastKeyAsk = 0L
+    private var lastAsk = 0L
+    private var askStreak = 0
+    private var lastRaise = 0L
+    @Volatile private var targetBps = 0
+    @Volatile private var curBps = 0
 
-    /** Make a key frame now (at most every [KEY_EVERY_MS]). */
+    /**
+     * Make a key frame now. Asks that keep coming (a viewer that can't
+     * keep up asks again and again) are answered less and less often
+     * (300 ms, 1 s, 2 s apart) and the bitrate goes down (x0.6, not under
+     * [MIN_BPS]): a storm of big key frames only makes the loss worse.
+     * It climbs back by 10% every [RAISE_EVERY_MS] with no asks.
+     */
+    @Synchronized
     fun keyFrame() {
         val now = System.currentTimeMillis()
-        if (released || now - lastKeyAsk < KEY_EVERY_MS) return
+        if (released) return
+        askStreak = if (now - lastAsk < STREAK_MS) askStreak + 1 else 0
+        lastAsk = now
+        val gap = when {
+            askStreak >= 4 -> 2_000L
+            askStreak >= 2 -> 1_000L
+            else -> KEY_EVERY_MS
+        }
+        if (askStreak >= 2 && curBps > MIN_BPS) {
+            val n = maxOf(MIN_BPS, (curBps * 0.6).toInt())
+            curBps = n
+            lastRaise = now
+            setBitrate(n)
+        }
+        if (now - lastKeyAsk < gap) return
         lastKeyAsk = now
         runCatching {
             codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
@@ -44,11 +70,28 @@ class ScreenVideo private constructor(
     }
 
     /** Change the bitrate without starting again (the quality asked for). */
+    @Synchronized
     fun bitrate(bps: Int) {
         if (released) return
+        targetBps = bps
+        curBps = bps
+        setBitrate(bps)
+    }
+
+    private fun setBitrate(bps: Int) {
         runCatching {
             codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps) })
         }
+    }
+
+    /** Clean running (no asks for a while): back up towards the quality chosen. */
+    @Synchronized
+    private fun maybeRaise() {
+        val now = System.currentTimeMillis()
+        if (released || curBps >= targetBps || now - lastAsk < RAISE_EVERY_MS || now - lastRaise < RAISE_EVERY_MS) return
+        lastRaise = now
+        curBps = minOf(targetBps, (curBps * 1.1).toInt() + 1)
+        setBitrate(curBps)
     }
 
     fun release() {
@@ -78,6 +121,7 @@ class ScreenVideo private constructor(
         } else null
         runCatching { codec.releaseOutputBuffer(index, false) }
         if (bytes == null) return
+        if (!isConfig) maybeRaise()
         if (isConfig) {
             config = bytes
             return
@@ -93,6 +137,10 @@ class ScreenVideo private constructor(
         /** A key frame at least this often anyway (seconds). */
         private const val KEY_INTERVAL_S = 4
         private const val KEY_EVERY_MS = 300L
+        /** Asks closer together than this are one storm. */
+        private const val STREAK_MS = 3_000L
+        private const val MIN_BPS = 400_000
+        private const val RAISE_EVERY_MS = 5_000L
 
         /** Bits a second for "low", "medium", "high". */
         fun bitrateFor(quality: String?): Int = when (quality) {
@@ -173,7 +221,11 @@ class ScreenVideo private constructor(
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 val surface = codec.createInputSurface()
                 // Before start: its first output is the SPS and PPS, kept for the key frames.
-                val v = ScreenVideo(codec, surface, w, h, fps, thread).also { self = it }
+                val v = ScreenVideo(codec, surface, w, h, fps, thread).also {
+                    it.targetBps = bitrate
+                    it.curBps = bitrate
+                    self = it
+                }
                 codec.start()
                 Log.i(TAG, "video: ${w}x$h, $fps fps, ${bitrate / 1000} kbit/s${if (cbr) ", CBR" else ""}")
                 return v

@@ -334,6 +334,14 @@ pub fn quick_panel_clips(limit: u32, app: AppHandle) -> Vec<ClipRecord> {
     crate::clip_history::recent(&app, limit.min(MAX_CLIPS) as usize)
 }
 
+/// Put a recent clip back on the clipboard the tray's way: a picture as the
+/// picture, text as text (the panel's own copy would put a picture's label).
+#[tauri::command]
+#[specta::specta]
+pub fn quick_panel_copy_clip(id: u32, app: AppHandle) {
+    crate::tray::copy_clip(&app, &id.to_string());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

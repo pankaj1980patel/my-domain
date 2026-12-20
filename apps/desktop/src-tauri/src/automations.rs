@@ -273,11 +273,7 @@ impl Automations {
             .app_config_dir()
             .ok()
             .map(|dir| FileKv::new(dir.join("automations.json")));
-        let list = kv
-            .as_ref()
-            .and_then(|kv| kv.get(KEY))
-            .and_then(|json| serde_json::from_str(&json).ok())
-            .unwrap_or_default();
+        let list = crate::commands_run::load_list(kv.as_ref(), KEY);
         Automations {
             kv,
             inner: Mutex::new(Inner {
@@ -624,8 +620,12 @@ pub fn add_automation(
 #[specta::specta]
 pub fn update_automation(
     automation: Automation,
+    app: AppHandle,
     state: State<Automations>,
 ) -> Result<Automation, CoreError> {
+    if automation.enabled {
+        crate::schedule::check_target(&app, &automation.node, &automation.action)?;
+    }
     state.update(automation)
 }
 

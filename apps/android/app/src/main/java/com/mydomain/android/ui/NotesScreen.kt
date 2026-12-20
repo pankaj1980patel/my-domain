@@ -254,7 +254,7 @@ private fun NoteRow(n: NoteItem, now: Long, upcoming: Boolean, onOpen: () -> Uni
 private fun ConflictTag() {
     Text(
         stringResource(R.string.notes_conflict_tag),
-        Modifier.background(T.warning.copy(alpha = 0.25f), MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 1.dp),
+        Modifier.background(T.warningSoft, MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 1.dp),
         style = MaterialTheme.typography.labelSmall, color = T.text, fontWeight = FontWeight.SemiBold,
     )
 }
@@ -396,7 +396,7 @@ private fun NoteEditor(startId: String?, onClose: () -> Unit, onCreated: (String
             val name = niceName(current.byName.ifEmpty { stringResource(R.string.notes_another_device) })
             val original = current.conflictOf?.let { Notes.byId[it] }
             Column(
-                Modifier.fillMaxWidth().background(T.warning.copy(alpha = 0.18f), MaterialTheme.shapes.small).padding(12.dp),
+                Modifier.fillMaxWidth().background(T.warningSoft, MaterialTheme.shapes.small).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ConflictTag()
@@ -558,7 +558,7 @@ private fun RemindSection(
     val due = at != null && !done && at <= now
     Column(
         Modifier.fillMaxWidth().background(
-            if (due) T.warning.copy(alpha = 0.18f) else T.border.copy(alpha = 0.25f), MaterialTheme.shapes.small,
+            if (due) T.warningSoft else T.border.copy(alpha = 0.25f), MaterialTheme.shapes.small,
         ).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

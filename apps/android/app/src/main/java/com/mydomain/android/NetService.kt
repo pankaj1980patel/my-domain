@@ -1,5 +1,6 @@
 package com.mydomain.android
 
+import com.mydomain.android.core.ClipboardSync
 import com.mydomain.android.core.NotificationIds
 import android.app.*
 import android.content.*
@@ -214,6 +215,7 @@ class NetService : Service() {
         // it's allowed), and the photo backup watches for new ones.
         ffi("setGalleryEnabled") { Core.engine()?.setGalleryEnabled(true) }
         ffi("setPhoneDataEnabled") { Core.engine()?.setPhoneDataEnabled(true) }
+        ffi("watchPhoneData") { PhoneData.watch(this) }
         // A computer's sound plays here (any Android: ComputerAudio.kt);
         // this phone's audio on a computer: Android 10 or later.
         ffi("setAudioRoles") { Core.engine()?.setAudioRoles(true, PhoneAudio.supported) }
@@ -700,6 +702,9 @@ class NetService : Service() {
         val stayHere = ClipPrivacy.keepHere(ClipPrivacy.isSensitive(clip.description), ClipPrivacy.hideConcealed(this))
         if (stayHere || text.startsWith("SYNC_IGNORE:")) return
         currentLocalClip = text
+        // A different copy than the one a device sent: that one may be
+        // copied and sent again later (the guard is only for the echo).
+        if (text != lastReceivedClipboard) lastReceivedClipboard = null
         // A copy made on this phone (not one we applied from a device,
         // nor a recent value copied again).
         val recopy = Core.consumeRecopy(text)
@@ -766,6 +771,16 @@ class NetService : Service() {
             // Reply to a pull we initiated: always apply (it was solicited).
             "clipboard_response" -> {
                 val content = json.optString("content")
+                val from = msg.optString("node_id").ifEmpty { json.optString("from") }
+                // Only an answer to a request of ours, soon after it: not an
+                // unasked one (that would overwrite this clipboard).
+                if (!ClipboardSync.takeAsked(from)) return
+                // Nothing there (empty, a picture, or a password it keeps):
+                // this clipboard stays as it is.
+                if (content.isBlank()) {
+                    Core.addActivity(getString(R.string.act_clipboard_empty, Core.peerName(from)), Tone.Warn)
+                    return
+                }
                 lastReceivedClipboard = content
                 updateLocalClipboard(content)
                 Core.recordClip(content, msg.optString("node_id").ifEmpty { json.optString("from") }.ifEmpty { null })
@@ -778,7 +793,9 @@ class NetService : Service() {
      *  (over the live link; the engine opens a QUIC link if there is none). */
     private fun sendClip(nodeId: String, json: String) {
         serviceScope.launch {
-            runCatching { Core.engine()?.send(nodeId, json) }
+            // Live link only: a clip held and replayed hours later would
+            // overwrite what was copied since.
+            runCatching { Core.engine()?.sendLive(nodeId, json) }
         }
     }
 
@@ -810,7 +827,7 @@ class NetService : Service() {
             }.toString()
             
             val engine = Core.engine() ?: return@launch
-            for (p in engine.peers()) runCatching { engine.send(p.nodeId, json) }
+            for (p in engine.peers()) runCatching { engine.sendLive(p.nodeId, json) }
         }
     }
 

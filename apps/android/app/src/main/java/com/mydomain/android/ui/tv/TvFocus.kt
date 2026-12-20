@@ -139,7 +139,7 @@ fun TvAdapt(content: @Composable () -> Unit) {
         content()
         return
     }
-    val ring = T.text
+    val ring = T.accent
     val glow = T.accent.copy(alpha = 0.45f)
     val indication = remember(ring, glow) { TvFocusIndication(ring, glow) }
     val d = LocalDensity.current

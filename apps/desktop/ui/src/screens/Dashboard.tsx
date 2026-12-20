@@ -6,7 +6,7 @@
 
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { commands } from "../bindings";
-import { peerIcon, peerName, state } from "../lib/core";
+import { lastSeenAgoS, peerIcon, peerName, state } from "../lib/core";
 import { t, tn } from "../i18n";
 import { problemCount } from "../lib/health";
 import { isVerified } from "../lib/verify";
@@ -244,7 +244,7 @@ function MainDevice(props: { node: string; pick: MenuItem[]; onOpen: (node: stri
   const s = () => linkStateOf(props.node);
   const live = () => isLive(s());
   const st = () => state.status[props.node];
-  const seen = () => state.presence[props.node]?.last_seen_ago_s;
+  const seen = () => lastSeenAgoS(props.node);
   const screen = () => props.onOpen(props.node, "remote", "screen");
   return (
     <section

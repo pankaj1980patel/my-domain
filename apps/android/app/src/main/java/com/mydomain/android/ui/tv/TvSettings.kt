@@ -78,7 +78,7 @@ fun TvSettingsScreen(
                         SoftCard(
                             Modifier.tvInitialFocus(g == group),
                             onClick = { selected = g.name },
-                            color = if (g == group) T.accentBg else T.surface,
+                            color = if (g == group) T.surfaceSelected else T.surface,
                             padding = androidx.compose.foundation.layout.PaddingValues(10.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

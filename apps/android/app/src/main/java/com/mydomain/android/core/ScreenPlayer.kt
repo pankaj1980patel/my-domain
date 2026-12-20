@@ -31,7 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object ScreenPlayer {
     private const val TAG = "ScreenPlayer"
-    private const val ASK_EVERY_MS = 300L
+    private const val ASK_EVERY_MS = 500L
     /** Frames waiting for the decoder past this many: it's behind, so
      *  they're dropped and it waits for a key frame. */
     private const val MAX_WAITING = 6
@@ -46,6 +46,13 @@ object ScreenPlayer {
 
     private val players = ConcurrentHashMap<String, Any>()
     private val askedAt = ConcurrentHashMap<String, Long>()
+    /** Asks made since the last key frame came (the wait grows with it). */
+    private val askStreak = ConcurrentHashMap<String, Int>()
+    /** Screens whose decoder is being made now. */
+    private val creating = ConcurrentHashMap.newKeySet<String>()
+    private val decoderMaker = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "screen-decoder-make").also { it.isDaemon = true }
+    }
     /** Screens being watched now: a frame from anyone else (one still on
      *  its way after Stop) starts no decoder. */
     private val watching = ConcurrentHashMap.newKeySet<String>()
@@ -70,19 +77,51 @@ object ScreenPlayer {
         var p = players[from] as Player?
         if (key) {
             if (p == null || p.failed || p.width != width || p.height != height) {
-                if (p != null) players.remove(from, p)
-                p?.release()
-                p = runCatching { Player(from, width, height) }
-                    .onFailure { Log.w(TAG, "no decoder for $from ${width}x$height", it) }
-                    .getOrNull() ?: return
-                players[from] = p
+                // A decoder takes tens of milliseconds to make: not on the
+                // core thread. Frames wait for it (a key frame starts it).
+                if (!creating.add(from)) return
+                decoderMaker.execute {
+                    try {
+                        if (from !in watching) return@execute
+                        val old = players[from] as Player?
+                        if (old != null) players.remove(from, old)
+                        old?.release()
+                        val n = runCatching { Player(from, width, height) }
+                            .onFailure { Log.w(TAG, "no decoder for $from ${width}x$height", it) }
+                            .getOrNull() ?: return@execute
+                        players[from] = n
+                        if (from !in watching) {
+                            players.remove(from, n)
+                            n.release()
+                            return@execute
+                        }
+                        n.needKey = false
+                        n.keyGen++
+                        n.lastSeq = seq
+                        askStreak.remove(from)
+                        if (!n.feed(data)) {
+                            n.needKey = true
+                            askKey(from)
+                        }
+                    } finally {
+                        creating.remove(from)
+                    }
+                }
+                return
             }
             p.needKey = false
             p.keyGen++
-        } else if (p == null || p.failed || p.needKey || (p.lastSeq >= 0 && seq != p.lastSeq + 1)) {
-            p?.needKey = true
-            askKey(from)
-            return
+            askStreak.remove(from)
+        } else {
+            // Late or repeated: already past it.
+            if (p != null && p.lastSeq >= 0 && seq <= p.lastSeq) return
+            if (p == null || p.failed || p.needKey || (p.lastSeq >= 0 && seq != p.lastSeq + 1)) {
+                // No decoder yet and one being made: nothing to ask for.
+                if (p == null && from in creating) return
+                p?.needKey = true
+                askKey(from)
+                return
+            }
         }
         p.lastSeq = seq
         if (!p.feed(data)) {
@@ -95,15 +134,25 @@ object ScreenPlayer {
     fun stop(from: String) {
         if (!supported) return
         askedAt.remove(from)
+        askStreak.remove(from)
         (players.remove(from) as? Player)?.release() ?: return
         Core.onMain { if (players[from] == null) Core.screens.remove(from) }
     }
 
+    /** Asks again after 500 ms, then 1 s, then 2 s while key frames
+     *  don't come: asking faster only makes the sender's frames bigger. */
     private fun askKey(from: String) {
         val now = SystemClock.elapsedRealtime()
         val last = askedAt[from] ?: 0L
-        if (now - last < ASK_EVERY_MS) return
+        val n = askStreak[from] ?: 0
+        val wait = when {
+            n >= 4 -> 2_000L
+            n >= 2 -> 1_000L
+            else -> ASK_EVERY_MS
+        }
+        if (now - last < wait) return
         askedAt[from] = now
+        askStreak[from] = n + 1
         AppScope.bg("screen key frame") { runCatching { Core.engine()?.screenAskKeyFrame(from) } }
     }
 

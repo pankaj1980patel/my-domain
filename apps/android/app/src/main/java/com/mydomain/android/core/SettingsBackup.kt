@@ -269,7 +269,8 @@ object SettingsBackup {
             (cur.keys + then.keys).filter { cur[it] != then[it] }
         }
         val unknown = unknownDevices(Json.write(then), b.devices, known)
-        SectionPreview(id, keys, unknown, unknown.isEmpty())
+        // Automations run things: the user ticks them on purpose.
+        SectionPreview(id, keys, unknown, unknown.isEmpty() && id != "automations")
     }
 
     /** The "md" preferences restoring [chosen] of [b] writes: key -> value,

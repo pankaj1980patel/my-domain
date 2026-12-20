@@ -257,13 +257,22 @@ async fn main() -> anyhow::Result<()> {
         .merge(pairing)
         .layer(CorsLayer::permissive());
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    // Loopback by default: Caddy terminates TLS and proxies here, so the
+    // plain-HTTP port is never public. `BIND=0.0.0.0` (or another address)
+    // overrides, e.g. for a LAN dev box or a container.
+    let bind: std::net::IpAddr = std::env::var("BIND")
+        .ok()
+        .and_then(|b| b.trim().parse().ok())
+        .unwrap_or(std::net::IpAddr::from([127, 0, 0, 1]));
+    let addr = SocketAddr::new(bind, port);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("my-domain registry listening on http://{addr}");
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
+    // No Nagle delay: relayed audio and video frames are small and urgent.
+    .tcp_nodelay(true)
     .await?;
     Ok(())
 }

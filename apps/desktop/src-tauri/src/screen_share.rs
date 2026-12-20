@@ -176,7 +176,6 @@ fn cursor_while_watched(app: &AppHandle) {
                 sent = Instant::now();
             }
         }
-        drop(engine);
         std::thread::sleep(CURSOR_EVERY);
     }
 }
@@ -264,7 +263,6 @@ fn send_while_watched(app: &AppHandle) {
             }
             None => eprintln!("[screen] no snapshot"),
         }
-        drop(engine);
         std::thread::sleep(every(every_wanted).saturating_sub(started.elapsed()));
     }
 }
@@ -303,6 +301,15 @@ fn needs(why: &str) -> &'static str {
 fn snapshot(width: u32, quality: u8) -> Option<Vec<u8>> {
     #[cfg(target_os = "macos")]
     {
+        // In memory, no process and no temp files (the old way took
+        // 250-500 ms); the old way stays for where this fails.
+        if !CG_FAILED.load(Ordering::Relaxed) {
+            if let Some(jpeg) = mac::snapshot(width, quality) {
+                return Some(jpeg);
+            }
+            CG_FAILED.store(true, Ordering::Relaxed);
+            eprintln!("[screen] in-memory capture failed: screencapture instead");
+        }
         let dir = std::env::temp_dir();
         let (full, small) = (dir.join("md-screen.jpg"), dir.join("md-screen-small.jpg"));
         let ok = Command::new("screencapture")
@@ -492,12 +499,14 @@ mod video {
             .arg("-maxrate")
             .arg(rate.to_string())
             .arg("-bufsize")
-            .arg((rate / 2).to_string())
-            // A key frame every half second: what a viewer that missed a
-            // frame (or just came) waits for at most.
+            // A small buffer: a big frame can't queue up behind itself.
+            .arg((rate / 6).to_string())
+            // A key frame every second (more often only makes bigger
+            // frames); a viewer that missed one asks, and gets it sooner
+            // (`KEY`). No scene-cut key frames: they come in bursts.
             .arg("-g")
-            .arg((fps / 2).max(1).to_string())
-            .args(["-x264-params", "repeat-headers=1"])
+            .arg(fps.max(1).to_string())
+            .args(["-x264-params", "repeat-headers=1:scenecut=0:rc-lookahead=0"])
             .args(["-bsf:v", "h264_metadata=aud=insert"])
             .args(["-flush_packets", "1", "-f", "h264", "-"])
             .stdin(Stdio::null())
@@ -568,12 +577,15 @@ mod video {
             let mut broken = false;
             let mut quiet = Duration::ZERO;
             let restart = 'read: loop {
-                let tick = Duration::from_millis(500);
-                let bytes = match rx.recv_timeout(tick) {
+                // With a frame waiting for the next delimiter, only a moment:
+                // ffmpeg writes a frame whole, so a gap means it's complete.
+                let tick = if units.pending() { Duration::from_millis(3) } else { Duration::from_millis(500) };
+                let ready = match rx.recv_timeout(tick) {
                     Ok(b) => {
                         quiet = Duration::ZERO;
-                        b
+                        units.push(&b)
                     }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if units.pending() => units.flush(),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                         quiet += tick;
                         let Some(engine) = app.try_state::<Eng>() else { return };
@@ -588,7 +600,7 @@ mod video {
                     }
                     Err(_) => break 'read false,
                 };
-                for unit in units.push(&bytes) {
+                for unit in ready {
                     let Some(engine) = app.try_state::<Eng>() else { return };
                     let key = is_key(&unit);
                     if key {
@@ -650,6 +662,26 @@ mod video {
     }
 
     impl Units {
+        /// A frame is waiting for the delimiter that ends it.
+        pub(super) fn pending(&self) -> bool {
+            self.buf.len() > 6
+        }
+
+        /// The frame waiting, whole now (nothing more came): out.
+        pub(super) fn flush(&mut self) -> Vec<Vec<u8>> {
+            let b = &self.buf;
+            // Only one that starts at a delimiter and has a picture in it.
+            let ok = b.windows(4).take(1).any(|w| w[0] == 0 && w[1] == 0 && w[2] == 0 && w[3] == 1)
+                && b.len() > 5
+                && b[4] & 0x1f == 9
+                && b.windows(4).any(|w| w[0] == 0 && w[1] == 0 && w[2] == 1 && matches!(w[3] & 0x1f, 1 | 5));
+            if ok {
+                vec![std::mem::take(&mut self.buf)]
+            } else {
+                Vec::new()
+            }
+        }
+
         /// Adds `bytes`; returns the access units now whole (each ends
         /// where the next one's delimiter starts).
         pub(super) fn push(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
@@ -697,8 +729,52 @@ fn has(cmd: &str, args: &[&str]) -> bool {
         .is_ok()
 }
 
+/// In-memory capture didn't work on this Mac (the system tool is used).
+#[cfg(target_os = "macos")]
+static CG_FAILED: AtomicBool = AtomicBool::new(false);
+
 #[cfg(target_os = "macos")]
 mod mac {
+    /// The main screen as a JPEG `width` wide (or less), `quality` 0-100:
+    /// read straight from the display, shrunk by averaging blocks of
+    /// pixels. No pointer in it (the viewer draws that).
+    pub fn snapshot(width: u32, quality: u8) -> Option<Vec<u8>> {
+        let img = core_graphics::display::CGDisplay::main().image()?;
+        let (w, h, bpr) = (img.width(), img.height(), img.bytes_per_row());
+        // BGRA, 8 bits each: what the display gives.
+        if img.bits_per_pixel() != 32 || w == 0 || h == 0 {
+            return None;
+        }
+        let data = img.data();
+        let px = data.bytes();
+        if px.len() < bpr * (h - 1) + w * 4 {
+            return None;
+        }
+        let k = (w / (width.max(1) as usize)).max(1);
+        let (dw, dh) = (w / k, h / k);
+        let mut rgb = Vec::with_capacity(dw * dh * 3);
+        let n = (k * k) as u32;
+        for y in 0..dh {
+            for x in 0..dw {
+                let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
+                for j in 0..k {
+                    let row = &px[(y * k + j) * bpr + x * k * 4..][..k * 4];
+                    for p in row.as_chunks::<4>().0 {
+                        b += p[0] as u32;
+                        g += p[1] as u32;
+                        r += p[2] as u32;
+                    }
+                }
+                rgb.extend_from_slice(&[(r / n) as u8, (g / n) as u8, (b / n) as u8]);
+            }
+        }
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100))
+            .encode(&rgb, dw as u32, dh as u32, image::ExtendedColorType::Rgb8)
+            .ok()?;
+        Some(out)
+    }
+
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGPreflightScreenCaptureAccess() -> bool;

@@ -16,6 +16,9 @@ import FullscreenIcon from "lucide-solid/icons/fullscreen";
 import PinIcon from "lucide-solid/icons/pin";
 import PinOffIcon from "lucide-solid/icons/pin-off";
 import LockOpenIcon from "lucide-solid/icons/lock-open";
+import FingerprintIcon from "lucide-solid/icons/fingerprint-pattern";
+import Maximize2Icon from "lucide-solid/icons/maximize-2";
+import Minimize2Icon from "lucide-solid/icons/minimize-2";
 import CopyIcon from "lucide-solid/icons/copy";
 import FoldVerticalIcon from "lucide-solid/icons/fold-vertical";
 import PanelLeftCloseIcon from "lucide-solid/icons/panel-left-close";
@@ -77,6 +80,7 @@ import LockIcon from "lucide-solid/icons/lock";
 import MapPinIcon from "lucide-solid/icons/map-pin";
 import MessageSquareIcon from "lucide-solid/icons/message-square";
 import MicIcon from "lucide-solid/icons/mic";
+import MicOffIcon from "lucide-solid/icons/mic-off";
 import MonitorIcon from "lucide-solid/icons/monitor";
 import LaptopIcon from "lucide-solid/icons/laptop";
 import SmartphoneIcon from "lucide-solid/icons/smartphone";
@@ -119,6 +123,8 @@ import ZapIcon from "lucide-solid/icons/zap";
 import ServerIcon from "lucide-solid/icons/server";
 import ArrowLeftIcon from "lucide-solid/icons/arrow-left";
 import PlusIcon from "lucide-solid/icons/plus";
+import ArrowDownLeftIcon from "lucide-solid/icons/arrow-down-left";
+import ArrowUpRightIcon from "lucide-solid/icons/arrow-up-right";
 import Volume1Icon from "lucide-solid/icons/volume-1";
 import FlashlightIcon from "lucide-solid/icons/flashlight";
 import SunIcon from "lucide-solid/icons/sun";
@@ -193,6 +199,7 @@ const ICONS = {
   scan: ScanIcon,
   music: AudioLinesIcon,
   mic: MicIcon,
+  "mic-off": MicOffIcon,
   speaker: Volume2Icon,
   image: ImageIcon,
   locate: MapPinIcon,
@@ -257,6 +264,8 @@ const ICONS = {
   globe: GlobeIcon,
   "arrow-left": ArrowLeftIcon,
   plus: PlusIcon,
+  "arrow-down-left": ArrowDownLeftIcon,
+  "arrow-up-right": ArrowUpRightIcon,
   "volume-low": Volume1Icon,
   "image-up": ImageUpIcon,
   "square-check": SquareCheckIcon,
@@ -283,6 +292,9 @@ const ICONS = {
   pin: PinIcon,
   "pin-off": PinOffIcon,
   unlock: LockOpenIcon,
+  fingerprint: FingerprintIcon,
+  maximize: Maximize2Icon,
+  minimize: Minimize2Icon,
   copy: CopyIcon,
   "fit-tile": FoldVerticalIcon,
   "panel-close": PanelLeftCloseIcon,

@@ -1,13 +1,15 @@
 // "Calls on this computer" (calls.rs): off by default; pick a phone already
 // paired with this computer, connect, choose where answered audio goes. The
-// dial pad (CallDialPad) is on the phone's page, under Remote control. On macOS, Linux and Windows (call control only there: the
+// dial pad is on the phone's page, under Phone → Calls (CallDialPad is the
+// older one, under Remote control, for a phone without the Phone tab). On macOS, Linux and Windows (call control only there: the
 // audio stays on the phone); elsewhere it says it isn't available. A
 // standing problem (Linux: another program has the hands-free role;
 // Windows: Phone Link's Calls has the phone) shows with what to do about it.
 
 import { createSignal, For, onMount, Show, type JSX } from "solid-js";
 import { commands, type CallDevice } from "../bindings";
-import { unwrap } from "../lib/core";
+import { emit } from "@tauri-apps/api/event";
+import { state, unwrap } from "../lib/core";
 import { callDo, callStatus, refreshCalls, setCallStatus, watchCalls, type AudioTarget } from "../lib/calls";
 import { friendlyError, niceName } from "../lib/words";
 import { CallAudioPicker } from "./CallAudioPicker";
@@ -67,8 +69,10 @@ export function CallsSetting() {
       </h2>
       <Show when={s()?.available} fallback={<p class="muted small">{t("calls.unavailable")}</p>}>
         <p class="muted small">{t(mac() ? "calls.hintMac" : s()?.os === "windows" ? "calls.hintWindows" : "calls.hint")}</p>
-        <label class="switch-row">
-          <span>{t("calls.switch")}</span>
+        <label class="set-row switch-row">
+          <span class="set-text">
+            <span class="set-label">{t("calls.switch")}</span>
+          </span>
           <input
             type="checkbox"
             role="switch"
@@ -137,7 +141,21 @@ export function CallsSetting() {
 
           {/* The dial pad is a feature, not a setting: it's on the phone's
               page (Remote control → Find & call). */}
-          <p class="muted small">{t("calls.dialMoved")}</p>
+          <div class="row">
+            <p class="muted small grow">{t("calls.dialMoved")}</p>
+            <Show when={Object.keys(state.status).find((n) => state.status[n]?.phoneData)}>
+              {(node) => (
+                <button
+                  class="btn btn-soft btn-sm"
+                  type="button"
+                  onClick={() => void emit("open-device", { node_id: node(), tab: "talk", tile: "phone-call" })}
+                >
+                  <Icon name="call" size={16} />
+                  {t("calls.openPhone")}
+                </button>
+              )}
+            </Show>
+          </div>
         </Show>
       </Show>
     </article>

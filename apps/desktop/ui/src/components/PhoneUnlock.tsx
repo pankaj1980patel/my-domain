@@ -3,16 +3,64 @@
 // phone's helper enters it), and the adb commands for sharing its screen
 // without Android's prompt.
 
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createResource, createSignal, For, Show } from "solid-js";
+import { Portal } from "solid-js/web";
 import { Icon } from "./Icon";
-import { copyText, runAction } from "../lib/core";
+import { copyText, peerName, requestStatus, runAction, state, unwrap } from "../lib/core";
+import { commands } from "../bindings";
+import { bioName, canUnlock, closeUnlock, openUnlock, phoneLocked, unlockAsking } from "../lib/unlockGate";
 import { toast } from "./ui";
+import { friendlyError } from "../lib/words";
 import { t } from "../i18n";
 
 type Kind = "pin" | "pattern" | "password";
 
-/** Unlock: the phone is locked; what you enter goes to it once. */
-export function PhoneUnlock(props: { node: string }) {
+/** Unlock: the phone is locked; what you enter goes to it once. With a
+ *  fingerprint reader here it can be kept behind the fingerprint (after it
+ *  worked once), and then one touch unlocks the phone. */
+export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
+  const [kept, { refetch }] = createResource(() => props.node, (n) => commands.unlockSaved(n));
+  const [remember, setRemember] = createSignal(false);
+  const reason = () => t("unlock.bioReason", { name: peerName(props.node) });
+  /** Did it take? Ask the phone, then say so (and keep it, when asked). */
+  const check = (keep?: { kind: Kind; secret: string }) =>
+    setTimeout(() => {
+      requestStatus(props.node).catch(() => {});
+      setTimeout(async () => {
+        if (state.status[props.node]?.locked) {
+          toast(t("unlock.stillLocked"), "error");
+          return;
+        }
+        toast(t("unlock.done"), "ok");
+        if (keep) {
+          try {
+            if (await unwrap(commands.unlockSave(props.node, keep.kind, keep.secret, t("unlock.bioKeepReason", { name: peerName(props.node) }))))
+              toast(t("unlock.bioKept", { bio: bioName() }), "ok");
+          } catch (e) {
+            toast(friendlyError(e), "error");
+          }
+          refetch();
+        }
+        props.onDone?.();
+      }, 1500);
+    }, 2000);
+  const withFinger = async () => {
+    setBusy(true);
+    try {
+      if (await unwrap(commands.unlockWithSaved(props.node, reason()))) {
+        toast(t("unlock.sent"), "ok");
+        check();
+      }
+    } catch (e) {
+      toast(friendlyError(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const forget = async () => {
+    await commands.unlockForget(props.node);
+    refetch();
+  };
   const kindKey = `unlock.kind.${props.node}`;
   // Only which kind the phone uses is remembered, never what you type.
   const [kind, setKindNow] = createSignal<Kind>((localStorage.getItem(kindKey) as Kind) ?? "pin");
@@ -30,6 +78,7 @@ export function PhoneUnlock(props: { node: string }) {
   const send = async () => {
     if (!ready() || busy()) return;
     const value = kind() === "pattern" ? dots().join(",") : secret();
+    const keep = remember() && kept()?.biometrics ? { kind: kind(), secret: value } : undefined;
     // Cleared at once: nothing stays on this side.
     setSecret("");
     setDots([]);
@@ -37,8 +86,12 @@ export function PhoneUnlock(props: { node: string }) {
     try {
       await runAction(props.node, "unlock", { kind: kind(), secret: value });
       toast(t("unlock.sent"), "ok");
-    } catch {
-      toast(t("unlock.failed"), "error");
+      // Did it work? Ask the phone how it is now (and keep it if it did).
+      check(keep);
+    } catch (e) {
+      // A link or offline problem says so; anything else is the helper.
+      const msg = String((e as Error)?.message ?? e);
+      toast(/not connected|offline|no link|connecting|unreachable/i.test(msg) ? friendlyError(e) : t("unlock.failed"), "error");
     } finally {
       setBusy(false);
     }
@@ -50,6 +103,18 @@ export function PhoneUnlock(props: { node: string }) {
         <Icon name="lock" size={18} />
         <strong>{t("unlock.title")}</strong>
       </div>
+      <Show when={kept()?.saved}>
+        <div class="row unlock-bio">
+          <button class="btn btn-primary" disabled={busy()} onClick={withFinger}>
+            <Icon name="fingerprint" />
+            {t("unlock.withBio", { bio: bioName() })}
+          </button>
+          <button class="btn btn-ghost btn-sm" onClick={forget}>
+            {t("unlock.bioForget")}
+          </button>
+        </div>
+        <p class="muted small">{t("unlock.orType")}</p>
+      </Show>
       <div class="row unlock-kinds" role="radiogroup" aria-label={t("unlock.kind")}>
         <For each={["pin", "pattern", "password"] as Kind[]}>
           {(k) => (
@@ -89,7 +154,13 @@ export function PhoneUnlock(props: { node: string }) {
           </button>
         </div>
       </Show>
-      <p class="muted small">{t("unlock.hint")}</p>
+      <Show when={kept()?.biometrics && !kept()?.saved}>
+        <label class="row unlock-remember small">
+          <input type="checkbox" checked={remember()} onChange={(e) => setRemember(e.currentTarget.checked)} />
+          {t("unlock.bioRemember", { bio: bioName() })}
+        </label>
+      </Show>
+      <p class="muted small">{kept()?.saved || remember() ? t("unlock.bioHint", { bio: bioName() }) : t("unlock.hint")}</p>
     </div>
   );
 }
@@ -227,5 +298,66 @@ export function PhoneAdbInfo() {
         </div>
       </Show>
     </>
+  );
+}
+
+/** The Unlock window: opened by the header's lock, or by a feature that
+ *  needs the phone unlocked. It closes by itself once the phone is. */
+export function UnlockDialog() {
+  createEffect(() => {
+    const n = unlockAsking();
+    if (n && !phoneLocked(n)) closeUnlock();
+  });
+  return (
+    <Show when={unlockAsking()}>
+      {(n) => (
+        <Portal>
+          <div class="send-to-backdrop" onClick={(e) => e.target === e.currentTarget && closeUnlock()}>
+            <div
+              class="send-to unlock-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("unlock.title")}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  closeUnlock();
+                }
+              }}
+            >
+              <p class="muted small">{t("unlock.needed", { name: peerName(n()) })}</p>
+              <PhoneUnlock node={n()} onDone={closeUnlock} />
+              <div class="row unlock-dialog-foot">
+                <button class="btn btn-ghost btn-sm" onClick={closeUnlock}>
+                  {t("unlock.close")}
+                </button>
+              </div>
+            </div>
+          </div>
+        </Portal>
+      )}
+    </Show>
+  );
+}
+
+/** The header's lock: locked (click to unlock, when its helper is on) or
+ *  unlocked. */
+export function LockBadge(props: { node: string }) {
+  const locked = () => phoneLocked(props.node);
+  const can = () => canUnlock(props.node);
+  const name = () => peerName(props.node);
+  const label = () =>
+    !locked() ? t("unlock.headUnlocked", { name: name() }) : can() ? t("unlock.headLocked", { name: name() }) : t("unlock.headLockedNoHelper", { name: name() });
+  return (
+    <button
+      class="btn btn-soft btn-icon lock-badge"
+      classList={{ "lock-badge-locked": locked(), "lock-badge-off": locked() && !can() }}
+      aria-label={label()}
+      title={label()}
+      aria-disabled={!locked() || !can()}
+      onClick={() => locked() && can() && openUnlock(props.node)}
+    >
+      <Icon name={locked() ? "lock" : "unlock"} />
+    </button>
   );
 }

@@ -49,35 +49,22 @@ fun AudioRoutePicker(node: String) {
         AudioRoutes.BLUETOOTH to stringResource(R.string.audio_route_bluetooth),
     )
     Muted(stringResource(R.string.audio_route_label))
-    Column(Modifier.selectableGroup()) {
-        AudioRoutes.ALL.forEach { r ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                    selected = route == r, role = Role.RadioButton,
-                    onClick = {
-                        route = r
-                        AppScope.bg("audio route") {
-                            runCatching {
-                                val e = Core.engine() ?: return@runCatching
-                                e.setAudioRoute(node, r)
-                                if (ComputerAudio.playingFrom == node) e.audioListen(node, true)
-                            }
-                        }
-                    },
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(
-                    selected = route == r, onClick = null,
-                    colors = RadioButtonDefaults.colors(selectedColor = T.accent),
-                )
-                Text(
-                    labels[r].orEmpty(), Modifier.padding(start = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = T.text,
-                )
+    Pills(
+        options = AudioRoutes.ALL.map { Pill(it, labels[it].orEmpty()) },
+        selected = route,
+        onSelect = { r ->
+            route = r
+            AppScope.bg("audio route") {
+                runCatching {
+                    val e = Core.engine() ?: return@runCatching
+                    e.setAudioRoute(node, r)
+                    if (ComputerAudio.playingFrom == node) e.audioListen(node, true)
+                }
             }
-        }
-    }
+        },
+        role = Role.RadioButton,
+    )
+    Muted(stringResource(R.string.audio_route_auto_hint))
 }
 
 /** "via Bluetooth" while the stream with [node] goes over Bluetooth (no

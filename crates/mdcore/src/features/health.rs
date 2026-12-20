@@ -412,6 +412,7 @@ pub fn core_facts<P: Platform>(
             .unwrap_or_else(|| node.to_string())
     })
     .into_iter()
+    .filter(|k| !ctx.revoked.is_revoked(&k.node_id))
     .map(|k| (k.node_id, k.name, k.dismissed))
     .collect();
     CoreFacts {

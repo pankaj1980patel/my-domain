@@ -47,6 +47,63 @@ import { TOPICS } from "../help/topics";
 import { KIND_LABEL, queryWords, searchAll, type Found, type FoundGroup } from "../lib/search";
 import { FoundText } from "./Found";
 import { t, tn, type Key } from "../i18n";
+import { Icon, type IconName } from "./Icon";
+import { actionsFor, activate, namedDevice, score, wordsOf } from "../lib/paletteActions";
+import "../styles/palette.css";
+
+/** A row's icon from what it does (its id), so rows read at a glance. */
+function cmdIcon(id: string): IconName {
+  const head = id.split(":")[0];
+  if (head.startsWith("place.settings")) return "settings";
+  if (head.startsWith("place.help")) return "help";
+  if (head.startsWith("note.") || head === "note" || head === "place.notes") return "notes";
+  if (head.startsWith("readLater") || head === "place.readLater" || head === "download.copied") return "readLater";
+  switch (head) {
+    case "open":
+      return "devices";
+    case "ring":
+      return "ring";
+    case "clip":
+    case "getclip":
+      return "send-clip";
+    case "file":
+    case "folder":
+      return "send-file";
+    case "lock":
+      return "lock";
+    case "locate":
+      return "locate";
+    case "link":
+    case "place.linksMap":
+      return "connect";
+    case "place.home":
+      return "devices";
+    case "place.timers":
+      return "timers";
+    case "place.activity":
+      return "activity";
+    case "place.transfers":
+      return "files";
+    case "place.search":
+      return "search";
+    case "download":
+      return "files";
+    default:
+      return head.startsWith("place.") ? "control" : "control";
+  }
+}
+
+const FOUND_ICON: Partial<Record<string, IconName>> = {
+  devices: "devices",
+  messages: "chat",
+  notes: "notes",
+  read_later: "readLater",
+  clipboard: "clipboard",
+  notifications: "notifications",
+  transfers: "files",
+  settings: "settings",
+  help: "help",
+};
 
 export type Place = "home" | "linksMap" | "notes" | "timers" | "readLater" | "activity" | "transfers" | "settings" | "help";
 
@@ -58,7 +115,78 @@ type Cmd = {
   group: string;
   /** Why it can't run now (shown greyed with this). */
   disabled?: string;
+  /** Other words it's found by ("mirror" for the screen). */
+  keywords?: string;
   run: () => unknown;
+  /** From the device page's feature list (lib/paletteActions.ts). */
+  node?: string;
+  icon?: IconName;
+  /** Its feature group ("Screen & control"), and why it can't run. */
+  sub?: string;
+  state?: { kind: string; label: string };
+  /** A heading above this row (the first of a section). */
+  heading?: string;
+  /** In the device-scoped section: the device is named by the heading. */
+  scoped?: boolean;
+};
+
+/** Palette commands the device-page registry now covers (the registry's
+ *  action shows instead, with its state): legacy id -> feature id. */
+const COVERED: Record<string, string> = {
+  ring: "ring",
+  clip: "send-clip",
+  file: "send-file",
+  screen: "screen",
+  camera: "camera",
+  dial: "call",
+  lost: "lost",
+  gallery: "photos",
+  locate: "locate",
+};
+/** Device-scoped actions shown before anything is typed. */
+const SCOPED_IDLE = 10;
+const STATE_LABEL: Record<string, Key> = {
+  offline: "feat.state.offline",
+  locked: "feat.state.locked",
+  permission: "feat.state.permission",
+  disabled: "palette.state.disabled",
+};
+
+/** The words a device's command is also found by: its feature's, from the
+ *  device page's feature list (deviceFeatures.ts). */
+const CMD_KEYWORDS: Record<string, Key> = {
+  ring: "feat.kw.ring",
+  clip: "feat.kw.clipboard",
+  getclip: "feat.kw.clipboard",
+  file: "feat.kw.sendFile",
+  folder: "feat.kw.sendFile",
+  link: "feat.kw.link",
+  torch: "feat.kw.radios",
+  louder: "feat.kw.sound",
+  quieter: "feat.kw.sound",
+  mute: "feat.kw.sound",
+  media: "feat.kw.media",
+  "media-play-pause": "feat.kw.media",
+  "media-next": "feat.kw.media",
+  "media-previous": "feat.kw.media",
+  locate: "feat.kw.locate",
+  radio: "feat.kw.radios",
+  key: "feat.kw.keys",
+  run: "feat.kw.commands",
+  dial: "feat.kw.call",
+  lost: "feat.kw.lost",
+  screen: "feat.kw.screen",
+  camera: "feat.kw.camera",
+  "insert-photo": "feat.kw.insert",
+  "insert-scan": "feat.kw.insert",
+  screen_settings: "feat.kw.radios",
+  gallery: "feat.kw.photos",
+  wifi: "feat.kw.radios",
+  download: "feat.kw.browse",
+};
+const keywordsFor = (id: string) => {
+  const k = CMD_KEYWORDS[id] ?? CMD_KEYWORDS[id.split(".")[0]];
+  return k ? t(k) : undefined;
 };
 
 const RECENT_KEY = "palette.recent";
@@ -100,9 +228,10 @@ function saveRecent(list: string[]) {
   }
 }
 
-/** Every typed word is in the label or the group (device name). */
-export function matches(c: { label: string; group: string }, query: string): boolean {
-  const hay = `${c.label} ${c.group}`.toLowerCase();
+/** Every typed word is in the label, the group (device name) or the
+ *  words it's also found by. */
+export function matches(c: { label: string; group: string; keywords?: string }, query: string): boolean {
+  const hay = `${c.label} ${c.group} ${c.keywords ?? ""}`.toLowerCase();
   return query
     .toLowerCase()
     .split(/\s+/)
@@ -125,7 +254,7 @@ function deviceCommands(node: string, name: string, onDevice: (node: string) => 
   const has = (a: string) => !!st?.actions.includes(a);
   const out: Cmd[] = [];
   const add = (id: string, label: string, run: () => unknown, disabled?: string) =>
-    out.push({ id: `${id}:${node}`, label, group: name, run, disabled });
+    out.push({ id: `${id}:${node}`, label, group: name, run, disabled, keywords: keywordsFor(id) });
   /** An action sent the way the device page's buttons send it. */
   const act = (id: string, label: string, action: string, args: Record<string, unknown>, disabled?: string) =>
     add(id, label, () => runAction(node, action, args).then(report(label, name), fail), disabled);
@@ -152,7 +281,11 @@ function deviceCommands(node: string, name: string, onDevice: (node: string) => 
   add(
     "getclip",
     t("palette.getClipboard", { name }),
-    () => pullClipboard(node).then(() => toast(t("clipboard.copied"), "ok"), fail),
+    () =>
+      pullClipboard(node).then(
+        (text) => toast(text ? t("clipboard.copied") : t("clipboard.nothing", { name }), text ? "ok" : "info"),
+        fail,
+      ),
     live ? undefined : t("palette.offline", { name }),
   );
   // The copied link, downloaded by the device itself (only one that can).
@@ -280,6 +413,10 @@ export default function CommandPalette(props: {
   onSearch: (query: string) => void;
   /** Open a note (`id` null: a new one). */
   onNote: (id: string | null) => void;
+  /** The device whose page is open (its actions come first). */
+  device?: () => string | null;
+  /** Open a device's tab (and tile): a workspace feature's place. */
+  onTab?: (node: string, tab: string, tile?: string) => void;
 }) {
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal("");
@@ -287,6 +424,8 @@ export default function CommandPalette(props: {
   const [recent, setRecent] = createSignal<string[]>(loadRecent());
   const [local, setLocal] = createSignal<LocalActions>();
   const [found, setFound] = createSignal<FoundGroup[]>([]);
+  /** A search is under way (or waiting out the typing pause). */
+  const [searching, setSearching] = createSignal(false);
   let input: HTMLInputElement | undefined;
   let dialog: HTMLDivElement | undefined;
   let list: HTMLUListElement | undefined;
@@ -434,19 +573,72 @@ export default function CommandPalette(props: {
 
   const all = createMemo(() => {
     if (!open()) return [] as Cmd[];
-    const devices = state.peers.flatMap((p) => deviceCommands(p.node_id, peerName(p.node_id), props.onDevice));
+    const devices = state.peers.flatMap((p) => {
+      const name = peerName(p.node_id);
+      const acts = actionsFor(p.node_id);
+      const have = new Set(acts.map((a) => a.feature.id));
+      const legacy = deviceCommands(p.node_id, name, props.onDevice).filter((c) => {
+        const f = COVERED[c.id.split(":")[0]];
+        return !(f && have.has(f));
+      });
+      return [...actionCommands(p.node_id, name, acts), ...legacy];
+    });
     return [...devices, ...localCommands(), ...noteCommands(), ...readLaterCommands(), ...places()];
   });
+
+  /** A device's registry actions as rows, with each one's state. */
+  const actionCommands = (node: string, name: string, acts: ReturnType<typeof actionsFor>): Cmd[] =>
+    acts.map((a) => {
+      const k = a.state.kind;
+      return {
+        id: `feat.${a.feature.id}:${node}`,
+        label: a.label,
+        group: name,
+        node,
+        icon: a.feature.icon,
+        keywords: a.haystack.slice(a.label.length),
+        sub: a.state.reason ? `${a.group} · ${a.state.reason}` : a.group,
+        // Offline stays disabled with its reason; the others run their fix.
+        disabled: k === "offline" ? a.state.reason : undefined,
+        state: k === "ok" ? undefined : { kind: k, label: t(STATE_LABEL[k] ?? "palette.state.disabled") },
+        run: () => activate(a, (n, tab, tile) => (props.onTab ? props.onTab(n, tab, tile) : props.onDevice(n))),
+      };
+    });
 
   /** Matches, the recent ones first (newest first), then in list order. */
   const shown = createMemo(() => {
     const q = query();
-    const hits = all().filter((c) => matches(c, q));
+    const ws = wordsOf(q);
+    const peers = state.peers.map((p) => ({ node: p.node_id, name: peerName(p.node_id) }));
+    // The device to act on: one the query names ("pixel screen"), else the
+    // open device page's.
+    const named = namedDevice(peers, ws);
+    const scope = named?.node ?? props.device?.() ?? null;
+    const scopeWords = named ? named.rest : ws;
     const rank = new Map(recent().map((id, i) => [id, i]));
-    const first = hits.filter((c) => rank.has(c.id)).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
-    const rest = hits.filter((c) => !rank.has(c.id));
-    return [...first, ...rest].slice(0, MAX_SHOWN);
+    const byRecent = (a: Cmd, b: Cmd) => (rank.get(a.id) ?? 1e6) - (rank.get(b.id) ?? 1e6);
+    const fit = (c: Cmd, words: string[], group: boolean) =>
+      score(c.label, `${c.label} ${group ? c.group : ""} ${c.keywords ?? ""}`.toLowerCase(), words);
+
+    let scoped: Cmd[] = [];
+    if (scope) {
+      const mine = all().filter((c) => c.node === scope && c.id.startsWith("feat."));
+      scoped = scopeWords.length
+        ? mine.filter((c) => fit(c, scopeWords, false) > 0).sort((a, b) => fit(b, scopeWords, false) - fit(a, scopeWords, false) || byRecent(a, b))
+        : mine.sort(byRecent).slice(0, SCOPED_IDLE);
+      const name = peerName(scope);
+      scoped = scoped.map((c, i) => ({ ...c, scoped: true, heading: i === 0 ? t("palette.actionsOn", { name }) : undefined }));
+    }
+    const taken = new Set(scoped.map((c) => c.id));
+    const hits = all().filter((c) => !taken.has(c.id) && matches(c, q));
+    // Better fits first, then the recent ones, then list order (a stable sort).
+    const rest = ws.length
+      ? hits.map((c, i) => ({ c, i, s: fit(c, ws, true) })).sort((a, b) => b.s - a.s || byRecent(a.c, b.c) || a.i - b.i).map((x) => x.c)
+      : [...hits.filter((c) => rank.has(c.id)).sort(byRecent), ...hits.filter((c) => !rank.has(c.id))];
+    if (scoped.length && rest.length) rest[0] = { ...rest[0], heading: t("palette.commands") };
+    return [...scoped, ...rest].slice(0, MAX_SHOWN);
   });
+  const sectioned = () => shown().some((c) => c.heading);
 
   // Search what this computer keeps, once typing pauses.
   let asked = 0;
@@ -455,14 +647,21 @@ export default function CommandPalette(props: {
     on(query, (q) => {
       const mine = ++asked;
       clearTimeout(timer);
+      // Results of the old words go at once, so Enter can't open one of them.
+      setFound([]);
       if (!queryWords(q).length) {
-        setFound([]);
+        setSearching(false);
         return;
       }
+      setSearching(true);
       timer = window.setTimeout(() => {
         searchAll(q, { limit: FOUND_PER_GROUP + 2 }).then(
-          (groups) => mine === asked && open() && setFound(groups),
-          () => {},
+          (groups) => {
+            if (mine !== asked) return;
+            setSearching(false);
+            if (open()) setFound(groups);
+          },
+          () => mine === asked && setSearching(false),
         );
       }, SEARCH_DELAY);
     }),
@@ -614,16 +813,22 @@ export default function CommandPalette(props: {
           <ul class="palette-list" id="palette-list" role="listbox" aria-label={t("palette.results")} ref={list}>
             <Show when={!shown().length && !hitCount()}>
               <li class="palette-empty muted small" role="presentation">
-                {t("palette.none", { query: query() })}
+                {searching() ? t("palette.searching") : t("palette.none", { query: query() })}
               </li>
             </Show>
-            <Show when={shown().length > 0 && hitCount() > 0}>
+            <Show when={shown().length > 0 && hitCount() > 0 && !sectioned()}>
               <li class="palette-heading small" role="presentation" aria-hidden="true">
                 {t("palette.commands")}
               </li>
             </Show>
             <For each={shown()}>
               {(c, i) => (
+                <>
+                <Show when={c.heading}>
+                  <li class="palette-heading small" role="presentation" aria-hidden="true">
+                    {c.heading}
+                  </li>
+                </Show>
                 <li
                   id={optionId(i())}
                   class="palette-option"
@@ -636,17 +841,24 @@ export default function CommandPalette(props: {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => runCmd(c)}
                 >
+                  <Icon name={c.icon ?? cmdIcon(c.id)} size={16} class="palette-icon" />
                   <span class="palette-text">
                     <span class="palette-label">{c.label}</span>
-                    <Show when={c.disabled}>
-                      <span class="palette-reason small">{c.disabled}</span>
+                    <Show when={c.sub ?? c.disabled}>
+                      <span class="palette-reason small">{c.sub ?? c.disabled}</span>
                     </Show>
                   </span>
+                  <Show when={c.state}>
+                    <span class={`palette-state palette-state-${c.state!.kind} small`}>{c.state!.label}</span>
+                  </Show>
                   <Show when={recent().includes(c.id)}>
                     <span class="palette-tag small">{t("palette.recent")}</span>
                   </Show>
-                  <span class="palette-group small">{c.group}</span>
+                  <Show when={!c.scoped}>
+                    <span class="palette-group small">{c.group}</span>
+                  </Show>
                 </li>
+                </>
               )}
             </For>
             <For each={groups()}>
@@ -670,6 +882,7 @@ export default function CommandPalette(props: {
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => runEntry({ type: "hit", hit: h })}
                           >
+                            <Icon name={FOUND_ICON[h.kind] ?? "search"} size={16} class="palette-icon" />
                             <FoundText f={h} words={words()} class="palette-text" />
                           </li>
                         );
@@ -690,8 +903,13 @@ export default function CommandPalette(props: {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => runEntry({ type: "all" })}
               >
+                <Icon name="search" size={16} class="palette-icon" />
                 <span class="palette-text">
-                  <span class="palette-label">{t("palette.allResults", { query: query().trim() })}</span>
+                  <span class="palette-label">
+                    {!shown().length && !hitCount() && !searching()
+                      ? t("palette.openSearch")
+                      : t("palette.allResults", { query: query().trim() })}
+                  </span>
                 </span>
                 <span class="palette-group small">{t("palette.searchScreen")}</span>
               </li>
@@ -703,7 +921,9 @@ export default function CommandPalette(props: {
               ? `${tn("a11y.paletteCount", shown().length)}, ${tn("a11y.foundCount", hitCount())}`
               : shown().length
                 ? tn("a11y.paletteCount", shown().length)
-                : t("palette.none", { query: query() })}
+                : searching()
+                  ? t("palette.searching")
+                  : t("palette.none", { query: query() })}
           </p>
           <p class="palette-hint muted small" aria-hidden="true">
 

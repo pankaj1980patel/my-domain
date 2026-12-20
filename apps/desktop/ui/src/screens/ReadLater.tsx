@@ -22,9 +22,9 @@ import {
 import { friendlyError, niceName, timeAgo } from "../lib/words";
 import { peerIcon, peerName, state } from "../lib/core";
 import { DeviceIcon } from "../components/DeviceIcon";
-import { Empty, toast } from "../components/ui";
+import { toast } from "../components/ui";
+import { EmptyState } from "../components/EmptyState";
 import { foundId, foundTarget, isFound } from "../lib/search";
-import { PageHelp } from "../help/HelpLink";
 import { t } from "../i18n";
 import { ToolTabs, type Tool } from "../components/ToolTabs";
 
@@ -99,7 +99,6 @@ export default function ReadLater(props: { onTool?: (tool: Tool) => void }) {
           </h1>
           <p class="muted">{t("readLater.subtitle")}</p>
         </div>
-        <PageHelp topic="read-later" />
       </header>
       <ToolTabs selected="readLater" onSelect={props.onTool} />
 
@@ -108,8 +107,10 @@ export default function ReadLater(props: { onTool?: (tool: Tool) => void }) {
             the button inside the field. */}
         <div class="field-with-btn">
           <input
-            type="url"
+            type="text"
             inputMode="url"
+            autocapitalize="off"
+            spellcheck={false}
             placeholder={t("readLater.linkPlaceholder")}
             aria-label={t("readLater.linkLabel")}
             value={text()}
@@ -176,15 +177,24 @@ export default function ReadLater(props: { onTool?: (tool: Tool) => void }) {
       <Show
         when={list().length > 0}
         fallback={
-          <Empty icon="readLater" title={total() ? t("readLater.noneShown") : t("readLater.emptyTitle")}>
-            <p class="muted">
-              {query()
+          <EmptyState
+            icon="readLater"
+            title={query() ? t("readLater.noMatchTitle") : total() ? t("readLater.noneShown") : t("readLater.emptyTitle")}
+            body={
+              query()
                 ? t("readLater.noMatch", { query: query() })
                 : total()
                   ? t("readLater.allRead")
-                  : t("readLater.empty")}
-            </p>
-          </Empty>
+                  : t("readLater.empty")
+            }
+            action={
+              query()
+                ? undefined
+                : total()
+                  ? { label: t("readLater.all"), icon: "readLater", onClick: () => setAll(true) }
+                  : { label: t("readLater.saveCopied"), icon: "get-clip", onClick: addCopied }
+            }
+          />
         }
       >
         <ul class="rl-list" aria-label={t("readLater.listLabel")}>

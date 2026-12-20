@@ -53,7 +53,7 @@ fun KeyChangeBanner(node: String, showDismissed: Boolean = false) {
     Surface(
         Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         shape = MaterialTheme.shapes.medium,
-        color = T.warning.copy(alpha = 0.12f),
+        color = T.warningSoft,
         border = BorderStroke(1.dp, T.warning),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

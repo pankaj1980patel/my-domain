@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -73,7 +74,7 @@ fun DevicesScreen(onOpen: (String) -> Unit, state: LazyListState = rememberLazyL
     val all = sortedPeers()
     val online = all.filter { isOnline(it) }
     val offline = all.filter { !isOnline(it) }
-    val list = when (filter) {
+    val list = when (if (all.size > 6) filter else "all") {
         "online" -> online
         "offline" -> offline
         else -> all
@@ -86,7 +87,8 @@ fun DevicesScreen(onOpen: (String) -> Unit, state: LazyListState = rememberLazyL
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
+            // The filter only earns its place with a long list.
+            if (all.size > 6) item {
                 Pills(
                     listOf(
                         Pill("all", stringResource(R.string.devices_all, all.size)),
@@ -135,16 +137,16 @@ fun AddDeviceSheet(onClose: () -> Unit) {
 }
 
 /** Where More's rows go. */
-enum class MoreItem { Search, Files, Messages, Workspace, Automations, ConnHealth }
+enum class MoreItem { Search, Files, Messages, Workspace, Automations, ConnHealth, Help }
 
 /** Where the Workspace hub's rows go. */
 enum class WorkItem { Notes, Timers, ReadLater }
 
-/** More: six rows with a chevron. Notes, Timers and Read later are under
+/** More: seven rows with a chevron. Notes, Timers and Read later are under
  *  Workspace; the links map and the health check under Connections &
  *  health (red, read out, while the check has something red: the one
  *  place it shows, with the dot on the More tab). Settings is the top
- *  bar's gear; Help is in Settings and behind every screen's "?". */
+ *  bar's gear; Help is the last row and behind every screen's "?". */
 @Composable
 fun MoreScreen(state: LazyListState = rememberLazyListState(), onItem: (MoreItem) -> Unit) {
     val activeTransfers = TransferLog.list.count { !it.finished }
@@ -180,6 +182,10 @@ fun MoreScreen(state: LazyListState = rememberLazyListState(), onItem: (MoreItem
                     R.drawable.ic_lucide_network, stringResource(R.string.more_conn_health),
                     stringResource(R.string.more_conn_health_sub), bad,
                 ) { onItem(MoreItem.ConnHealth) }
+                NavRow(
+                    R.drawable.ic_lucide_circle_help, Hues.plain, stringResource(R.string.help_title),
+                    stringResource(R.string.more_help_sub), onClick = { onItem(MoreItem.Help) },
+                )
             }
         }
     }
@@ -277,6 +283,7 @@ enum class FilesTab(val key: String) { Files("files"), Transfers("transfers"), S
 /** Files & transfers: send to a device or browse its folders (Files), every
  *  transfer (Transfers), and synced folders (Sync, the same tile as in
  *  Settings). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun FilesHubScreen(
     tab: FilesTab,
@@ -332,19 +339,19 @@ fun FilesHubScreen(
                             ) {
                                 Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { DeviceArt(n, 36.dp, maxWidth = 44.dp) }
                                 Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(Core.peerName(n), style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     StatusPill(n, compact = true)
-                                }
-                                IconButton(onClick = { target = n; send.files() }, enabled = !send.busy) {
-                                    LIcon(R.drawable.ic_lucide_send, hue(Hues.files), 20.dp, stringResource(R.string.dev_act_send))
-                                }
-                                IconButton(onClick = { target = n; send.folder() }, enabled = !send.busy) {
-                                    LIcon(R.drawable.ic_lucide_folder_input, hue(Hues.files), 20.dp, stringResource(R.string.dev_act_send_folder))
-                                }
-                                if (st?.sharedFolders != null) {
-                                    IconButton(onClick = { onOpenDevice(n, "tile:browse") }) {
-                                        LIcon(R.drawable.ic_lucide_folder_open, hue(Hues.files), 20.dp, stringResource(R.string.dev_act_browse))
+                                    // Words with the icons: what each button does is plain.
+                                    androidx.compose.foundation.layout.FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        GhostButton(stringResource(R.string.dev_act_send), { if (!send.busy) { target = n; send.files() } }, small = true, icon = R.drawable.ic_lucide_send)
+                                        GhostButton(stringResource(R.string.dev_act_send_folder), { if (!send.busy) { target = n; send.folder() } }, small = true, icon = R.drawable.ic_lucide_folder_input)
+                                        if (st?.sharedFolders != null) {
+                                            GhostButton(stringResource(R.string.dev_act_browse), { onOpenDevice(n, "tile:browse") }, small = true, icon = R.drawable.ic_lucide_folder_open)
+                                        }
                                     }
                                 }
                             }

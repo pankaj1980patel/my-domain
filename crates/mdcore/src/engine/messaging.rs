@@ -52,6 +52,10 @@ pub(crate) fn reconnect<P: Platform>(ctx: &NetCtx<P>, node_id: &str) {
     });
 }
 
+/// The longest chat text sent (a frame is capped at 4 MB, with the seal and
+/// JSON around the text).
+pub const MAX_CHAT_BYTES: usize = 1_000_000;
+
 impl<P: Platform> Engine<P> {
     // --- messaging ---
 
@@ -77,6 +81,13 @@ impl<P: Platform> Engine<P> {
         if self.ctx.key.lock().is_none() {
             return Err(CoreError::NoKey);
         }
+        // Over the frame cap it could never go: say so now, not "queued".
+        if text.len() > MAX_CHAT_BYTES {
+            return Err(CoreError::InvalidInput(format!(
+                "message too long to send ({} bytes, at most {MAX_CHAT_BYTES})",
+                text.len()
+            )));
+        }
         // A hand-entered peer is re-listed under its real id once a link
         // reveals it: before dialing (a later send), and after (this one).
         let node_id = &self.resolve_manual(node_id);
@@ -97,6 +108,22 @@ impl<P: Platform> Engine<P> {
             let _ = self.connect(node_id);
         }
         Ok(QUEUED.to_string())
+    }
+
+    /// Send a control-message JSON over the live link only: opened in the
+    /// background if there is none, and never kept for later (unlike
+    /// `send`). For things that are only right now: clipboard pushes and
+    /// pulls, which must not replay hours later.
+    pub fn send_live(&self, node_id: &str, json: &str) -> crate::Result<()> {
+        if self.ctx.key.lock().is_none() {
+            return Err(CoreError::NoKey);
+        }
+        let node_id = self.resolve_manual(node_id);
+        if !self.ctx.peers.lock().contains_key(node_id.as_str()) {
+            return Err(CoreError::PeerNotFound);
+        }
+        transport::send_control_to(&self.ctx, &node_id, json);
+        Ok(())
     }
 
     // --- clipboard ---
@@ -137,10 +164,10 @@ impl<P: Platform> Engine<P> {
             return Err(e);
         }
 
-        let result = rx.recv_timeout(Duration::from_secs(6));
+        let result = rx.recv_timeout(Duration::from_secs(12));
         self.ctx.clip_pending.lock().remove(node_id);
         let content = result.map_err(|_| {
-            "no clipboard response from peer (is it reachable and using the same key?)".to_string()
+            "no clipboard response: couldn't reach that device. Is it on and nearby?".to_string()
         })?;
         // Empty: nothing there (or a password it keeps to itself). This
         // clipboard is left as it is.

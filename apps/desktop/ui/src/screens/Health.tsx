@@ -11,7 +11,9 @@ import {
   checkDetail,
   checkTitle,
   fixLabel,
+  healthError,
   levelLabel,
+  refreshServerIfStale,
   problemCount,
   ranAt,
   report,
@@ -22,7 +24,6 @@ import {
 } from "../lib/health";
 import { friendlyError, timeAgo } from "../lib/words";
 import { toast } from "../components/ui";
-import { PageHelp } from "../help/HelpLink";
 import { t, tn } from "../i18n";
 import { IconChip } from "../components/Icon";
 import { isVerified } from "../lib/verify";
@@ -152,9 +153,14 @@ export function HealthRow(props: { check: HealthCheck; nav: HealthNav }) {
   );
 }
 
+/** Problems first, then warnings, then what's fine (stable within each). */
+const RANK: Record<string, number> = { bad: 0, warn: 1, info: 2, ok: 3 };
+const byProblem = (checks: HealthCheck[]) => [...checks].sort((a, b) => (RANK[a.level] ?? 2) - (RANK[b.level] ?? 2));
+
 export default function Health(props: HealthNav) {
   const verified = () => state.peers.filter((p) => isVerified(p.node_id)).length;
   const [sessions, setSessions] = createSignal<number | null>(null);
+  onMount(refreshServerIfStale);
   onMount(() => unwrap(commands.accountSessions()).then((l) => setSessions(l.length), () => {}));
   const summary = () => {
     const r = report();
@@ -177,7 +183,6 @@ export default function Health(props: HealthNav) {
           </h1>
           <p class="muted">{t("sec.sub")}</p>
         </div>
-        <PageHelp topic="troubleshooting" />
       </header>
       <div class="sec-body">
       <div class="sec-left">
@@ -209,15 +214,6 @@ export default function Health(props: HealthNav) {
           </div>
         </section>
         <div class="sec-stats">
-          <div class="tile stat-card">
-            <IconChip name="verify" tone="green" />
-            <div class="stat-text">
-              <strong class="stat-value">
-                {verified()} / {state.peers.length}
-              </strong>
-              <span class="small muted">{t("sec.verified")}</span>
-            </div>
-          </div>
           <div class="tile stat-card">
             <IconChip name="user" tone="blue" />
             <div class="stat-text">
@@ -266,18 +262,25 @@ export default function Health(props: HealthNav) {
           </li>
         </ul>
       </div>
-      <Show when={report()} fallback={<p class="muted">{t("health.running")}</p>}>
+      <Show
+        when={report()}
+        fallback={
+          <Show when={!running() && healthError()} fallback={<p class="muted">{t("health.running")}</p>}>
+            <p class="error" role="alert">
+              {t("health.failed")} {healthError()}
+            </p>
+            <button class="btn btn-primary btn-sm" onClick={() => runHealth(true)}>
+              <Icon name="refresh" />
+              {t("health.tryAgain")}
+            </button>
+          </Show>
+        }
+      >
         {(r) => (
           <article class="tile sec-checks">
             <h2>{t("sec.checks")}</h2>
-            <p role="status">
-              <strong>{summary()}</strong>
-              <Show when={ranAt()}>
-                <span class="muted small"> · {t("health.lastRun", { ago: timeAgo(ranAt()) })}</span>
-              </Show>
-            </p>
             <ul class="health-list">
-              <For each={r().checks}>{(c) => <HealthRow check={c} nav={props} />}</For>
+              <For each={byProblem(r().checks)}>{(c) => <HealthRow check={c} nav={props} />}</For>
             </ul>
           </article>
         )}

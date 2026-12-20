@@ -4,8 +4,9 @@
 use super::*;
 
 /// Actions sent only over a link that is up now, never queued (see
-/// `Engine::run_action`): an unlock carries a secret.
-const LIVE_ONLY_ACTIONS: &[&str] = &["unlock"];
+/// `Engine::run_action`): an unlock carries a secret, and a call queued for
+/// a phone that is off would be placed hours later, when it wakes.
+const LIVE_ONLY_ACTIONS: &[&str] = &["unlock", "call"];
 
 impl<P: Platform> Engine<P> {
     // --- feature sharing (broadcast a control message to all peers) ---

@@ -39,13 +39,21 @@
 
   /* Shape. Kit: cards 18 px, buttons 12 px, chips fully round. */
   --r-xs: 4px; /* bubble tails, signal bars */
-  --r-sm: 10px; /* small boxes: errors, swatches */
-  --r-md: 12px; /* buttons, inputs, nav items, inner panels */
-  --r-lg: 18px; /* cards and tiles (the kit's --radius) */
+  --r-sm: 8px; /* small boxes: errors, swatches */
+  --r-md: 10px; /* buttons, inputs, nav items, inner panels (guide: 8-10) */
+  --r-lg: 14px; /* cards and tiles (Graphite guide: 14) */
   --r-xl: 28px; /* hero surfaces: the sign-in card */
   --r-full: 999px; /* chips, pills, switches */
   --r-logo: 22%; /* the kit's logo mask: 28 px on a 124 px mark */
   --logo-filter: none; /* Cosmic Light: a soft drop shadow on the frameless galaxy */
+
+  /* Graphite layout tokens (design guide) */
+  --card-gap: 18px;
+  --card-pad: 20px; /* guide: 18-23 */
+  --row-min: 40px; /* feature rows 37-42; 44 on touch */
+  --row-touch: 44px;
+  --border-w: 1px;
+  --hero-image: none; /* the galaxy, sign-in only (set in dark) */
 
   /* Motion */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -70,190 +78,162 @@
   }
 }
 
-/* --- Cosmic Blue: the brand default. Dark-first, vivid and trustworthy. ------- */
+/* --- Graphite (id "cosmic-blue" is kept so saved choices still work) --------
+   Semantic tokens straight from the design guide, then the older names as
+   aliases so every existing rule resolves to them. Solid canvas, solid cards:
+   no star field, glow or glass behind normal screens. */
 
 :root,
 [data-theme="cosmic-blue"] {
   color-scheme: dark;
 
-  /* Canvas: deep navy (never pure black), the star field, one soft glow. */
-  --bg: #060c1a;
-  --bg-image: url("/space.webp");
-  --bg-veil: rgba(5, 10, 22, 0.55); /* tints the star field towards --bg */
-  --bg-glow: radial-gradient(ellipse at 75% -15%, rgba(18, 52, 100, 0.22), transparent 38%);
+  --canvas: #101114;
+  --sidebar: #141518;
+  --header: #141518;
+  --surface: #1A1C20;
+  --surface-raised: #22252A;
+  --surface-hover: #292D33;
+  --surface-selected: #24333C;
+  --input: #15171B;
+  --border: #30343B;
+  --divider: #292D33;
+  --text: #E9EBEF;
+  --text-secondary: #AFB5BF;
+  --text-muted: #89929F;
+  --accent: #65C7EC;
+  --accent-bg: #203643;
+  --blue: #86ADFF;
+  --blue-bg: #25334B;
+  --purple: #B8A5F5;
+  --purple-bg: #342C46;
+  --green: #61D4AD;
+  --green-bg: #1E3732;
+  --amber: #F2BF79;
+  --amber-bg: #3D3227;
+  --red: #F18C98;
+  --red-bg: #412A31;
+  --shadow: 0 4px 16px #00000016;
+  --ring-track: #2D3138;
 
-  /* Surfaces: the kit's navy, as frosted glass over the sky. */
-  --surface: rgba(6, 11, 22, 0.9); /* #060B16  panels, sidebar: near-black navy */
-  --surface-2: rgba(12, 20, 35, 0.92); /* #0C1423  raised: inputs, threads, hovers */
-  --surface-solid: #060b16; /* opaque, over moving content */
-  /* Liquid glass: cards are see-through navy glass (the sky shows, blurred
-     and a little more saturated), lit from the top-left. */
-  --card-bg:
-    radial-gradient(120% 70% at 0% 0%, rgba(255, 255, 255, 0.04), transparent 55%),
-    linear-gradient(160deg, rgba(24, 38, 70, 0.58), rgba(12, 20, 40, 0.5));
-  /* Cards: a lighter blur (cost grows with the radius); the sidebar and overlays keep the strong one. */
-  --glass-blur: 18px;
-  --glass-blur-strong: 26px;
-  --glass-saturate: 130%;
-  /* The glass edge: a bright line where light hits the top, a faint rim,
-     a darker lower lip, and a soft shadow under it. */
-  --glass-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
-    0 8px 24px rgba(0, 0, 0, 0.3);
-  --glass-sidebar: linear-gradient(180deg, rgba(8, 14, 28, 0.8), rgba(6, 11, 22, 0.84));
-  --border: rgba(255, 255, 255, 0.1); /* neutral hairline, not navy: it separates */
-  --border-strong: rgba(255, 255, 255, 0.18);
-  /* Edges of inputs, selects and an off switch: 3:1 on every surface (WCAG 1.4.11). */
-  --control-border: #6b84a8;
+  /* Aliases: older names -> semantic tokens. */
+  --bg: var(--canvas);
+  --bg-image: none;
+  --bg-glow: none;
+  --bg-veil: rgba(0, 0, 0, 0.55); /* a scrim behind dialogs, not a tint */
+  --hero-image: url("/space.webp"); /* sign-in only */
+  --surface-2: var(--surface-raised);
+  --surface-solid: var(--surface);
+  --surface-overlay: var(--surface-raised);
+  --card-bg: var(--surface);
+  --glass-blur: 0px;
+  --glass-blur-strong: 0px;
+  --glass-saturate: 100%;
+  --glass-shadow: var(--shadow);
+  --glass-sidebar: var(--sidebar);
+  --border-strong: #3E434C;
+  --control-border: #6F7886; /* 3:1 on --surface and --input */
+  --text-2: var(--text-secondary);
+  --text-3: var(--text-muted);
 
-  /* Text */
-  --text: #eaf0f8;
-  --text-2: #b4c1d3;
-  --text-3: #8d9db5;
-
-  /* Actions. Primary = Royal Blue, drawn as the Cosmic Flow gradient. */
   --primary: #2563eb;
   --primary-hover: #3b74f0;
   --on-primary: #ffffff;
   --gradient: linear-gradient(180deg, #3b74f0, #2563eb);
-  /* Veils the gradient under a primary button's white label: 4.5:1 at its lightest stop (#22c7f2 alone is 2.0:1). */
-  --primary-scrim: transparent; /* white on #2563eb is 5.2:1 already */
-  --btn-secondary-bg: rgba(255, 255, 255, 0.08);
-  --btn-secondary-border: rgba(255, 255, 255, 0.12);
+  --primary-scrim: transparent;
+  --btn-secondary-bg: var(--surface-raised);
+  --btn-secondary-border: transparent;
 
-  /* Interaction: Electric Cyan for focus, selection and active navigation. */
-  --accent: #4cc9f0;
   --on-accent: #041321;
-  --accent-fg: #4cc9f0; /* accent used as text or an icon on --surface */
-  --accent-bg: rgba(75, 140, 255, 0.14);
-  --accent-ring: rgba(76, 201, 240, 0.5);
-  --accent-soft: #7fb0ff;
-  --focus: #4cc9f0;
+  --accent-fg: var(--accent);
+  --accent-ring: color-mix(in srgb, var(--accent) 50%, transparent);
+  --accent-soft: var(--blue);
+  --focus: var(--accent);
 
-  /* Highlight: Cosmic Gold, for rare important moments only. */
-  --highlight: #ffc857;
-  --highlight-fg: var(--highlight); /* gold as text (the tagline); resolves per theme */
+  --highlight: var(--amber);
+  --highlight-fg: var(--amber);
 
-  /* Status */
-  --success: #4ade9c;
-  --success-soft: rgba(74, 222, 156, 0.13);
-  --warning: #f2c36b;
-  --warning-soft: rgba(242, 195, 107, 0.13);
-  --danger: #f87185;
-  --danger-soft: rgba(248, 113, 133, 0.14);
+  --success: var(--green);
+  --success-soft: var(--green-bg);
+  --warning: var(--amber);
+  --warning-soft: var(--amber-bg);
+  --danger: var(--red);
+  --danger-soft: var(--red-bg);
 
-  /* Category colours for icons (files blue, messages violet, calls green,
-     alerts amber, danger red, devices cyan). Icons and small fills only. */
-  --c-blue: #6aa8ff;
-  --c-violet: #a99bf5;
-  --c-green: #4ade9c;
-  --c-amber: #f2c36b;
-  --c-red: #f87185;
-  --c-cyan: #4cc9f0;
+  --c-blue: var(--blue);
+  --c-violet: var(--purple);
+  --c-green: var(--green);
+  --c-amber: var(--amber);
+  --c-red: var(--red);
+  --c-cyan: var(--accent);
 
-  /* Elevation and glow */
   --shadow-1: none;
   --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-3: 0 12px 36px rgba(0, 0, 0, 0.45);
-  /* Dialogs, menus, popovers, toasts: opaque, so the page doesn't show through. */
-  --surface-overlay: #0f1830;
-  /* Tiles and quick buttons inside a card. */
-  --inner-bg: rgba(255, 255, 255, 0.055);
-  --inner-bg-hover: rgba(255, 255, 255, 0.09); /* the kit's --shadow */
+  --shadow-3: 0 12px 36px rgba(0, 0, 0, 0.5);
+  --inner-bg: var(--surface-raised);
+  --inner-bg-hover: var(--surface-hover);
   --shadow-logo: 0 8px 35px rgba(0, 0, 0, 0.53);
-  --glow: 12px; /* status-dot glow radius */
+  --glow: 8px;
 
-  --toast-bg: #eaf0f8;
-  --toast-fg: #071525;
-  --switch-thumb-off: var(--text-2); /* resolves per theme */
+  --toast-bg: #E9EBEF;
+  --toast-fg: #101114;
+  --switch-thumb-off: var(--text-secondary);
 }
 
-/* --- Cosmic Light: the light-mode companion. Soft, airy and accessible. ------ */
+/* --- Light: white cards on a faint blue-grey canvas. ---------------------------- */
 
 [data-theme="light"] {
-  --surface-overlay: #ffffff;
-  --inner-bg: rgba(16, 33, 61, 0.04);
-  --inner-bg-hover: rgba(16, 33, 61, 0.07);
-  --primary-hover: #1f5fd0;
   color-scheme: light;
-  /* The select's chevron (app.css): --text-2 as a data-URI. */
-  --search-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2356677f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E");
-  --search-clear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2333476a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6 6 18'/%3E%3Cpath d='m6 6 12 12'/%3E%3C/svg%3E");
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2333476a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  --bg: #f4f8ff; /* Cloud */
-  --bg-image: none;
-  --bg-veil: transparent;
-  --bg-glow: radial-gradient(ellipse at 75% -15%, rgba(56, 189, 248, 0.22), transparent 42%);
 
-  --surface: rgba(255, 255, 255, 0.86);
-  --surface-2: #e7f0ff;
-  --surface-solid: #ffffff;
-  --card-bg: rgba(255, 255, 255, 0.9);
-  --border: #dce8f7; /* Pale Border */
-  --border-strong: #c3d5ec;
-  --control-border: #73859e;
+  --canvas: #EDF3FA;
+  --sidebar: #F8FAFD;
+  --header: #F5F8FC;
+  --surface: #FFFFFF;
+  --surface-raised: #E8EFF9;
+  --surface-hover: #DFE9F7;
+  --surface-selected: #E3ECFA;
+  --input: #FFFFFF;
+  --border: #DCE4EE;
+  --divider: #E6EAF0;
+  --text: #18263A;
+  --text-secondary: #43556B;
+  --text-muted: #687B90;
+  --accent: #087EA4;
+  --accent-bg: #E1F1F7;
+  --blue: #2658D5;
+  --blue-bg: #E6EDFD;
+  --purple: #713AD5;
+  --purple-bg: #EFE8FB;
+  --green: #078363;
+  --green-bg: #DDF4EB;
+  --amber: #9B5C20;
+  --amber-bg: #F7EBDF;
+  --red: #BF3451;
+  --red-bg: #FBE7EA;
+  --shadow: 0 4px 16px #34527C0C;
+  --ring-track: #E5ECF5;
 
-  --text: #10213d; /* Ink */
-  --text-2: #33476a;
-  --text-3: #56677f; /* Muted Blue, deepened to 4.5:1 on --surface-2 (was #61738d) */
-
+  --bg-veil: rgba(24, 38, 58, 0.35);
+  --hero-image: none;
+  --surface-overlay: #FFFFFF;
+  --border-strong: #C3CFDD;
+  --control-border: #73859E;
   --primary: #1769e8;
-  --on-primary: #ffffff;
+  --primary-hover: #1f5fd0;
   --gradient: linear-gradient(180deg, #2a78ee, #1769e8);
-  --primary-scrim: transparent; /* white on #1769e8 is 4.6:1 */
-  --btn-secondary-bg: #ffffff;
-  --btn-secondary-border: #c3d5ec;
-
-  --accent: #0284c7; /* was #38bdf8: 2.1:1 on white; switches, chart line and hover edges need 3:1 */
-  --on-accent: #041321;
-  --accent-fg: #0369a1; /* cyan is too pale for text on white */
-  --accent-bg: rgba(23, 105, 232, 0.09);
-  --accent-ring: rgba(56, 189, 248, 0.55);
-  --accent-soft: #38bdf8;
-  --focus: #1769e8;
-
-  --highlight: #f5b942; /* Warm Gold */
-  --highlight-fg: #8a5900; /* Warm Gold darkened so the tagline reads on Cloud */
-
-  --success: #047857; /* was #059669 (3.7:1 on white) */
-  --success-soft: rgba(5, 150, 105, 0.12);
-  --warning: #9a4508; /* was #b45309 (4.4:1 on --surface-2) */
-  --warning-soft: rgba(245, 185, 66, 0.18);
-  --danger: #be123c; /* was #e11d48 (4.1:1 on --surface-2) */
-  --danger-soft: rgba(225, 29, 72, 0.1);
-
-  /* Category colours, darkened to 4.5:1 or more on Cloud. */
-  --c-blue: #1d4ed8;
-  --c-violet: #6d28d9;
-  --c-green: #047857;
-  --c-amber: #9a4508;
-  --c-red: #be123c;
-  --c-cyan: #0369a1;
-
-  --shadow-2: 0 1px 2px rgba(16, 33, 61, 0.08);
-  --shadow-3: 0 18px 50px rgba(16, 33, 61, 0.14);
-  --shadow-logo: 0 8px 24px rgba(16, 33, 61, 0.2);
-  --glow: 8px;
-  --toast-bg: #10213d;
-  --toast-fg: #f4f8ff;
-  --switch-thumb-off: #ffffff;
+  --btn-secondary-bg: var(--surface-raised);
+  --on-accent: #FFFFFF;
+  --shadow-2: 0 1px 2px #34527C14;
+  --shadow-3: 0 18px 50px #34527C24;
+  --shadow-logo: none;
+  --glow: 6px;
+  --toast-bg: #18263A;
+  --toast-fg: #F5F8FC;
+  --switch-thumb-off: #FFFFFF;
   /* The light galaxy logo has no background: no rounded frame, a soft shadow. */
   --r-logo: 0;
-  --shadow-logo: none;
   --logo-filter: drop-shadow(0 6px 14px rgba(23, 105, 232, 0.22));
-
-  /* Glass, light: frosted white panes over Cloud. Set here, or the dark
-     default's (:root) navy glass shows through: a grey sidebar, smudged
-     shadows under every card. */
-  --shadow-1: none;
-  --glass-blur: 14px;
-  --glass-blur-strong: 20px;
-  --glass-saturate: 120%;
-  --glass-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    inset 0 0 0 1px rgba(16, 33, 61, 0.04),
-    0 1px 2px rgba(16, 33, 61, 0.05),
-    0 8px 24px rgba(16, 33, 61, 0.07);
-  --glass-sidebar: linear-gradient(180deg, rgba(255, 255, 255, 0.86), rgba(238, 245, 255, 0.92));
+  /* Data-URI icons (app.css) need literal colours. */
+  --search-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2343556B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E");
+  --search-clear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2343556B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6 6 18'/%3E%3Cpath d='m6 6 12 12'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2343556B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }

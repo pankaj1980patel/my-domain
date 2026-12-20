@@ -37,6 +37,10 @@ fn changes<P: Platform>(ctx: &NetCtx<P>) -> Vec<KeyChange> {
             .filter(|n| !n.trim().is_empty())
             .unwrap_or_else(|| node.to_string())
     })
+    .into_iter()
+    // A removed device's key change can't be decided any more.
+    .filter(|k| !ctx.revoked.is_revoked(&k.node_id))
+    .collect()
 }
 
 /// `node` is refused for a key change (waiting or dismissed).

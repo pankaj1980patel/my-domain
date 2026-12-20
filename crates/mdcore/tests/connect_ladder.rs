@@ -52,8 +52,8 @@ fn rung4_hole_punch_connects_and_carries_chat() {
     );
     b.sink.wait_for_message("through the hole");
     // The punched path runs QUIC, so large messages arrive intact (the old
-    // datagram path capped them at 1 MiB and dropped them on any loss).
-    let big = "x".repeat(2_000_000);
+    // datagram path dropped them on any loss). The largest chat allowed.
+    let big = "x".repeat(mdcore::engine::MAX_CHAT_BYTES);
     a.engine.send(&b.node_id(), &big).unwrap();
     b.sink.wait_for_message(&big);
 }
@@ -142,12 +142,13 @@ fn quic_delivers_messages_far_larger_than_the_punch_path_allows() {
     a.engine.connect(&b.node_id()).unwrap();
     a.wait_connected(&b, LADDER_WAIT).unwrap();
 
-    let big: String = (0..2_000_000u32)
+    let max = u32::try_from(mdcore::engine::MAX_CHAT_BYTES).unwrap();
+    let big: String = (0..max)
         .map(|i| (b'a' + (i % 26) as u8) as char)
         .collect();
     a.engine.send(&b.node_id(), &big).unwrap();
     let got = b.sink.wait_for_message(&big);
-    assert_eq!(got.text.len(), 2_000_000);
+    assert_eq!(got.text.len(), mdcore::engine::MAX_CHAT_BYTES);
 }
 
 #[test]

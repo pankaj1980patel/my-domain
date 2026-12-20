@@ -82,7 +82,7 @@ fun ClipSyncSwitch(label: String) {
     }
     SwitchRow(
         label, Core.clipSync,
-        hint = if (limited) stringResource(if (auto) R.string.settings_clip_sync_auto else R.string.settings_clip_sync_on_open) else null,
+        hint = if (limited) stringResource(if (auto) R.string.settings_clip_sync_auto else R.string.settings_clip_sync_on_open) else stringResource(R.string.clipboard_sync_all),
     ) { on ->
         Core.enableClipSync(on)
         prefs.edit().putBoolean("clip_sync", on).apply()
@@ -190,8 +190,11 @@ fun PhotosTile() {
             }
         }
         SwitchRow(stringResource(R.string.settings_backup), b?.enabled == true) { on ->
-            val target = b?.target.orEmpty()
-            if (on && target.isEmpty()) picking = true else set(on, target, b?.chargingOnly == true)
+            // The latest values, not the ones of the last draw: two quick taps
+            // must not undo each other.
+            val now = Core.backup
+            val target = now?.target.orEmpty()
+            if (on && target.isEmpty()) picking = true else set(on, target, now?.chargingOnly == true)
         }
         if (b?.enabled == true || picking) {
             val current = Core.peers.firstOrNull { it.nodeId == b?.target }
@@ -202,12 +205,12 @@ fun PhotosTile() {
                 Core.peers.forEach { p ->
                     SoftButton(Core.peerName(p.nodeId), {
                         picking = false
-                        set(true, p.nodeId, b?.chargingOnly == true)
+                        set(true, p.nodeId, Core.backup?.chargingOnly == true)
                     }, Modifier.fillMaxWidth())
                 }
             }
             SwitchRow(stringResource(R.string.settings_backup_charging), b?.chargingOnly == true) { on ->
-                set(b?.enabled == true, b?.target.orEmpty(), on)
+                set(Core.backup?.enabled == true, Core.backup?.target.orEmpty(), on)
             }
             b?.takeIf { it.enabled }?.let { Muted(backupLine(it), Modifier.announce()) }
             Muted(stringResource(R.string.settings_backup_hint))
@@ -217,7 +220,13 @@ fun PhotosTile() {
         val low = { Core.batteryAlerts()?.low?.toInt() ?: 15 }
         SwitchRow(stringResource(R.string.settings_battery_alerts), alerts) { on ->
             alerts = on
-            scope.launch { runCatching { Core.setBatteryAlerts(on, low(), charged) } }
+            scope.launch {
+                // A failed save puts the switch back and says why.
+                try { Core.setBatteryAlerts(on, low(), charged) } catch (e: Exception) {
+                    alerts = !on
+                    toast(friendlyError(e))
+                }
+            }
         }
         if (alerts) {
             Muted(stringResource(R.string.settings_battery_charged))

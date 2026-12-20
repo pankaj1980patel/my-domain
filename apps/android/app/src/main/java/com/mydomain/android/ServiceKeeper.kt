@@ -75,7 +75,7 @@ object ServiceKeeper {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         val pi = PendingIntent.getBroadcast(
             ctx, 0,
-            Intent(ctx, ServiceKeeperReceiver::class.java).setAction(ACTION_CHECK),
+            Intent(ctx, ServiceKeeperAlarmReceiver::class.java).setAction(ACTION_CHECK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val at = SystemClock.elapsedRealtime() + delayMs
@@ -88,16 +88,59 @@ object ServiceKeeper {
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
 
-/** The health check's alarm, the phone's restart and the app's update. */
+/**
+ * Once per boot, whoever asks. BOOT_COMPLETED receivers must be exported, so
+ * any app can send them an explicit broadcast with that action; the work
+ * behind them only runs for the first one after a real boot.
+ */
+object BootGuard {
+    private const val PREFS = "md_boot_guard"
+
+    /** True if [last] (what was stored for this job) is not this boot's id. */
+    fun isNewBoot(last: Long, current: Long): Boolean = last != current
+
+    /** An id that changes on every boot: the system's boot count, else the
+     *  boot time (now - uptime) rounded to a minute. */
+    fun bootId(ctx: Context): Long {
+        val count = runCatching {
+            android.provider.Settings.Global.getInt(ctx.contentResolver, "boot_count", -1)
+        }.getOrDefault(-1)
+        if (count >= 0) return count.toLong()
+        return (System.currentTimeMillis() - SystemClock.elapsedRealtime()) / 60_000L
+    }
+
+    /** First call per [job] this boot returns true (and records it). */
+    @Synchronized
+    fun firstThisBoot(ctx: Context, job: String): Boolean {
+        val p = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val id = bootId(ctx)
+        if (!isNewBoot(p.getLong(job, Long.MIN_VALUE), id)) return false
+        p.edit().putLong(job, id).apply()
+        return true
+    }
+}
+
+/** The phone's restart and the app's update (system broadcasts; exported for
+ *  that, so a spoofed one from another app must do no harm: boot work runs
+ *  once per boot, and the update restore compares install times itself). */
 class ServiceKeeperReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED -> ServiceKeeper.check(context.applicationContext, "boot")
+            Intent.ACTION_BOOT_COMPLETED ->
+                if (BootGuard.firstThisBoot(app, "keeper_boot")) ServiceKeeper.check(app, "boot")
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                // Idempotent: only acts if lastUpdateTime moved since the last restore.
                 SecureMode.restoreAfterUpdate(context)
-                ServiceKeeper.check(context.applicationContext, "update")
+                ServiceKeeper.check(app, "update")
             }
-            ServiceKeeper.ACTION_CHECK -> ServiceKeeper.check(context.applicationContext, "check")
         }
+    }
+}
+
+/** The health check's alarm. Not exported: only our own PendingIntent reaches it. */
+class ServiceKeeperAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ServiceKeeper.ACTION_CHECK) ServiceKeeper.check(context.applicationContext, "check")
     }
 }

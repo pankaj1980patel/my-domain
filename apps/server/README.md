@@ -16,7 +16,7 @@ Backed by **MongoDB**. Config comes from `.env` (never committed).
 
 ```bash
 cp .env.example .env     # fill in MONGO_URI, MONGO_DB, JWT_SECRET
-cargo run                # listens on http://0.0.0.0:8080 (PORT to override)
+cargo run                # listens on http://127.0.0.1:8080 (PORT / BIND to override)
 ```
 
 ## API
@@ -59,6 +59,8 @@ curl localhost:8080/devices -H "authorization: Bearer $TOKEN"
 | `REGISTRATION` | `open` (default), `invite` (sign-up needs a code from `/admin/invites`) or `closed`; an unknown value is `closed` |
 | `ADMIN_TOKEN` | Turns on `/admin/*` (at least 32 bytes, `openssl rand -hex 32`); unset or shorter: off |
 | `PORT`      | HTTP port (default 8080) |
+| `BIND`      | Listen address (default `127.0.0.1`; Caddy fronts it in production) |
+| `AUTH_PER_MIN_PER_CLIENT` | `/auth/login`, `/auth/verify`, `/auth/password` requests per minute per client address (default 20, burst 10) |
 | `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` | Cloudflare TURN key (both set = TURN on). Server only; never in a client |
 | `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN` | Read month-to-date TURN egress (token: Account Analytics read). TURN stays **off** without them, unless `CF_TURN_MONTHLY_GB=0` (explicitly no cap) |
 | `CF_TURN_MONTHLY_GB` | Monthly egress cap (default 800; the free tier is 1000); `0` runs without a cap |

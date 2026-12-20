@@ -130,11 +130,35 @@ impl TurnConfig {
     }
 }
 
-/// A minted credential and when.
+/// A minted credential, when, and the TTL it was minted with (shorter than
+/// the configured one when usage is near the cap).
 struct Minted {
     at: Instant,
+    ttl: Duration,
     ice_servers: Value,
 }
+
+/// Clears an in-flight flag on drop, so a cancelled request (client gone)
+/// can't leave it set.
+struct Flight<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl<'a> Flight<'a> {
+    /// `None` if someone else is already in flight.
+    fn start(flag: &'a std::sync::atomic::AtomicBool) -> Option<Self> {
+        (!flag.swap(true, std::sync::atomic::Ordering::AcqRel)).then_some(Flight(flag))
+    }
+}
+
+impl Drop for Flight<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// From this share of the monthly cap on, new credentials get a short life
+/// (`NEAR_CAP_TTL_S`), so what is already out lapses soon after the cap.
+const NEAR_CAP: f64 = 0.9;
+const NEAR_CAP_TTL_S: u64 = 600;
 
 #[derive(Default)]
 struct Usage {
@@ -150,6 +174,10 @@ pub struct Turn {
     usage: Mutex<Usage>,
     /// device key -> (window start, requests in it)
     seen: std::sync::Mutex<HashMap<String, (Instant, u32)>>,
+    /// A refresh of usage is in flight (single-flight, no lock held over HTTP).
+    reading: std::sync::atomic::AtomicBool,
+    /// A mint is in flight.
+    minting: std::sync::atomic::AtomicBool,
 }
 
 /// Why no credentials.
@@ -170,6 +198,8 @@ impl Turn {
             minted: Mutex::new(None),
             usage: Mutex::new(Usage::default()),
             seen: Default::default(),
+            reading: Default::default(),
+            minting: Default::default(),
         })
     }
 
@@ -177,21 +207,36 @@ impl Turn {
         TurnConfig::from_env().map(Turn::new)
     }
 
-    /// One request from `key` (a device) counts against its hourly limit.
-    fn allow(&self, key: &str) -> bool {
+    /// One request from `user` (via device `node`) counts against two hourly
+    /// limits: the device's (`node` is client-supplied, so only a sub-key)
+    /// and the account's, 4 devices' worth, which varying `node` can't evade.
+    fn allow(&self, user: &str, node: &str) -> bool {
         let now = Instant::now();
         let Ok(mut g) = self.seen.lock() else {
             return false;
         };
-        if g.len() > MAX_TRACKED {
-            g.retain(|_, (t, _)| now.duration_since(*t) < Duration::from_secs(3600));
+        let per_dev = self.cfg.per_device_per_hour;
+        let user_ok = Self::count(&mut g, format!("u:{user}"), now) <= per_dev.saturating_mul(4);
+        let dev_ok = Self::count(&mut g, format!("n:{user}/{node}"), now) <= per_dev;
+        user_ok && dev_ok
+    }
+
+    /// Count a request for `key` in its hour window; the map stays bounded
+    /// (expired entries first, then the oldest half).
+    fn count(g: &mut HashMap<String, (Instant, u32)>, key: String, now: Instant) -> u32 {
+        const HOUR: Duration = Duration::from_secs(3600);
+        if g.len() >= MAX_TRACKED && !g.contains_key(&key) {
+            g.retain(|_, (t, _)| now.duration_since(*t) < HOUR);
+            if g.len() >= MAX_TRACKED {
+                crate::limits::evict_oldest(g, |(t, _)| *t);
+            }
         }
-        let e = g.entry(key.to_string()).or_insert((now, 0));
-        if now.duration_since(e.0) >= Duration::from_secs(3600) {
+        let e = g.entry(key).or_insert((now, 0));
+        if now.duration_since(e.0) >= HOUR {
             *e = (now, 0);
         }
-        e.1 += 1;
-        e.1 <= self.cfg.per_device_per_hour
+        e.1 = e.1.saturating_add(1);
+        e.1
     }
 
     /// Month-to-date TURN egress in GB, from Cloudflare's GraphQL analytics.
@@ -241,25 +286,34 @@ impl Turn {
         Ok(bytes / 1e9)
     }
 
-    /// Am I under budget? Reads usage when the last reading is old.
-    pub async fn check_budget(&self) -> Result<(), Refusal> {
+    /// Am I under budget? Reads usage when the last reading is old, without
+    /// holding the lock while Cloudflare answers (one reader at a time; the
+    /// others use the last figure). `Ok` is the share of the cap used (0 with
+    /// no cap).
+    pub async fn check_budget(&self) -> Result<f64, Refusal> {
         if self.cfg.account_id.is_none() {
-            return Ok(()); // CF_TURN_MONTHLY_GB=0
+            return Ok(0.0); // CF_TURN_MONTHLY_GB=0
         }
-        let mut u = self.usage.lock().await;
         let now = Instant::now();
-        let stale = u
-            .read_at
-            .is_none_or(|t| now.duration_since(t) >= self.cfg.usage_every);
-        // After a failed read, don't hammer Cloudflare: wait a minute.
-        let cooling = u
-            .tried_at
-            .is_some_and(|t| now.duration_since(t) < self.cfg.usage_retry);
-        if stale && !cooling {
-            match self.read_usage().await {
+        let refresh = {
+            let u = self.usage.lock().await;
+            let stale = u
+                .read_at
+                .is_none_or(|t| now.duration_since(t) >= self.cfg.usage_every);
+            // After a failed read, don't hammer Cloudflare: wait a minute.
+            let cooling = u
+                .tried_at
+                .is_some_and(|t| now.duration_since(t) < self.cfg.usage_retry);
+            stale && !cooling
+        };
+        let flight = if refresh { Flight::start(&self.reading) } else { None };
+        if flight.is_some() {
+            let res = self.read_usage().await;
+            let mut u = self.usage.lock().await;
+            match res {
                 Ok(gb) => {
                     u.gb = Some(gb);
-                    u.read_at = Some(now);
+                    u.read_at = Some(Instant::now());
                     u.tried_at = None;
                     tracing::info!(
                         "TURN usage {gb:.1} GB of {} GB this month",
@@ -267,18 +321,20 @@ impl Turn {
                     );
                 }
                 Err(e) => {
-                    u.tried_at = Some(now);
+                    u.tried_at = Some(Instant::now());
                     tracing::warn!("TURN usage unreadable: {e}");
                 }
             }
         }
+        drop(flight);
+        let u = self.usage.lock().await;
         match (u.gb, u.read_at) {
             (Some(gb), Some(at)) if now.duration_since(at) < self.cfg.usage_grace => {
                 if gb >= self.cfg.monthly_gb {
                     tracing::warn!("TURN refused: {gb:.1} GB >= cap {} GB", self.cfg.monthly_gb);
                     Err(Refusal::OverBudget)
                 } else {
-                    Ok(())
+                    Ok(gb / self.cfg.monthly_gb)
                 }
             }
             _ => {
@@ -290,16 +346,42 @@ impl Turn {
 
     /// Cloudflare's `iceServers` and seconds left on them. A fresh one is
     /// minted when the cached one has used a quarter of its life, so every
-    /// answer has at least 3/4 of the TTL left.
-    pub async fn credentials(&self) -> Result<(Value, u64), Refusal> {
-        let mut m = self.minted.lock().await;
-        let ttl = Duration::from_secs(self.cfg.ttl_s);
-        if let Some(c) = m.as_ref() {
-            let age = c.at.elapsed();
-            if age < ttl / 4 {
-                return Ok((c.ice_servers.clone(), (ttl - age).as_secs()));
-            }
+    /// answer has at least 3/4 of its TTL left. `used` is the share of the
+    /// cap used: near it, new credentials live only `NEAR_CAP_TTL_S`. No lock
+    /// is held while Cloudflare answers; if another request is already
+    /// minting, a still-valid cached credential is handed out meanwhile.
+    pub async fn credentials(&self, used: f64) -> Result<(Value, u64), Refusal> {
+        let cached = |m: &Option<Minted>, fresh_only: bool| {
+            m.as_ref().and_then(|c| {
+                let age = c.at.elapsed();
+                let ok = if fresh_only { age < c.ttl / 4 } else { age < c.ttl };
+                ok.then(|| (c.ice_servers.clone(), (c.ttl - age).as_secs()))
+            })
+        };
+        if let Some(hit) = cached(&*self.minted.lock().await, true) {
+            return Ok(hit);
         }
+        let Some(flight) = Flight::start(&self.minting) else {
+            // Someone else is minting: reuse the old one if it is still good.
+            return cached(&*self.minted.lock().await, false).ok_or(Refusal::Unavailable);
+        };
+        let res = self.mint(used).await;
+        drop(flight);
+        let (ice, ttl_s) = res?;
+        *self.minted.lock().await = Some(Minted {
+            at: Instant::now(),
+            ttl: Duration::from_secs(ttl_s),
+            ice_servers: ice.clone(),
+        });
+        Ok((ice, ttl_s))
+    }
+
+    async fn mint(&self, used: f64) -> Result<(Value, u64), Refusal> {
+        let ttl_s = if used >= NEAR_CAP {
+            self.cfg.ttl_s.min(NEAR_CAP_TTL_S)
+        } else {
+            self.cfg.ttl_s
+        };
         let url = format!(
             "{}/v1/turn/keys/{}/credentials/generate-ice-servers",
             self.cfg.api_base.trim_end_matches('/'),
@@ -309,7 +391,7 @@ impl Turn {
             .http
             .post(&url)
             .bearer_auth(&self.cfg.api_token)
-            .json(&json!({ "ttl": self.cfg.ttl_s }))
+            .json(&json!({ "ttl": ttl_s }))
             .send()
             .await
             .map_err(|e| {
@@ -326,11 +408,7 @@ impl Turn {
             tracing::warn!("TURN mint failed: no iceServers in the answer");
             return Err(Refusal::Unavailable);
         }
-        *m = Some(Minted {
-            at: Instant::now(),
-            ice_servers: ice.clone(),
-        });
-        Ok((ice, self.cfg.ttl_s))
+        Ok((ice, ttl_s))
     }
 }
 
@@ -369,7 +447,7 @@ pub async fn credentials(
     };
     let node = q.node_id.unwrap_or_default();
     let node: String = node.chars().take(64).collect();
-    if !turn.allow(&format!("{}/{node}", user.user_id)) {
+    if !turn.allow(&user.user_id, &node) {
         return Err(AppError::RateLimited(
             Duration::from_secs(60),
             "too many turn credential requests".into(),
@@ -379,8 +457,8 @@ pub async fn credentials(
         Refusal::OverBudget => AppError::Unavailable("turn budget reached".into()),
         Refusal::Unavailable => AppError::Unavailable("turn unavailable".into()),
     };
-    turn.check_budget().await.map_err(refused)?;
-    let (ice, ttl) = turn.credentials().await.map_err(refused)?;
+    let used = turn.check_budget().await.map_err(refused)?;
+    let (ice, ttl) = turn.credentials(used).await.map_err(refused)?;
     Ok(Json(json!({ "iceServers": ice, "ttl": ttl })))
 }
 
@@ -405,6 +483,50 @@ mod tests {
             month_to_date(at(0)),
             ("1970-01-01".into(), "1970-01-01".into())
         );
+    }
+
+    fn test_turn(per_dev: u32) -> Arc<Turn> {
+        Turn::new(TurnConfig {
+            key_id: "k".into(),
+            api_token: "t".into(),
+            ttl_s: 3600,
+            monthly_gb: 800.0,
+            account_id: None,
+            analytics_token: None,
+            per_device_per_hour: per_dev,
+            api_base: "http://127.0.0.1:1".into(),
+            graphql_url: "http://127.0.0.1:1".into(),
+            usage_every: Duration::ZERO,
+            usage_grace: Duration::ZERO,
+            usage_retry: Duration::ZERO,
+        })
+    }
+
+    #[test]
+    fn varying_node_id_cannot_evade_the_account_limit() {
+        let t = test_turn(3);
+        // Account limit is 4 x 3 = 12 however many node ids are used.
+        let ok = (0..30).filter(|i| t.allow("ann", &format!("n{i}"))).count();
+        assert_eq!(ok, 12);
+        assert!(t.allow("bob", "n0"), "other accounts are not affected");
+    }
+
+    #[test]
+    fn a_device_has_its_own_smaller_limit() {
+        let t = test_turn(3);
+        assert!((0..3).all(|_| t.allow("ann", "a")));
+        assert!(!t.allow("ann", "a"));
+        assert!(t.allow("ann", "b"));
+    }
+
+    #[test]
+    fn the_seen_map_stays_bounded() {
+        let mut g = HashMap::new();
+        let now = Instant::now();
+        for i in 0..(MAX_TRACKED * 2) {
+            Turn::count(&mut g, format!("k{i}"), now + Duration::from_millis(i as u64));
+        }
+        assert!(g.len() <= MAX_TRACKED, "{}", g.len());
     }
 
     #[test]

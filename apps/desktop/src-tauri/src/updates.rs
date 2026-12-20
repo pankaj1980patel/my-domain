@@ -212,6 +212,18 @@ pub fn check_due(now: u64, started: u64, last_check: Option<u64>) -> bool {
     }
 }
 
+/// After a failed check (offline, server down) try again this soon, not in
+/// `EVERY`: a laptop that woke up offline would otherwise wait 6 hours.
+pub const RETRY: Duration = Duration::from_secs(15 * 60);
+
+/// `check_due`, with the quicker retry when the last check failed.
+pub fn check_due_after(now: u64, started: u64, last_check: Option<u64>, failed: bool) -> bool {
+    match (failed, last_check) {
+        (true, Some(last)) => now >= last + RETRY.as_secs() || now < last,
+        _ => check_due(now, started, last_check),
+    }
+}
+
 /// What a failure is called in the status line.
 fn error_kind(e: &tauri_plugin_updater::Error) -> &'static str {
     use tauri_plugin_updater::Error as E;
@@ -250,12 +262,10 @@ pub fn spawn(app: AppHandle) {
     let started = now();
     std::thread::spawn(move || loop {
         std::thread::sleep(TICK);
-        let last = app
-            .state::<Updates>()
-            .snapshot()
-            .last_check
-            .map(|t| t as u64);
-        if check_due(now(), started, last) {
+        let snap = app.state::<Updates>().snapshot();
+        let last = snap.last_check.map(|t| t as u64);
+        let failed = matches!(snap.error.as_deref(), Some("network") | Some("server"));
+        if check_due_after(now(), started, last, failed) {
             tauri::async_runtime::block_on(check(&app));
         }
     });
@@ -574,6 +584,10 @@ mod tests {
         assert!(check_due(last - 100, start, Some(last)));
         // A failed check counts as a check (no hammering while offline).
         assert_eq!(FIRST_DELAY, Duration::from_secs(30));
+        // A failed check is retried in 15 minutes, not 6 hours.
+        assert!(!check_due_after(last + 60, start, Some(last), true));
+        assert!(check_due_after(last + 15 * 60, start, Some(last), true));
+        assert!(!check_due_after(last + 15 * 60, start, Some(last), false));
         assert_eq!(EVERY, Duration::from_secs(21_600));
     }
 

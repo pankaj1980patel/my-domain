@@ -36,6 +36,7 @@ import com.mydomain.android.core.ResourceLedger
 object PhoneLocation {
     private const val TAG = "mydomain_location"
     const val PREF = "share_location"
+    private const val LAST_KEY = "last_location"
     private const val NOTE_ASK = NotificationIds.LOCATION_ASK
     private const val NOTE_SHARED = NotificationIds.LOCATION_SHARED
     /** A fresh fix gets this long before the last known one is used. */
@@ -49,7 +50,10 @@ object PhoneLocation {
 
     fun setAllowed(ctx: Context, on: Boolean) {
         ctx.getSharedPreferences("md", Context.MODE_PRIVATE).edit().putBoolean(PREF, on).apply()
-        if (!on) last = null
+        if (!on) {
+            last = null
+            ctx.getSharedPreferences("md", Context.MODE_PRIVATE).edit().remove(LAST_KEY).apply()
+        }
         Controls.onChange()
     }
 
@@ -57,6 +61,12 @@ object PhoneLocation {
     fun state(ctx: Context, o: JSONObject) {
         if (!allowed(ctx)) return
         o.put("location_sharing", true)
+        // Kept across a restart of the app, so a phone that was killed (a flat
+        // battery, a low-memory kill) still tells where it was last seen.
+        if (last == null) {
+            last = ctx.getSharedPreferences("md", Context.MODE_PRIVATE).getString(LAST_KEY, null)
+                ?.let { runCatching { JSONObject(it) }.getOrNull() }
+        }
         last?.let { o.put("location", it) }
     }
 
@@ -154,6 +164,7 @@ object PhoneLocation {
             .put("lon", loc.longitude)
             .put("acc", loc.accuracy.toDouble())
             .put("at", loc.time / 1000)
+        app.getSharedPreferences("md", Context.MODE_PRIVATE).edit().putString(LAST_KEY, last.toString()).apply()
         Log.i(TAG, "shared with $fromName (±${loc.accuracy.toInt()} m)")
         Controls.onChange()
         notifyShared(app, fromName)

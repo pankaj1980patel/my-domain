@@ -89,10 +89,9 @@ object DeviceActions {
     private fun startSound(ctx: Context) {
         if (player != null) return // already ringing: just extend the timeout
         val am = ctx.getSystemService(AudioManager::class.java)
-        if (am != null) {
-            savedVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
-            runCatching { am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0) }
-        }
+        // Raised to full only once a tone plays, and the user's own volume is
+        // kept from the first ring (a second ring never saves the raised one).
+        val before = am?.getStreamVolume(AudioManager.STREAM_ALARM)
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -113,7 +112,14 @@ object DeviceActions {
                 p.prepare()
                 p.start()
             }.onFailure { Log.w(TAG, "can't play $uri: $it") }.isSuccess
-            if (ok) { player = p; return }
+            if (ok) {
+                player = p
+                if (am != null && before != null) {
+                    if (savedVolume == null) savedVolume = before
+                    runCatching { am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0) }
+                }
+                return
+            }
             p.release()
         }
         Log.w(TAG, "no tone could be played")

@@ -46,12 +46,13 @@ fun sortedPeers(): List<String> = Core.peers.map { it.nodeId }.sortedWith(
     compareBy({ if (Core.links.containsKey(it)) 0 else 1 }, { Core.peerName(it).lowercase() }),
 )
 
-/** The device Home leads with: the one you used last (the newest activity
- *  with a device), else the first connected one, else the first. */
+/** The device Home leads with: the one you used last (the newest thing you
+ *  did with a device; a link coming or going doesn't count, or the card
+ *  would jump on every reconnect), else the first connected one, else the first. */
 internal fun heroPeer(): String? {
     val known = Core.peers.map { it.nodeId }.toSet()
     if (known.isEmpty()) return null
-    val recent = runCatching { ActivityLog.page(ActivityQuery(limit = 20)).items.firstNotNullOfOrNull { a -> a.node?.takeIf { it in known } } }.getOrNull()
+    val recent = runCatching { ActivityLog.page(ActivityQuery(limit = 20)).items.firstNotNullOfOrNull { a -> a.node?.takeIf { it in known && a.kind != "connections" } } }.getOrNull()
     return recent ?: sortedPeers().firstOrNull()
 }
 
@@ -152,6 +153,9 @@ fun HomeScreen(
                         devices.filter { it != hero }.take(3).forEach { n -> DeviceListRow(n) { onOpen(n) } }
                     }
                 }
+            }
+            // Also with a single device: files just received show here.
+            if (hero != null) {
                 item { SectionTitle(stringResource(R.string.home_recent), stringResource(R.string.home_view_all), onActivity) }
                 item { SoftCard(padding = PaddingValues(8.dp)) { RecentActivity(3, onActivityRow) } }
             }

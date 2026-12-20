@@ -3,12 +3,15 @@ package com.mydomain.android.ui
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -55,6 +58,7 @@ fun MediaTile(node: String, name: String) {
     val scope = rememberCoroutineScope()
     val controls = Core.deviceStatus[node]?.mediaCtl == true
     val p = Core.nowPlaying[node]
+    val st = Core.deviceStatus[node]
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var dragging by remember { mutableStateOf<Float?>(null) }
 
@@ -88,50 +92,57 @@ fun MediaTile(node: String, name: String) {
 
     Tile(title = stringResource(R.string.media_title)) {
         if (p == null) {
-            Muted(stringResource(R.string.media_nothing, name))
-            return@Tile
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Decoded off the main thread, down to the 64 dp it's shown at.
-            val artPx = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.roundToPx() }
-            val art by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, p.art, artPx) {
-                value = p.art?.let { b64 ->
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        runCatching {
-                            val bytes = Base64.decode(b64, Base64.DEFAULT)
-                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                            var sample = 1
-                            while (bounds.outWidth / (sample * 2) >= artPx && bounds.outHeight / (sample * 2) >= artPx) sample *= 2
-                            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
-                        }.getOrNull()
+            // Nothing plays: a fixed picture box keeps the layout the same.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ArtBox()
+                Muted(stringResource(R.string.media_nothing, name), Modifier.weight(1f))
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Decoded off the main thread, down to the 64 dp it's shown at.
+                val artPx = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.roundToPx() }
+                val art by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, p.art, artPx) {
+                    value = p.art?.let { b64 ->
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            runCatching {
+                                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                                var sample = 1
+                                while (bounds.outWidth / (sample * 2) >= artPx && bounds.outHeight / (sample * 2) >= artPx) sample *= 2
+                                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+                            }.getOrNull()
+                        }
                     }
                 }
-            }
-            art?.let { bmp ->
-                Image(
-                    bmp, stringResource(R.string.media_art, p.title),
-                    Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop,
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Text(p.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                p.artist?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Muted(
-                    stringResource(
-                        if (p.playing) R.string.media_playing_in else R.string.media_paused_in,
-                        p.app ?: name,
-                    ),
-                )
+                val shown = art
+                if (shown != null) {
+                    Image(
+                        shown, stringResource(R.string.media_art, p.title),
+                        Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    ArtBox()
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(p.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    p.artist?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Muted(
+                        stringResource(
+                            if (p.playing) R.string.media_playing_in else R.string.media_paused_in,
+                            p.app ?: name,
+                        ),
+                    )
+                }
             }
         }
         if (!controls) {
-            Muted(stringResource(R.string.media_older_app, name))
+            if (p != null) Muted(stringResource(R.string.media_older_app, name))
             return@Tile
         }
-        val duration = p.duration
-        if (duration != null) {
+        val duration = p?.duration
+        if (p != null && duration != null) {
             val pos = dragging?.let { MediaPlan.seekTarget(it, duration) } ?: p.positionNow(now) ?: 0L
             val label = stringResource(R.string.media_seek)
             Slider(
@@ -152,44 +163,79 @@ fun MediaTile(node: String, name: String) {
                 Muted(MediaPlan.clock(duration))
             }
         }
+        val playing = p?.playing == true
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val prev = stringResource(R.string.media_previous)
-            val playPause = stringResource(if (p.playing) R.string.media_pause else R.string.media_play)
-            val next = stringResource(R.string.media_next)
-            SoftButton("⏮", { cmd("previous") }, Modifier.semantics { contentDescription = prev }, enabled = p.canPrev)
-            PrimaryButton(
-                if (p.playing) "⏸" else "▶", { cmd(if (p.playing) "pause" else "play") },
-                Modifier.semantics { contentDescription = playPause },
+            SoftButton(
+                stringResource(R.string.media_previous), { cmd("previous") }, Modifier.weight(1f),
+                enabled = p?.canPrev != false, icon = R.drawable.ic_lucide_skip_back,
             )
-            SoftButton("⏭", { cmd("next") }, Modifier.semantics { contentDescription = next }, enabled = p.canNext)
+            PrimaryButton(
+                stringResource(if (playing) R.string.media_pause else R.string.media_play),
+                { cmd(if (playing) "pause" else "play") }, Modifier.weight(1f),
+                icon = if (playing) R.drawable.ic_lucide_pause else R.drawable.ic_lucide_play,
+            )
+            SoftButton(
+                stringResource(R.string.media_next), { cmd("next") }, Modifier.weight(1f),
+                enabled = p?.canNext != false, icon = R.drawable.ic_lucide_skip_forward,
+            )
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val down = stringResource(R.string.media_volume_down)
-            val up = stringResource(R.string.media_volume_up)
-            GhostButton("−", { cmd("volume_down", session = null) }, Modifier.semantics { contentDescription = down }, small = true)
-            val max = p.volumeMax
-            if (max != null) {
-                val label = stringResource(R.string.media_volume)
-                var level by remember(p.volume) { mutableStateOf((p.volume ?: 0).toFloat()) }
-                Slider(
-                    value = level,
-                    onValueChange = { level = it },
-                    onValueChangeFinished = { cmd("volume_set", level.toLong(), session = null) },
-                    valueRange = 0f..max.toFloat(),
-                    steps = (max - 1).coerceIn(0, 100),
-                    modifier = Modifier.weight(1f).semantics { contentDescription = label },
-                )
-            } else {
-                Muted(stringResource(R.string.media_volume), Modifier.weight(1f), center = true)
+        if (st?.volumeFixed == true) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LIcon(R.drawable.ic_lucide_info, T.text2, 16.dp)
+                Muted(stringResource(R.string.media_volume_fixed))
             }
-            GhostButton("+", { cmd("volume_up", session = null) }, Modifier.semantics { contentDescription = up }, small = true)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val down = stringResource(R.string.media_volume_down)
+                val up = stringResource(R.string.media_volume_up)
+                val max = p?.volumeMax
+                val volume = p?.volume ?: st?.volume
+                IconButton({ cmd("volume_down", session = null) }) {
+                    LIcon(
+                        if (volume == 0) R.drawable.ic_lucide_volume_x else R.drawable.ic_lucide_volume_1,
+                        T.text, 22.dp, description = down,
+                    )
+                }
+                if (max != null) {
+                    val label = stringResource(R.string.media_volume)
+                    var level by remember(p?.volume) { mutableStateOf((p?.volume ?: 0).toFloat()) }
+                    // No tick for every step: it rounds to a whole level on release.
+                    Slider(
+                        value = level,
+                        onValueChange = { level = it },
+                        onValueChangeFinished = { cmd("volume_set", Math.round(level).toLong(), session = null) },
+                        valueRange = 0f..max.toFloat(),
+                        modifier = Modifier.weight(1f).semantics {
+                            contentDescription = label
+                            stateDescription = "${Math.round(level * 100 / max)}%"
+                        },
+                    )
+                } else {
+                    Muted(
+                        volume?.let { stringResource(R.string.ctl_volume_level, it) } ?: stringResource(R.string.media_volume),
+                        Modifier.weight(1f), center = true,
+                    )
+                }
+                IconButton({ cmd("volume_up", session = null) }) {
+                    LIcon(R.drawable.ic_lucide_volume_2, T.text, 22.dp, description = up)
+                }
+            }
+            if (st?.audioBlocked == true) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LIcon(R.drawable.ic_lucide_info, T.text2, 16.dp)
+                    Muted(stringResource(R.string.media_volume_blocked))
+                }
+            }
         }
-        if (p.sessions.size > 1) {
-            Muted(stringResource(R.string.media_session))
+        if (p != null && p.sessions.size > 1) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LIcon(R.drawable.ic_lucide_music, T.text2, 16.dp)
+                Muted(stringResource(R.string.media_session))
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 p.sessions.forEach { (id, label) ->
                     SoftButton(label, { cmd("session", session = id) }, Modifier.fillMaxWidth(), selected = id == p.session)
@@ -197,4 +243,14 @@ fun MediaTile(node: String, name: String) {
             }
         }
     }
+}
+
+/** The empty picture: a note in a box the size of the artwork, so the
+ *  title doesn't move when the picture arrives. */
+@Composable
+private fun ArtBox() {
+    Box(
+        Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(T.surface2),
+        contentAlignment = Alignment.Center,
+    ) { LIcon(R.drawable.ic_lucide_music, T.text2, 28.dp) }
 }

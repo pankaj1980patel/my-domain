@@ -404,6 +404,26 @@ pub fn accept(pins: &Pins, store: &dyn Store, node_id: &str, key: Option<&str>) 
 /// What to do with a connection from `node_id` holding `key`: remember the
 /// key the first time, record another key (see `Change`).
 pub fn check(pins: &Pins, store: &dyn Store, node_id: &str, key: Option<&str>) -> Verdict {
+    check_with(pins, store, node_id, key, true)
+}
+
+/// Like `check`, but a first meeting is accepted WITHOUT being pinned: the
+/// QUIC `Hello` id is only a claim, so the key is pinned later, by the first
+/// valid signed envelope (or pairing). A known id is still compared.
+pub fn check_unpinned(pins: &Pins, store: &dyn Store, node_id: &str, key: Option<&str>) -> Verdict {
+    check_with(pins, store, node_id, key, false)
+}
+
+/// Most pins kept: a bound on storage (each new pin rewrites the map).
+const MAX_PINS: usize = 2048;
+
+fn check_with(
+    pins: &Pins,
+    store: &dyn Store,
+    node_id: &str,
+    key: Option<&str>,
+    pin_new: bool,
+) -> Verdict {
     let known = {
         let mut map = pins.pins.lock();
         let map = map.get_or_insert_with(|| load(store, PINS_KV));
@@ -411,6 +431,8 @@ pub fn check(pins: &Pins, store: &dyn Store, node_id: &str, key: Option<&str>) -
             (Some(known), Some(key)) if known == key => return Verdict::Accept,
             (Some(known), Some(_)) => known.clone(),
             (Some(_), None) => return Verdict::Refuse, // it had a key before: no downgrade
+            (None, Some(_)) if !pin_new => return Verdict::Accept,
+            (None, Some(_)) if map.len() >= MAX_PINS => return Verdict::Refuse,
             (None, Some(key)) => {
                 map.insert(node_id.to_string(), key.to_string());
                 save(store, PINS_KV, &*map);
@@ -801,6 +823,38 @@ mod tests {
         fn set(&self, key: &str, value: &str) {
             self.0.lock().insert(key.into(), value.into());
         }
+    }
+
+    #[test]
+    fn check_unpinned_does_not_pin_a_first_meeting_but_compares_known() {
+        let store = Mem::default();
+        let pins = Pins::default();
+        assert_eq!(
+            check_unpinned(&pins, &store, "n1", Some("K1")),
+            Verdict::Accept
+        );
+        assert_eq!(pinned(&pins, &store, "n1"), None);
+        assert_eq!(store.get(PINS_KV), None);
+        // `check` (a vouched meeting) pins; then a different key is refused.
+        assert_eq!(check(&pins, &store, "n1", Some("K1")), Verdict::Accept);
+        assert_eq!(pinned(&pins, &store, "n1").as_deref(), Some("K1"));
+        assert!(matches!(
+            check_unpinned(&pins, &store, "n1", Some("K2")),
+            Verdict::Changed { .. }
+        ));
+    }
+
+    #[test]
+    fn pins_are_bounded() {
+        let store = Mem::default();
+        let pins = Pins::default();
+        for i in 0..MAX_PINS {
+            assert_eq!(
+                check(&pins, &store, &format!("n{i}"), Some("K")),
+                Verdict::Accept
+            );
+        }
+        assert_eq!(check(&pins, &store, "extra", Some("K")), Verdict::Refuse);
     }
 
     /// kv plus a secure store (like the apps); `.2`: the keys it says can

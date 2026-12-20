@@ -6,11 +6,12 @@
 import DeviceArt, { frameOf } from "../components/DeviceArt";
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { peerIcon, peerName, refreshDevices, state, type Peer } from "../lib/core";
+import { lastSeenAgoS, peerIcon, peerName, refreshDevices, state, type Peer } from "../lib/core";
 import { wake } from "../lib/wake";
 import { WakeButton } from "../components/WakeButton";
 import { friendlyError, humanSize, presenceLabel, presenceTone, timeAgo } from "../lib/words";
-import { Empty, linkStateOf, routeFor, RouteChip, toast } from "../components/ui";
+import { EmptyState } from "../components/EmptyState";
+import { linkStateOf, routeFor, RouteChip, toast } from "../components/ui";
 import { t, tn } from "../i18n";
 import { isVerified } from "../lib/verify";
 import { loadMap, mapView } from "../lib/linksMap";
@@ -22,7 +23,6 @@ import { Icon, type IconName } from "../components/Icon";
 import { MenuButton, type MenuItem } from "../components/Menu";
 import { AddDevice } from "../components/AddDevice";
 import { rememberFocus, trapTab } from "../lib/a11y";
-import { PageHelp } from "../help/HelpLink";
 
 type Layout = "grid" | "list";
 type Filter = "all" | "online" | "offline";
@@ -53,7 +53,7 @@ export default function Home(props: {
   // Last seen and round trips, from the connections map (read once here).
   onMount(() => loadMap().catch(() => {}));
   const mapDevice = (node: string) => mapView()?.map.devices.find((d) => d.node_id === node);
-  const lastSeen = (node: string) => state.presence[node]?.last_seen_ago_s ?? mapDevice(node)?.last_seen_ago_s ?? null;
+  const lastSeen = (node: string) => lastSeenAgoS(node) ?? mapDevice(node)?.last_seen_ago_s ?? null;
 
   // --- filter, type, sort, layout ---------------------------------------------
   const [filter, setFilter] = createSignal<Filter>("all");
@@ -111,7 +111,6 @@ export default function Home(props: {
           <p class="muted">{t("home.allSub")}</p>
         </div>
         <AddDeviceButton onAdd={() => setAdding(true)} onMap={props.onMap} />
-        <PageHelp topic="getting-started" />
       </header>
 
       {/* Setup not finished: carry on where it stopped. */}
@@ -120,7 +119,7 @@ export default function Home(props: {
       <div class="home-body">
         <div class="home-left">
           {/* Which devices, in what order, as a list or a grid. */}
-          <Show when={state.peers.length > 0}>
+          <Show when={state.peers.length >= 6}>
             <div class="home-filters" role="toolbar" aria-label={t("home.filters")}>
               <For each={[["all", state.peers.length], ["online", online()], ["offline", offline()]] as [Filter, number][]}>
                 {([f, n]) => (
@@ -156,37 +155,31 @@ export default function Home(props: {
             <Show
               when={state.peers.length > 0}
               fallback={
-                <Empty icon="devices" title={t("home.emptyTitle")}>
-                  {t("home.emptyBody")}
-                </Empty>
+                <EmptyState
+                  icon="devices"
+                  title={t("home.emptyTitle")}
+                  action={{ label: t("home.addDevice"), icon: "plus", onClick: () => setAdding(true) }}
+                />
               }
             >
               <Show when={devices().length > 0} fallback={<p class="muted small">{t("home.noneShown")}</p>}>
                 {/* Online first, as cards (or rows); the ones that aren't
-                    online after them, as small dimmed rows with Wake. */}
-                <Show when={onNow().length > 0}>
-                  <Show
-                    when={layout() === "list"}
-                    fallback={
-                      <div class="home-grid">
-                        <For each={onNow()}>
-                          {(p) => (
-                            <HomeCard peer={p} chosen={false} seen={lastSeen(p.node_id)} onOpen={props.onOpen} />
-                          )}
-                        </For>
-                      </div>
-                    }
-                  >
-                    <ul class="home-list">
-                      <For each={onNow()}>
-                        {(p) => (
-                          <HomeRow peer={p} chosen={false} seen={lastSeen(p.node_id)} onOpen={props.onOpen} />
-                        )}
-                      </For>
-                    </ul>
-                  </Show>
+                    online after them, dimmed, with Wake. */}
+                <Show when={layout() === "grid"}>
+                  <div class="home-grid">
+                    <For each={[...onNow(), ...notNow()]}>
+                      {(p) => <HomeCard peer={p} chosen={false} seen={lastSeen(p.node_id)} onOpen={props.onOpen} />}
+                    </For>
+                  </div>
                 </Show>
-                <Show when={notNow().length > 0}>
+                <Show when={layout() === "list" && onNow().length > 0}>
+                  <ul class="home-list">
+                    <For each={onNow()}>
+                      {(p) => <HomeRow peer={p} chosen={false} seen={lastSeen(p.node_id)} onOpen={props.onOpen} />}
+                    </For>
+                  </ul>
+                </Show>
+                <Show when={layout() === "list" && notNow().length > 0}>
                   <h2 class="home-sub small muted">{tn("home.notOnline", notNow().length)}</h2>
                   <ul class="home-list home-list-off">
                     <For each={notNow()}>
@@ -235,11 +228,11 @@ function useDevice(props: { peer: Peer; seen: number | null; onOpen: Open }) {
     run: () => props.onOpen(node(), "remote", "screen"),
     hidden: !has("screen"),
   });
-  const chat = (): Act => ({ icon: "chat", label: t("quick.chat"), run: () => props.onOpen(node(), "messages", "chat") });
+  const chat = (): Act => ({ icon: "chat", label: t("quick.chat"), run: () => props.onOpen(node(), "talk", "chat") });
   const call = (): Act => ({
     icon: "call",
     label: t("control.dial"),
-    run: () => props.onOpen(node(), "remote", "control"),
+    run: () => props.onOpen(node(), st()?.phoneData ? "talk" : "find", st()?.phoneData ? "phone-call" : "control"),
     hidden: !has("dial"),
   });
   /** The three that fit: a phone, a computer, or one that isn't connected. */
@@ -248,7 +241,7 @@ function useDevice(props: { peer: Peer; seen: number | null; onOpen: Open }) {
     // Not reachable: Wake (a push, plus the network wake-up for a
     // computer that allows it), then it's online.
     if (!live()) return [{ icon: "connect", label: t("wake.button"), run: () => wake(node()), lead: true }];
-    if (phone()) return [screen(), chat(), files].filter((a) => !a.hidden);
+    if (phone()) return [call(), chat(), files, screen()].filter((a) => !a.hidden);
     return [screen(), { icon: "send-clip", label: t("quick.clipboard"), run: () => quickSendClipboard(node()) } as Act, files].filter((a) => !a.hidden);
   };
   const more = (): MenuItem[] => [
@@ -272,7 +265,7 @@ function HomeCard(props: { peer: Peer; chosen: boolean; seen: number | null; onO
   // buttons keep their room.
   const wide = () => ["laptop", "monitor"].includes(frameOf(peerIcon(d.node())));
   return (
-    <article class="tile home-card" classList={{ chosen: props.chosen }} data-drop-node={d.node()} onClick={opener(() => props.onOpen(d.node()))}>
+    <article class="tile home-card" classList={{ chosen: props.chosen, "home-card-off": !d.live() }} data-drop-node={d.node()} onClick={opener(() => props.onOpen(d.node()))}>
       {/* The device as it looks: its frame with its wallpaper. */}
       <div class="device-art home-art">
         <DeviceArt node={d.node()} icon={peerIcon(d.node())} size={wide() ? 64 : 84} />
@@ -406,7 +399,10 @@ function DeviceFactBits(props: { d: ReturnType<typeof useDevice>; compact?: bool
           </span>
         )}
       </Show>
-      <RouteChip route={props.d.route()} compact={props.compact} />
+      {/* The route only when it's the slow one. */}
+      <Show when={props.d.route()?.relay}>
+        <RouteChip route={props.d.route()} compact={props.compact} />
+      </Show>
     </>
   );
 }

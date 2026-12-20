@@ -463,18 +463,22 @@ pub fn current<P: Platform>(ctx: &NetCtx<P>) -> Value {
 /// What's playing, as `node` gets it in a status reply: everything (the
 /// pictures too) for a device with media controls, else the plain fields.
 pub fn current_for<P: Platform>(ctx: &NetCtx<P>, node: &str) -> Value {
-    media_for(ctx, node, false)
+    media_for(ctx, node, false).0
 }
 
 /// What's playing as `node` gets it; with `dedupe`, a picture it already
 /// has from here goes as its hash.
-fn media_for<P: Platform>(ctx: &NetCtx<P>, node: &str, dedupe: bool) -> Value {
+fn media_for<P: Platform>(
+    ctx: &NetCtx<P>,
+    node: &str,
+    dedupe: bool,
+) -> (Value, Option<SentHashes>) {
     let media = current(ctx);
     if media.is_null() {
-        return media;
+        return (media, None);
     }
     if !full_for(ctx, node) {
-        return basic(&media);
+        return (basic(&media), None);
     }
     let mut media = media;
     let art = media["art"].as_str().map(picture_hash);
@@ -491,8 +495,12 @@ fn media_for<P: Platform>(ctx: &NetCtx<P>, node: &str, dedupe: bool) -> Value {
             media["icon_hash"] = icon.clone().into();
         }
     }
+    // A push that may still be lost is recorded by `tell` once it's sent.
+    if dedupe {
+        return (media, Some((art, icon)));
+    }
     sent.insert(node.to_string(), (art, icon));
-    media
+    (media, None)
 }
 
 fn send_to<P: Platform>(ctx: &NetCtx<P>, node: &str, msg: &str) -> crate::Result<()> {
@@ -509,9 +517,14 @@ fn tell<P: Platform>(ctx: &NetCtx<P>, node: &str) {
     if !crate::transport::is_live(ctx, node) {
         return;
     }
-    let media = media_for(ctx, node, true);
+    let (media, hashes) = media_for(ctx, node, true);
     let msg = json!({ "type": "now_playing", "from": me(ctx), "media": media }).to_string();
-    let _ = send_to(ctx, node, &msg);
+    // The pictures count as sent only once the message is.
+    if send_to(ctx, node, &msg).is_ok() {
+        if let Some(h) = hashes {
+            st(ctx).sent.lock().insert(node.to_string(), h);
+        }
+    }
 }
 
 /// Tell every watcher with a live link.

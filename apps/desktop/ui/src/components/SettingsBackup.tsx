@@ -11,6 +11,7 @@ import { friendlyError } from "../lib/words";
 import { theme, setTheme, type ThemeId } from "../lib/theme";
 import { languagePref, saveLanguagePref, type LangPref } from "../i18n";
 import { toast } from "./ui";
+import { Icon } from "./Icon";
 import { t, tn, type Key } from "../i18n";
 import { HelpLink } from "../help/HelpLink";
 import { focusSoon } from "../lib/a11y";
@@ -28,6 +29,9 @@ const SECTION_KEYS: Record<string, Key> = {
   page_layout: "backup.section.pageLayout",
   sync_folders: "backup.section.syncFolders",
 };
+
+/** What can run things or grant a device access: starts unticked. */
+const RISKY = new Set(["commands", "automations", "schedules", "webhooks", "sharing"]);
 
 const appearanceNow = () => ({ theme: theme(), language: languagePref() });
 
@@ -122,10 +126,12 @@ export function SettingsBackup() {
       </h2>
       <p class="muted small">{t("backup.hint")}</p>
       <div class="row backup-actions">
-        <button type="button" class="btn btn-primary" disabled={busy()} onClick={save}>
+        <button type="button" class="btn btn-soft" disabled={busy()} onClick={save}>
+          <Icon name="download" size={16} />
           {t("backup.save")}
         </button>
-        <button type="button" class="btn btn-ghost" ref={restoreButton} disabled={busy()} onClick={open}>
+        <button type="button" class="btn btn-soft" ref={restoreButton} disabled={busy()} onClick={open}>
+          <Icon name="history" size={16} />
           {t("backup.restore")}
         </button>
       </div>
@@ -158,8 +164,11 @@ export function SettingsBackup() {
                           {s.changed ? t("backup.willChange") : t("backup.same")}
                           {s.items > 0 ? ` · ${tn("backup.items", s.items)}` : ""}
                         </span>
-                        <Show when={s.changed && s.keys.length > 0 && s.id !== "shortcuts" && s.id !== "page_layout"}>
+                        <Show when={s.changed && s.id === "sync_folders" && s.keys.length > 0}>
                           <span class="backup-keys muted small">{s.keys.join(", ")}</span>
+                        </Show>
+                        <Show when={RISKY.has(s.id)}>
+                          <span class="backup-warn small">{t("backup.risky")}</span>
                         </Show>
                         <Show when={s.unknown_devices.length > 0}>
                           <span class="backup-warn small">

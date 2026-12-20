@@ -49,6 +49,22 @@ pub fn copied_to_png() -> Result<PathBuf, String> {
 fn temp_png_path() -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join("my-domain-clipboard");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Pictures left by earlier sends (long since delivered; the history
+    // keeps its own copy) don't pile up.
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        let cutoff = std::time::Duration::from_secs(3600);
+        for f in rd.flatten() {
+            let old = f
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > cutoff);
+            if old {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+    }
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())

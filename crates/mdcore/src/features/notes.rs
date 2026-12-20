@@ -839,10 +839,20 @@ fn store_path<P: Platform>(ctx: &NetCtx<P>) -> Option<PathBuf> {
 }
 
 fn load<P: Platform>(ctx: &NetCtx<P>) -> NoteMap {
-    let json = match store_path(ctx) {
+    let path = store_path(ctx);
+    let json = match &path {
         Some(path) => std::fs::read_to_string(path).ok(),
         None => ctx.platform.kv_get(KV_KEY),
     };
+    // A file that is there but can't be read as a list is kept aside, not
+    // overwritten by the next save (a bad write, a hand edit).
+    if let (Some(path), Some(j)) = (&path, &json) {
+        if serde_json::from_str::<Vec<Entry>>(j).is_err() {
+            let mut aside = path.as_os_str().to_owned();
+            aside.push(format!(".corrupt-{}", now_ms()));
+            let _ = std::fs::rename(path, aside);
+        }
+    }
     let notes = json
         .and_then(|j| serde_json::from_str::<Vec<Entry>>(&j).ok())
         .unwrap_or_default();
@@ -878,7 +888,14 @@ fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
+    {
+        // Flushed to disk before the rename, so a power cut can't leave an
+        // empty file in place of the list.
+        use std::io::Write;
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+    }
     std::fs::rename(&tmp, path)
 }
 

@@ -220,8 +220,14 @@ pub fn relabel<P: Platform>(
 
 /// Refresh `last_seen` for an existing live peer (e.g. on pong/keepalive).
 pub fn touch_live<P: Platform>(ctx: &NetCtx<P>, node_id: &str) {
-    if let Some(c) = ctx.p2p_conns.lock().get_mut(node_id) {
+    let live = if let Some(c) = ctx.p2p_conns.lock().get_mut(node_id) {
         c.last_seen = now_secs();
+        true
+    } else {
+        false
+    };
+    if live {
+        crate::features::links_map::still_up(ctx, node_id);
     }
 }
 
@@ -737,6 +743,26 @@ pub fn send_payload_urgent<P: Platform>(
     send_plaintext_via(ctx, node_id, &pt, true)
 }
 
+/// Messages from this size up, of the kinds below, go on the bulk stream.
+const BULK_MIN: usize = 32 * 1024;
+
+/// Whether `text` (a control message) is a large reply that may take the
+/// bulk stream. Only kinds nothing else is ordered after (not file chunks
+/// or their start and end, which must stay in order).
+fn is_bulk(text: &str) -> bool {
+    text.len() >= BULK_MIN
+        && [
+            "\"type\":\"phone_data\"",
+            "\"type\":\"fs_listing\"",
+            "\"type\":\"gallery_listing\"",
+            "\"type\":\"gallery_thumb\"",
+            "\"type\":\"clipboard\"",
+            "\"type\":\"clipboard_response\"",
+        ]
+        .iter()
+        .any(|k| text.contains(k))
+}
+
 fn send_plaintext_via<P: Platform>(
     ctx: &NetCtx<P>,
     node_id: &str,
@@ -744,6 +770,14 @@ fn send_plaintext_via<P: Platform>(
     urgent: bool,
 ) -> crate::Result<()> {
     let frame = seal(ctx, node_id, pt)?;
+    // Every receiver refuses a frame over the cap: say so here, instead of
+    // sending something that can't arrive.
+    if frame.len() > quic::MAX_FRAME {
+        return Err(CoreError::InvalidInput(format!(
+            "message too large to send ({} bytes)",
+            frame.len()
+        )));
+    }
     let sender = ctx
         .ws_conns
         .lock()
@@ -752,6 +786,8 @@ fn send_plaintext_via<P: Platform>(
         .ok_or_else(|| CoreError::NoLink("not connected".into()))?;
     let queued = if urgent {
         sender.send_urgent(frame)
+    } else if is_bulk(&pt.text) {
+        sender.send_bulk(frame)
     } else {
         sender.send(frame)
     };

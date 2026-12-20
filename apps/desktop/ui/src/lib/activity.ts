@@ -216,3 +216,9 @@ export function activityTarget(a: ActivityItem): ActivityTarget {
 export function clock(ts: number): string {
   return new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
+
+/** Things the user did (or link up/down) don't count as news on the bell. */
+const OWN = new Set(["clip_out", "msg_out", "file_sent", "file_sending", "link_up", "link_down", "open_url", "note", "timer", "read_later", "screen_watch", "audio_listen"]);
+export function activityFromOthers(a: ActivityItem): boolean {
+  return !OWN.has(a.action);
+}

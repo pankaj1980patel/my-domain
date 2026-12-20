@@ -35,7 +35,10 @@ export function quickSendClipboard(node: string) {
 
 /** The device's clipboard, copied here. Only over a live link. */
 export function quickGetClipboard(node: string) {
-  return pullClipboard(node).then(() => toast(t("clipboard.copied"), "ok"), fail);
+  return pullClipboard(node).then(
+    (text) => toast(text ? t("clipboard.copied") : t("clipboard.nothing", { name: peerName(node) }), text ? "ok" : "info"),
+    fail,
+  );
 }
 
 /** Ring it (find my device); queued when unreachable. */

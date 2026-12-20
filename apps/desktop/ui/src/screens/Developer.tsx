@@ -6,6 +6,8 @@ import { refreshDevices, state, unwrap, useDevLog } from "../lib/core";
 import { diag, diagnose } from "../lib/diag";
 import { friendlyError } from "../lib/words";
 import { toast } from "../components/ui";
+import { Icon } from "../components/Icon";
+import { t } from "../i18n";
 
 export default function Developer(props: { onBack: () => void }) {
   const [stats, { refetch }] = createResource(() => commands.linkStats());
@@ -23,26 +25,31 @@ export default function Developer(props: { onBack: () => void }) {
   return (
     <section class="page">
       <button class="link back" onClick={props.onBack}>
-        ← Settings
+        ← {t("dev.back")}
       </button>
       <header class="page-head">
-        <h1>Developer</h1>
+        <span class="head-tile" aria-hidden="true">
+          <Icon name="code" size={26} tone="blue" />
+        </span>
+        <div class="grow">
+          <h1>{t("dev.title")}</h1>
+        </div>
       </header>
 
       <article class="tile">
-        <h2>This device</h2>
+        <h2>{t("dev.thisDevice")}</h2>
         <dl class="kv">
-          <dt>Node</dt>
+          <dt>{t("dev.node")}</dt>
           <dd>{state.me?.node_id}</dd>
-          <dt>LAN IP</dt>
+          <dt>{t("dev.lanIp")}</dt>
           <dd>{state.me?.ip}</dd>
-          <dt>QUIC port</dt>
+          <dt>{t("dev.quicPort")}</dt>
           <dd>{state.me?.quic_port}</dd>
-          <dt>IPv6</dt>
-          <dd>{state.me?.ipv6 ?? "none"}</dd>
-          <dt>Router mapping</dt>
-          <dd>{state.me?.mapped_quic ?? "none"}</dd>
-          <dt>Server</dt>
+          <dt>{t("dev.ipv6")}</dt>
+          <dd>{state.me?.ipv6 ?? t("dev.none")}</dd>
+          <dt>{t("dev.routerMapping")}</dt>
+          <dd>{state.me?.mapped_quic ?? t("dev.none")}</dd>
+          <dt>{t("dev.server")}</dt>
           <dd>{state.account.server}</dd>
         </dl>
         <div class="row">
@@ -51,53 +58,53 @@ export default function Developer(props: { onBack: () => void }) {
             onClick={async () => {
               try {
                 const fs = await unwrap(commands.firewallCheck());
-                toast(fs.inbound_blocked ? "Inbound connections are blocked" : "Inbound connections are allowed", fs.inbound_blocked ? "error" : "ok");
+                toast(fs.inbound_blocked ? t("dev.inboundBlocked") : t("dev.inboundAllowed"), fs.inbound_blocked ? "error" : "ok");
               } catch (e) {
                 toast(friendlyError(e), "error");
               }
             }}
           >
-            Firewall check
+            {t("dev.firewall")}
           </button>
           <button
             class="btn btn-ghost btn-sm"
             onClick={async () => {
               try {
                 await unwrap(commands.fcmSelftest());
-                toast("FCM self-test sent; the pong shows in the event log", "info");
+                toast(t("dev.fcmSent"), "info");
               } catch (e) {
                 toast(friendlyError(e), "error");
               }
             }}
           >
-            FCM self-test
+            {t("dev.fcm")}
           </button>
           <button class="btn btn-ghost btn-sm" onClick={() => refreshDevices().catch((e) => toast(friendlyError(e), "error"))}>
-            Refresh from server
+            {t("dev.refreshServer")}
           </button>
           <button class="btn btn-ghost btn-sm" onClick={() => commands.scanLan()}>
-            Scan LAN
+            {t("dev.scanLan")}
           </button>
         </div>
       </article>
 
       <article class="tile">
-        <h2>Links</h2>
+        <h2>{t("dev.links")}</h2>
         <button class="btn btn-ghost btn-sm" onClick={refetch}>
-          Refresh
+          {t("home.refresh")}
         </button>
         <table class="table">
           <thead>
             <tr>
-              <th>Device</th>
-              <th>Transport</th>
-              <th>RTT</th>
-              <th>Loss</th>
-              <th>Quality</th>
+              <th>{t("dev.device")}</th>
+              <th>{t("dev.transport")}</th>
+              <th>{t("dev.rtt")}</th>
+              <th>{t("dev.loss")}</th>
+              <th>{t("dev.quality")}</th>
             </tr>
           </thead>
           <tbody>
-            <For each={stats() ?? []} fallback={<tr><td colSpan={5} class="muted">No live links</td></tr>}>
+            <For each={stats() ?? []} fallback={<tr><td colSpan={5} class="muted">{t("dev.noLinks")}</td></tr>}>
               {(l) => (
                 <tr>
                   <td>{state.peers.find((p) => p.node_id === l.node_id)?.name ?? l.node_id}</td>
@@ -113,10 +120,10 @@ export default function Developer(props: { onBack: () => void }) {
       </article>
 
       <article class="tile">
-        <h2>Connection report</h2>
+        <h2>{t("dev.report")}</h2>
         <div class="row">
-          <select value={diagNode()} onChange={(e) => setDiagNode(e.currentTarget.value)} aria-label="Device">
-            <option value="">Choose a device…</option>
+          <select value={diagNode()} onChange={(e) => setDiagNode(e.currentTarget.value)} aria-label={t("dev.device")}>
+            <option value="">{t("dev.chooseDevice")}</option>
             <For each={state.peers}>{(p) => <option value={p.node_id}>{p.name}</option>}</For>
           </select>
           <button
@@ -133,10 +140,10 @@ export default function Developer(props: { onBack: () => void }) {
               }
             }}
           >
-            {diagBusy() ? "Checking…" : "Run diagnose()"}
+            {diagBusy() ? t("dev.checking") : t("dev.runCheck")}
           </button>
         </div>
-        <Show when={diagNode() && diag.reports[diagNode()]} fallback={<p class="muted small">No report yet (Check connection on a device page, or run it here).</p>}>
+        <Show when={diagNode() && diag.reports[diagNode()]} fallback={<p class="muted small">{t("dev.noReport")}</p>}>
           <pre class="run-output">{JSON.stringify(diag.reports[diagNode()], null, 2)}</pre>
         </Show>
         <Show when={diagNode() && diag.speed[diagNode()]}>
@@ -145,15 +152,15 @@ export default function Developer(props: { onBack: () => void }) {
       </article>
 
       <article class="tile">
-        <h2>Peers</h2>
+        <h2>{t("dev.peers")}</h2>
         <table class="table">
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Node</th>
-              <th>Address</th>
-              <th>Source</th>
-              <th>NAT</th>
+              <th>{t("dev.name")}</th>
+              <th>{t("dev.node")}</th>
+              <th>{t("dev.address")}</th>
+              <th>{t("dev.source")}</th>
+              <th>{t("dev.nat")}</th>
             </tr>
           </thead>
           <tbody>
@@ -176,49 +183,49 @@ export default function Developer(props: { onBack: () => void }) {
       </article>
 
       <article class="tile">
-        <h2>Add a device by address</h2>
+        <h2>{t("dev.addByAddress")}</h2>
         <form
           class="row"
           onSubmit={async (e) => {
             e.preventDefault();
             try {
               await unwrap(commands.addManualPeer(name(), ip(), Number(port())));
-              toast(`Added ${ip()}`, "ok");
+              toast(t("dev.added", { ip: ip() }), "ok");
             } catch (err) {
               toast(friendlyError(err), "error");
             }
           }}
         >
-          <input placeholder="Name" aria-label="Name" value={name()} onInput={(e) => setName(e.currentTarget.value)} />
-          <input placeholder="IP address" aria-label="IP address" value={ip()} onInput={(e) => setIp(e.currentTarget.value)} />
+          <input placeholder={t("dev.name")} aria-label={t("dev.name")} value={name()} onInput={(e) => setName(e.currentTarget.value)} />
+          <input placeholder={t("dev.ipAddress")} aria-label={t("dev.ipAddress")} value={ip()} onInput={(e) => setIp(e.currentTarget.value)} />
           <input
-            placeholder="QUIC port"
-            aria-label="QUIC port"
+            placeholder={t("dev.quicPort")}
+            aria-label={t("dev.quicPort")}
             value={port()}
             onInput={(e) => setPort(e.currentTarget.value)}
             inputmode="numeric"
           />
           <button class="btn btn-soft" type="submit" disabled={!ip() || !port()}>
-            Add
+            {t("dev.add")}
           </button>
         </form>
       </article>
 
       <article class="tile">
-        <h2>Event log</h2>
+        <h2>{t("dev.eventLog")}</h2>
         <div class="row">
           <input
-            placeholder="Filter by event name"
-            aria-label="Filter by event name"
+            placeholder={t("dev.filterEvents")}
+            aria-label={t("dev.filterEvents")}
             value={filter()}
             onInput={(e) => setFilter(e.currentTarget.value)}
           />
 
           <button
             class="btn btn-ghost btn-sm"
-            onClick={() => navigator.clipboard.writeText(JSON.stringify(devLog(), null, 2)).then(() => toast("Copied", "ok"))}
+            onClick={() => navigator.clipboard.writeText(JSON.stringify(devLog(), null, 2)).then(() => toast(t("dev.copied"), "ok"))}
           >
-            Copy all
+            {t("dev.copyAll")}
           </button>
         </div>
         <ul class="log">

@@ -432,7 +432,8 @@ fun activityText(ctx: Context, a: ActivityRow, device: String): String {
         "camera_watch" -> str(if (on) R.string.activity_row_camera_watch_on else R.string.activity_row_camera_watch_off, device)
         "audio_offer" -> str(if (on) R.string.activity_row_audio_offer_on else R.string.activity_row_audio_offer_off, device)
         "audio_listen" -> str(if (on) R.string.activity_row_audio_listen_on else R.string.activity_row_audio_listen_off, device)
-        else -> s.ifEmpty { a.action }
+        // A kind of row this phone has no words for: never the raw action name.
+        else -> s.ifEmpty { str(R.string.activity_from_device, device) }
     }
 }
 
@@ -469,8 +470,14 @@ private fun dayLabel(ctx: Context, ts: Long): String {
 @Composable
 fun RecentActivity(n: Int, onOpen: (ActivityRow) -> Unit, keep: ((ActivityRow) -> Boolean)? = null) {
     val ctx = LocalContext.current
+    // Not the list itself: it is a new list at every progress tick of a transfer.
+    val transferSig by remember {
+        derivedStateOf {
+            TransferLog.list.map { listOf(it.id, it.state, it.total, it.started, it.ended, it.reason, it.via, it.link, it.name, it.node, it.incoming) }
+        }
+    }
     val sources = listOf(
-        ActivityLog.version, ChatHistory.version, ClipLog.list, TransferLog.list,
+        ActivityLog.version, ChatHistory.version, ClipLog.list, transferSig,
         Notes.byId.size, ReadLater.byId.size, Timers.byId.size, Core.peers,
     )
     // [keep]: only some rows (the TV's receive-only screen); look further back for them.

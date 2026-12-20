@@ -55,6 +55,8 @@ data class ChatMessage(
     val delivered: Boolean = false,
     val failed: Boolean = false,
     val fromHistory: Boolean = false,
+    /** The saved copy was cut short (very long text). */
+    val cut: Boolean = false,
 ) {
     val pending: Boolean get() = !incoming && !delivered && !failed && !fromHistory
 }
@@ -111,6 +113,10 @@ data class DeviceStatus(
     val lastRun: LastRun? = null,
     /** It’s in Do Not Disturb (phones; null: it didn’t say). */
     val dnd: Boolean? = null,
+    /** Lost mode is on there, and the message it shows. */
+    val lost: Boolean = false, val lostMessage: String? = null,
+    /** It is being kept awake until then (unix seconds), 0 = not. */
+    val awakeUntil: Long = 0L,
     /** A computer this phone may share its screen with from here
      *  (`screen_view`; older ones would show the offer as chat). */
     val screenView: Boolean = false,
@@ -141,6 +147,10 @@ data class DeviceStatus(
     /** It takes media commands (`media_ctl`): play, pause, skip, seek and
      *  volume from here. */
     val mediaCtl: Boolean = false,
+    /** A phone that ignores apps' volume changes (`volume_fixed`), or only
+     *  takes them while its app is open (`audio_blocked`). */
+    val volumeFixed: Boolean = false,
+    val audioBlocked: Boolean = false,
     val seenAt: Long = System.currentTimeMillis(),
 )
 
@@ -216,6 +226,8 @@ private fun parseDeviceStatus(st: JSONObject): DeviceStatus {
         audioSource = st.optBoolean("audio_source", false),
         platform = st.optString("platform").ifEmpty { null },
         mediaCtl = st.optInt("media_ctl", 0) >= 1,
+        volumeFixed = st.optBoolean("volume_fixed", false),
+        audioBlocked = st.optBoolean("audio_blocked", false),
         notifShare = if (st.has("notif_share")) st.optBoolean("notif_share") else null,
         wifiOn = st.optJSONObject("wifi")?.let { if (it.has("on")) it.optBoolean("on") else null },
         wifiConnected = st.optJSONObject("wifi")?.let { if (it.has("connected")) it.optBoolean("connected") else null },
@@ -234,6 +246,9 @@ private fun parseDeviceStatus(st: JSONObject): DeviceStatus {
         cpu = if (st.has("cpu")) st.optInt("cpu").coerceIn(0, 100) else null,
         uptimeS = if (st.has("uptime_s")) st.optLong("uptime_s").coerceAtLeast(0) else null,
         dnd = if (st.has("dnd")) st.optBoolean("dnd") else null,
+        lost = st.optBoolean("lost", false),
+        lostMessage = st.optString("lost_message").ifEmpty { null },
+        awakeUntil = st.optLong("awake_until", 0L),
         commands = st.optJSONArray("commands")?.let { arr ->
             (0 until arr.length()).mapNotNull { i ->
                 arr.optJSONObject(i)?.takeIf { it.has("id") && it.has("name") }
@@ -346,6 +361,8 @@ object Core {
     var pendingShare by mutableStateOf<List<Uri>>(emptyList()); private set
     /** Ask the UI to show the Settings tab (from a notification). */
     var showSettings by mutableStateOf(false)
+    /** Ask the UI to show Files & transfers on the Sync tab (an invitation). */
+    var showSync by mutableStateOf(false)
 
     /** Ask the UI to open this device's screen (a launcher shortcut). */
     var showDevice by mutableStateOf<String?>(null)
@@ -510,6 +527,7 @@ object Core {
         BatteryLog.load(app)
         ClipLog.load(app)
         ChatHistory.load(app)
+        ChatSeen.load(app)
         DeviceLabels.load(app)
         TransferLog.load(app)
         ActivityLog.load(app)
@@ -780,7 +798,9 @@ object Core {
         // An outgoing transfer ended: its cache copy can go (a folder's, once
         // the whole folder is done).
         if (kind == "file_sent" || (kind == "file_failed" && !o.optBoolean("incoming"))) {
-            OutgoingFiles.end(o.optString("id"))
+            // A failed one (not cancelled) keeps its copy: the core retries
+            // from it (Retry), and the day-old sweep removes it.
+            if (kind == "file_sent" || o.optString("reason") == "cancelled") OutgoingFiles.end(o.optString("id"))
             OutgoingFolders.transferEnded()
         }
         onMain {
@@ -811,7 +831,11 @@ object Core {
             // A device said what kind it is (its icon).
             "device_kind" -> DeviceKinds.apply(o)
             // A device's state, route or icon changed (the core says it).
-            "presence" -> Presences.apply(o)
+            "presence" -> {
+                Presences.apply(o)
+                // A device that went away isn't playing anything we can see or control.
+                if (o.optJSONObject("presence")?.optString("state") == "offline") nowPlaying.remove(o.optString("node"))
+            }
             // Notes changed on your other devices (and ones deleted there).
             "notes_changed" -> Notes.applyChanged(o)
             // Timers started or changed on your other devices (every timer shown).
@@ -844,6 +868,12 @@ object Core {
                 messages.replaceAll { if (!it.incoming && it.msgId == id) it.copy(delivered = true) else it }
                 ChatHistory.delivered(id)
             }
+            // Waited too long or too large: it will never go.
+            "message_expired" -> {
+                val id = o.optString("id")
+                messages.replaceAll { if (!it.incoming && it.msgId == id && !it.delivered) it.copy(failed = true) else it }
+                ChatHistory.sendResult(id, ChatStatus.Failed)
+            }
             "message_received" -> {
                 if (!o.optBoolean("ok", true)) {
                     addActivity(str(R.string.act_unreadable), Tone.Error)
@@ -856,6 +886,8 @@ object Core {
                 val msgId = o.optString("id").ifEmpty { java.util.UUID.randomUUID().toString() }
                 messages.add(ChatMessage(++seq, from, true, text, System.currentTimeMillis(), msgId))
                 if (from.isNotEmpty()) ChatHistory.received(from, msgId, text)
+                // Read as it arrives when that chat is on screen.
+                if (visible && chatOnScreen == from) onMain { ChatSeen.mark(from) }
                 addActivity(str(R.string.act_message, peerName(from), text))
                 ChatNotifs.received(app, from, text)
             }
@@ -954,6 +986,7 @@ object Core {
                         str(R.string.act_batch_saved_files, item.optInt("count"), peerName(from))
                     }
                     addActivity(text, Tone.Ok)
+                    com.mydomain.android.FileActions.onBatchSaved(app, id, text)
                 }
             }
             // Transfers with a device went over to Wi-Fi Direct or the
@@ -1093,8 +1126,11 @@ object Core {
      * Send a chat message; returns the transport used ("queued" with no link
      * yet). The bubble is added first, so a fast `message_delivered` finds it.
      */
-    suspend fun sendMessage(node: String, text: String): String {
-        val msgId = java.util.UUID.randomUUID().toString()
+    suspend fun sendMessage(node: String, text: String, again: String? = null): String {
+        // [again]: the id of a failed message sent once more (same id, so the
+        // history and the device see one message, not two).
+        val msgId = again ?: java.util.UUID.randomUUID().toString()
+        onMain { if (again != null) messages.removeAll { it.msgId == again } }
         onMain { messages.add(ChatMessage(++seq, node, false, text, System.currentTimeMillis(), msgId)) }
         // Kept before it goes, so a fast receipt finds it in the history.
         ChatHistory.sending(node, msgId, text)
@@ -1139,7 +1175,8 @@ object Core {
     /** Ask a device for its clipboard; NetService applies the reply. */
     suspend fun pullClipboard(node: String) {
         val myId = me?.nodeId ?: ""
-        call { it.send(node, ClipboardSync.request(myId)) }
+        ClipboardSync.asked(node)
+        call { it.sendLive(node, ClipboardSync.request(myId)) }
     }
 
     suspend fun shareNotification(title: String, body: String) {
@@ -1164,6 +1201,12 @@ object Core {
      *  seek or volume shows at once; the device's next now-playing confirms. */
     suspend fun mediaCommand(node: String, action: String, value: Long? = null, session: String? = null) {
         call { it.mediaCommand(node, action, value, session) }
+        // The device only tells when something changed: ask once more
+        // shortly, so a command it couldn't do puts the real state back.
+        appScope.launch {
+            delay(900)
+            runCatching { requestStatus(node) }
+        }
         val cur = nowPlaying[node] ?: return
         val now = System.currentTimeMillis()
         nowPlaying[node] = when (action) {
@@ -1585,10 +1628,26 @@ object Core {
         val type = ctx.contentResolver.getType(uri).orEmpty()
         if (!type.startsWith("image/")) return false
         val file = withContext(Dispatchers.IO) {
-            val bmp = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
-                ?: return@withContext null
             val dir = java.io.File(ctx.cacheDir, "clipboard").apply { mkdirs() }
-            java.io.File(dir, "Copied picture ${System.currentTimeMillis() / 1000}.png").also { f ->
+            val stamp = System.currentTimeMillis() / 1000
+            clearOldClipPictures(dir)
+            // A PNG or JPEG goes as it is (decoding a big photo can run out
+            // of memory); anything else is decoded and saved as a PNG.
+            val ext = when (type) { "image/png" -> "png"; "image/jpeg" -> "jpg"; else -> null }
+            if (ext != null) {
+                val f = java.io.File(dir, "Copied picture $stamp.$ext")
+                val ok = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    f.outputStream().use { input.copyTo(it) }; true
+                } ?: false
+                return@withContext if (ok) f else null
+            }
+            val decoded: android.graphics.Bitmap? = try {
+                ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+            } catch (_: OutOfMemoryError) {
+                throw java.io.IOException(str(R.string.clipboard_picture_too_big))
+            }
+            val bmp = decoded ?: return@withContext null
+            java.io.File(dir, "Copied picture $stamp.png").also { f ->
                 f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             }
         } ?: return false
@@ -1597,12 +1656,30 @@ object Core {
         return true
     }
 
+    /** Delete pictures left in [dir] by earlier sends (the transfer is long
+     *  over by an hour; the history keeps its own copy). */
+    private fun clearOldClipPictures(dir: java.io.File) {
+        val cutoff = System.currentTimeMillis() - 60 * 60 * 1000L
+        dir.listFiles()?.forEach { if (it.isFile && it.lastModified() < cutoff) it.delete() }
+    }
+
+    /** Send the text on this phone's clipboard to [node]'s clipboard.
+     *  Null when it holds no text. Needs the app on screen (a button press is). */
+    suspend fun sendClipboardText(ctx: Context, node: String): String? {
+        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java) ?: return null
+        val clip = cm.primaryClip ?: return null
+        val text = clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+        if (text.isBlank()) return null
+        return sendText(node, text, "clipboard", ClipPrivacy.isSensitive(clip.description))
+    }
+
     /** Send kept picture [p] (clipboard history) to [node]'s clipboard
      *  again, from a copy (so the kept one may go meanwhile). */
     suspend fun sendKeptPicture(ctx: Context, node: String, p: ClipPicture) {
         val kept = ClipLog.pictureFile(p) ?: throw java.io.FileNotFoundException(p.file)
         val file = withContext(Dispatchers.IO) {
             val dir = java.io.File(ctx.cacheDir, "clipboard").apply { mkdirs() }
+            clearOldClipPictures(dir)
             kept.copyTo(java.io.File(dir, "Copied picture ${System.currentTimeMillis() / 1000}.png"), overwrite = true)
         }
         call { it.sendClipboardImage(node, file.absolutePath) }
@@ -1720,6 +1797,17 @@ object ClipboardSync {
 
     fun isControl(text: String): Boolean =
         text.startsWith("{") && runCatching { JSONObject(text).optString("type") in TYPES }.getOrDefault(false)
+
+    /** Devices we asked for their clipboard, and when: only their reply is applied. */
+    private val pending = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun asked(node: String) { pending[node] = android.os.SystemClock.elapsedRealtime() }
+
+    /** True once, for a reply from [node] within a minute of our request. */
+    fun takeAsked(node: String): Boolean {
+        val t = pending.remove(node) ?: return false
+        return android.os.SystemClock.elapsedRealtime() - t < 60_000
+    }
 
     fun request(from: String): String =
         JSONObject().put("type", "clipboard_request").put("from", from).toString()

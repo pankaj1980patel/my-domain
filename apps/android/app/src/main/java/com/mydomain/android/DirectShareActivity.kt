@@ -58,9 +58,11 @@ class DirectShareActivity : Activity() {
                     // transfer goes shows as for any other file.
                     toast(getString(R.string.share_sending, name))
                     var failed: Throwable? = null
-                    for (u in uris) {
-                        try { Core.sendFile(node, u) } catch (e: Exception) { if (failed == null) failed = e }
-                    }
+                    // Several go as one batch (one row in Transfers), like
+                    // the in-app picker; one on its own as a single file.
+                    try {
+                        if (uris.size == 1) Core.sendFile(node, uris[0]) else Core.sendBatch(node, uris)
+                    } catch (e: Exception) { failed = e }
                     failed?.let(::friendlyError)
                 }
                 else -> {

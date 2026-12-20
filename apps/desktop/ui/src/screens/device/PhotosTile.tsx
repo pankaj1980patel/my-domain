@@ -56,6 +56,9 @@ export default function PhotosTile(props: { node: string }) {
   let asked = new Set<string>();
   let pending: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // On a fast link the phone's answer can beat listGallery's: keep early ones.
+  const earlyListings = new Map<string, Listing>();
+  const earlyThumbs: Thumb[] = [];
 
   const stopWaiting = () => {
     if (timer) clearTimeout(timer);
@@ -87,6 +90,14 @@ export default function PhotosTile(props: { node: string }) {
     }
     asked.add(r.data);
     pending = r.data;
+    const got = earlyListings.get(r.data);
+    earlyListings.clear();
+    const thumbsEarly = earlyThumbs.splice(0).filter((th) => th.req === r.data);
+    for (const th of thumbsEarly) setThumbs(th.id, `data:image/jpeg;base64,${th.jpeg}`);
+    if (got) {
+      takeListing(got);
+      return;
+    }
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       stopWaiting();
@@ -94,36 +105,51 @@ export default function PhotosTile(props: { node: string }) {
     }, ANSWER_WAIT_MS);
   };
 
+  const takeListing = (l: Listing) => {
+    stopWaiting();
+    if (l.error) {
+      // The phone says why in its own words; photo access is the usual one.
+      if (/access|allow|permission/i.test(l.error)) {
+        setNoAccess(true);
+        setProblem(undefined);
+      } else setProblem(t("photos.failed", { reason: l.error }));
+      return;
+    }
+    setNoAccess(false);
+    const have = new Set(items().map((i) => i.id));
+    setItems([...items(), ...l.items.filter((i) => !have.has(i.id))]);
+    setNext(l.next ?? null);
+  };
+
+  let gone = false;
+  const unlistens: Array<() => void> = [];
+  const keep = (f: () => void) => (gone ? f() : void unlistens.push(f));
+  onCleanup(() => {
+    gone = true;
+    unlistens.splice(0).forEach((f) => f());
+  });
   onMount(async () => {
     const offListing = await listen<Listing>("gallery-listing", (e) => {
       const l = e.payload;
-      if (l.from !== props.node || l.req !== pending) return;
-      stopWaiting();
-      if (l.error) {
-        // The phone says why in its own words; photo access is the usual one.
-        if (/access|allow|permission/i.test(l.error)) {
-          setNoAccess(true);
-          setProblem(undefined);
-        } else setProblem(t("photos.failed", { reason: l.error }));
-        return;
-      }
-      setNoAccess(false);
-      const have = new Set(items().map((i) => i.id));
-      setItems([...items(), ...l.items.filter((i) => !have.has(i.id))]);
-      setNext(l.next ?? null);
+      if (l.from !== props.node) return;
+      if (l.req === pending) takeListing(l);
+      else if (!pending) earlyListings.set(l.req, l);
     });
     const offThumb = await listen<Thumb>("gallery-thumb", (e) => {
       const th = e.payload;
-      if (th.from === props.node && asked.has(th.req)) setThumbs(th.id, `data:image/jpeg;base64,${th.jpeg}`);
+      if (th.from !== props.node) return;
+      if (asked.has(th.req)) setThumbs(th.id, `data:image/jpeg;base64,${th.jpeg}`);
+      else if (loading() && earlyThumbs.length < 500) earlyThumbs.push(th);
     });
-    onCleanup(() => {
-      offListing();
-      offThumb();
-    });
+    keep(offListing);
+    keep(offThumb);
+    if (gone) return;
+    // The tab was chosen: show the photos without another click.
+    if (!open()) show();
   });
   onCleanup(stopWaiting);
   // Another device's page: start again closed.
-  createEffect(on(() => props.node, () => (reset(), setOpen(false)), { defer: true }));
+  createEffect(on(() => props.node, () => (reset(), show()), { defer: true }));
 
   const show = () => {
     setOpen(true);
@@ -133,7 +159,7 @@ export default function PhotosTile(props: { node: string }) {
   const picked = () => items().filter((i) => selected[i.id]);
   const toggle = (id: string) => setSelected(id, !selected[id]);
 
-  /** Fetch these items into Downloads; progress shows under Files. */
+  /** Fetch these items into Downloads; progress shows under Transfers. */
   const download = async (list: Item[]) => {
     let started = 0;
     for (const i of list) {
@@ -143,6 +169,8 @@ export default function PhotosTile(props: { node: string }) {
         break;
       }
       started++;
+      // Only what started leaves the selection.
+      setSelected(i.id, false);
     }
     if (started) toast(tn("photos.downloading", started), "ok");
   };
@@ -170,9 +198,15 @@ export default function PhotosTile(props: { node: string }) {
             <Icon name="refresh" />
             {t("photos.refresh")}
           </button>
+          <Show when={items().length > 0 && picked().length < items().length}>
+            <button class="btn btn-ghost btn-sm" onClick={() => setSelected(Object.fromEntries(items().map((i) => [i.id, true])))}>
+              <Icon name="check" />
+              {t("photos.selectAll")}
+            </button>
+          </Show>
           <Show when={picked().length}>
             <span class="muted small">{tn("photos.selected", picked().length)}</span>
-            <button class="btn btn-ghost btn-sm" onClick={() => download(picked()).then(() => setSelected(reconcile({})))}>
+            <button class="btn btn-ghost btn-sm" onClick={() => download(picked())}>
               <Icon name="download" />
               {t("photos.downloadSelected")}
             </button>
@@ -218,12 +252,12 @@ export default function PhotosTile(props: { node: string }) {
                     </span>
                   </button>
                   <button
-                    class="btn btn-ghost btn-sm"
+                    class="photo-dl"
+                    title={t("photos.download")}
                     aria-label={t("photos.downloadLabel", { name: i.name })}
                     onClick={() => download([i])}
                   >
-                    <Icon name="download" />
-                    {t("photos.download")}
+                    <Icon name="download" size={16} />
                   </button>
                 </li>
               )}

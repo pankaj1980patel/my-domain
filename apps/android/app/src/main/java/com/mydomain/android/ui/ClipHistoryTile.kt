@@ -5,6 +5,9 @@ import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -183,8 +186,15 @@ private fun TextRow(e: ClipRecord, node: String, name: String, found: Long?) {
         WayArrow(e, name)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(e.text, style = MaterialTheme.typography.bodyMedium, color = T.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            val note = if (e.truncated) "${whenOf(e.at)} · ${stringResource(R.string.clip_history_truncated)}" else whenOf(e.at)
+            // A long clip opens in full when pressed.
+            var expanded by remember(e.id) { mutableStateOf(false) }
+            Text(
+                e.text, style = MaterialTheme.typography.bodyMedium, color = T.text,
+                maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { expanded = !expanded },
+            )
+            val way = stringResource(if (e.incoming) R.string.clip_history_from else R.string.clip_history_to, name)
+            val note = "$way · " + if (e.truncated) "${whenOf(e.at)} · ${stringResource(R.string.clip_history_truncated)}" else whenOf(e.at)
             Muted(note)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GhostButton(stringResource(R.string.clip_history_copy), {
@@ -229,12 +239,13 @@ private fun PictureRow(e: ClipRecord, p: ClipPicture, node: String, name: String
         WayArrow(e, name)
         Spacer(Modifier.width(10.dp))
         Box(
-            Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(T.surface2).clickable(onClick = open)
+            Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(T.surface2)
+                .clickable(onClickLabel = stringResource(R.string.clip_history_open), role = Role.Button, onClick = open)
                 .semantics { contentDescription = alt },
             contentAlignment = Alignment.Center,
         ) {
             if (thumb != null) Image(thumb, null, Modifier.size(64.dp), contentScale = ContentScale.Crop)
-            else Text("🖼", style = MaterialTheme.typography.titleLarge)
+            else Icon(painterResource(R.drawable.ic_lucide_image), null, tint = T.text2, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -259,15 +270,18 @@ private fun PictureRow(e: ClipRecord, p: ClipPicture, node: String, name: String
                         }
                     }
                 }, small = true)
-                GhostButton(stringResource(R.string.clip_history_save), {
-                    scope.launch {
-                        try {
-                            toast(if (Core.saveKeptPicture(ctx, p)) saved else needsQ)
-                        } catch (ex: Exception) {
-                            toast(friendlyError(ex))
+                // Saving pictures needs Android 10+: no button that can only fail.
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    GhostButton(stringResource(R.string.clip_history_save), {
+                        scope.launch {
+                            try {
+                                toast(if (Core.saveKeptPicture(ctx, p)) saved else needsQ)
+                            } catch (ex: Exception) {
+                                toast(friendlyError(ex))
+                            }
                         }
-                    }
-                }, small = true)
+                    }, small = true)
+                }
                 GhostButton(stringResource(R.string.clip_history_open), open, small = true)
             }
         }

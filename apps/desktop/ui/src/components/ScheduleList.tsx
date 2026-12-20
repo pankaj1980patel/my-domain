@@ -58,8 +58,17 @@ export function ScheduleList(props: {
   });
 
   const replace = (s: Schedule) => setList((l) => l.map((x) => (x.id === s.id ? s : x)));
-  const change = (s: Schedule, patch: Partial<Schedule>) =>
-    unwrap(commands.updateSchedule({ ...s, ...patch })).then(replace, (e) => toast(friendlyError(e), "error"));
+  // The row may be a minute old (a one-off turns itself off after it runs):
+  // read it again so only the field changed is sent.
+  const change = async (s: Schedule, patch: Partial<Schedule>) => {
+    try {
+      const fresh = (await commands.listSchedules().catch(() => list())).find((x) => x.id === s.id) ?? s;
+      replace(await unwrap(commands.updateSchedule({ ...fresh, ...patch })));
+    } catch (e) {
+      toast(friendlyError(e), "error");
+      load();
+    }
+  };
 
   const add = async (e: Event) => {
     e.preventDefault();
@@ -87,8 +96,32 @@ export function ScheduleList(props: {
     }
   };
 
+  // Deleted at once, with Undo in the toast (it's added back as it was).
   const remove = (s: Schedule) =>
-    commands.deleteSchedule(s.id).then(() => setList((l) => l.filter((x) => x.id !== s.id)));
+    commands.deleteSchedule(s.id).then(() => {
+      setList((l) => l.filter((x) => x.id !== s.id));
+      toast(t("schedule.deleted"), "info", {
+        label: t("readLater.undo"),
+        run: () =>
+          unwrap(
+            commands.addSchedule({ node: s.node, action: s.action, args: s.args, label: s.label, time: s.time, days: s.days, enabled: s.enabled }),
+          ).then(
+            (n) => setList((l) => [...l, n]),
+            (e) => toast(friendlyError(e), "error"),
+          ),
+      });
+    });
+
+  // "Today 08:00", "Yesterday 08:00" or "2026-12-18 08:00".
+  const ranAt = (iso: string) => {
+    const [d, tm = ""] = iso.split("T");
+    const day = (n: number) => {
+      const x = new Date(Date.now() - n * 86_400_000);
+      return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+    };
+    const label = d === day(0) ? t("schedule.today") : d === day(1) ? t("schedule.yesterday") : d;
+    return `${label} ${tm.slice(0, 5)}`.trim();
+  };
 
   const runNow = (s: Schedule) =>
     unwrap(commands.runScheduleNow(s.id)).then(
@@ -117,7 +150,7 @@ export function ScheduleList(props: {
                       <span class="ctl-hint">
                         {[
                           s.days.length ? "" : t("schedule.once"),
-                          s.last_run ? t("schedule.lastRun", { when: s.last_run.replace("T", " ") }) : "",
+                          s.last_run ? t("schedule.lastRun", { when: ranAt(s.last_run) }) : "",
                         ]
                           .filter(Boolean)
                           .join(" · ")}

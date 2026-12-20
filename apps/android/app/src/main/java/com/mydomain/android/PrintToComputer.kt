@@ -2,6 +2,7 @@ package com.mydomain.android
 
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.print.PrintAttributes
@@ -195,7 +196,7 @@ class PrintToComputer : PrintService() {
             }
             main.post {
                 sent.onSuccess { id ->
-                    jobs[id] = Job(job, computer, file)
+                    register(id, Job(job, computer, file))
                 }.onFailure {
                     file.delete()
                     Log.w(TAG, "print job not sent: ${it.message}")
@@ -215,7 +216,9 @@ class PrintToComputer : PrintService() {
         end(job) { job.cancel() }
     }
 
-    private class Job(val job: PrintJob, val computer: String, val file: File)
+    private class Job(val job: PrintJob, val computer: String, val file: File) {
+        var lastEvent = 0L
+    }
 
     companion object {
         private const val TAG = "PrintToComputer"
@@ -228,6 +231,10 @@ class PrintToComputer : PrintService() {
         private val sessions = mutableSetOf<Discovery>()
         /** Jobs on their way, by transfer id (main thread). */
         private val jobs = HashMap<String, Job>()
+        /** Events that came before their job was added (main thread). */
+        private val early = HashMap<String, MutableList<JSONObject>>()
+        /** No word from the computer for this long: the job fails. */
+        private const val SILENT_MS = 10 * 60_000L
 
         /** Android's media sizes by id. */
         private val MEDIA: Map<String, PrintAttributes.MediaSize> = listOf(
@@ -257,25 +264,67 @@ class PrintToComputer : PrintService() {
                     if (list.isEmpty()) known.remove(from) else known[from] = list
                     main.post { sessions.forEach { it.publish(from, list) } }
                 }
-                "print_status" -> main.post { onStatus(o) }
-                "file_progress" -> if (!o.optBoolean("incoming")) main.post {
-                    val j = jobs[o.optString("id")] ?: return@post
+                "print_status", "file_sent" -> main.post { dispatch(o) }
+                "file_progress", "file_failed" -> if (!o.optBoolean("incoming")) main.post { dispatch(o) }
+            }
+        }
+
+        /**
+         * One event for a job (main thread). The job is added to `jobs` only after the
+         * transfer call returns, so a fast answer can come first: keep it and replay it
+         * when the job is added.
+         */
+        private fun dispatch(o: JSONObject) {
+            val id = o.optString("id")
+            val kind = o.optString("kind")
+            val j = jobs[id]
+            if (j == null) {
+                if (kind != "file_progress" && id.isNotEmpty()) {
+                    if (early.size > 32) early.clear()
+                    early.getOrPut(id) { mutableListOf() }.add(o)
+                }
+                return
+            }
+            j.lastEvent = SystemClock.elapsedRealtime()
+            when (kind) {
+                "print_status" -> onStatus(o)
+                "file_progress" -> {
                     val total = o.optLong("total")
                     if (total > 0) end(j.job) { j.job.setProgress(o.optLong("done").toFloat() / total) }
                 }
-                "file_sent" -> main.post {
-                    val j = jobs[o.optString("id")] ?: return@post
+                "file_sent" -> {
                     j.file.delete()
-                    val svc = instance ?: return@post
+                    val svc = instance ?: return
                     end(j.job) { j.job.setStatus(svc.getString(R.string.print_sent, j.computer)) }
                 }
-                "file_failed" -> if (!o.optBoolean("incoming")) main.post {
-                    val j = jobs.remove(o.optString("id")) ?: return@post
+                "file_failed" -> {
+                    jobs.remove(id)
                     j.file.delete()
                     val why = o.optString("reason").ifBlank { instance?.getString(R.string.print_failed_send, j.computer) ?: "" }
                     end(j.job) { j.job.fail(why) }
                 }
             }
+        }
+
+        /** Add a job and handle what came before it was added; fail it if the computer goes silent. */
+        private fun register(id: String, j: Job) {
+            jobs[id] = j
+            j.lastEvent = SystemClock.elapsedRealtime()
+            early.remove(id)?.forEach { dispatch(it) }
+            main.postDelayed(object : Runnable {
+                override fun run() {
+                    val cur = jobs[id] ?: return
+                    if (cur !== j) return
+                    if (SystemClock.elapsedRealtime() - j.lastEvent < SILENT_MS) {
+                        main.postDelayed(this, 60_000)
+                        return
+                    }
+                    jobs.remove(id)
+                    j.file.delete()
+                    val svc = instance
+                    end(j.job) { j.job.fail(svc?.getString(R.string.print_failed_send, j.computer) ?: "") }
+                }
+            }, SILENT_MS)
         }
 
         private fun onStatus(o: JSONObject) {

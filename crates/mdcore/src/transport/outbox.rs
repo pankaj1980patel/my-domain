@@ -8,6 +8,8 @@
 //!
 //! Bounded: at most `MAX_PER_PEER` messages per peer (the oldest are dropped),
 //! and a message older than `MAX_AGE_SECS` is discarded instead of sent late.
+//! A message dropped that way, or one that can never go (too large), is
+//! reported with `CoreEvent::MessageExpired`, so the UI can mark it not sent.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -16,11 +18,16 @@ use parking_lot::Mutex;
 
 use super::{now_secs, send_plaintext};
 use crate::engine::NetCtx;
+use crate::events::CoreEvent;
 use crate::model::Plaintext;
 use crate::platform::Platform;
 
 const MAX_PER_PEER: usize = 100;
-const MAX_AGE_SECS: u64 = 10 * 60;
+/// How long a message waits for its peer (a phone may sleep for hours).
+const MAX_AGE_SECS: u64 = 6 * 60 * 60;
+/// Momentary requests (ring, flashlight, locate, keep awake) are only worth
+/// doing now: a ring that sounds hours later, at night, is worse than none.
+const MOMENTARY_MAX_AGE_SECS: u64 = 5 * 60;
 /// Sent on a live link but not acknowledged this long after: send it again.
 const RESEND_SECS: u64 = 10;
 /// Ids remembered per sender, to drop repeats.
@@ -29,6 +36,8 @@ const SEEN_PER_PEER: usize = 256;
 /// One message waiting for its acknowledgement.
 pub struct Queued {
     at: u64,
+    /// How long it may wait before it is dropped instead of sent.
+    max_age: u64,
     /// When it last went out on a link (0 = not yet).
     sent_at: u64,
     id: String,
@@ -52,35 +61,102 @@ pub fn new_id() -> String {
 
 /// Keep `text` for `node_id` until it's acknowledged.
 pub fn hold<P: Platform>(ctx: &NetCtx<P>, node_id: &str, id: &str, from: &str, text: &str) {
-    let mut out = ctx.outbox.lock();
-    let q = out.entry(node_id.to_string()).or_default();
-    if q.len() >= MAX_PER_PEER {
-        q.pop_front();
+    let dropped = {
+        let mut out = ctx.outbox.lock();
+        let q = out.entry(node_id.to_string()).or_default();
+        let dropped = if q.len() >= MAX_PER_PEER {
+            q.pop_front().map(|m| m.id)
+        } else {
+            None
+        };
+        q.push_back(Queued {
+            at: now_secs(),
+            max_age: max_age_of(text),
+            sent_at: 0,
+            id: id.to_string(),
+            from: from.to_string(),
+            text: text.to_string(),
+        });
+        dropped
+    };
+    if let Some(id) = dropped {
+        expired(ctx, node_id, vec![id]);
     }
-    q.push_back(Queued {
-        at: now_secs(),
-        sent_at: 0,
-        id: id.to_string(),
-        from: from.to_string(),
-        text: text.to_string(),
-    });
+}
+
+/// How long `text` may wait: a short time for a momentary request (a ring or
+/// one of a few device actions), the usual long wait for everything else
+/// (chat, and lost mode, which is meant to arrive late).
+fn max_age_of(text: &str) -> u64 {
+    if !text.starts_with('{') {
+        return MAX_AGE_SECS;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return MAX_AGE_SECS;
+    };
+    let momentary = match v.get("type").and_then(|t| t.as_str()) {
+        // A link opened hours later is no longer wanted.
+        Some("ring" | "open_url") => true,
+        Some("action") => matches!(
+            v.get("name").and_then(|n| n.as_str()),
+            Some(
+                "flashlight"
+                    | "locate"
+                    | "keep_awake"
+                    | "run"
+                    | "lock"
+                    | "media"
+                    | "mute"
+                    | "volume"
+                    | "brightness"
+                    | "slides"
+                    | "ringer"
+            )
+        ),
+        _ => false,
+    };
+    if momentary {
+        MOMENTARY_MAX_AGE_SECS
+    } else {
+        MAX_AGE_SECS
+    }
+}
+
+/// Tell the UI these messages will never be sent.
+fn expired<P: Platform>(ctx: &NetCtx<P>, node_id: &str, ids: Vec<String>) {
+    for id in ids {
+        ctx.sink.emit(CoreEvent::MessageExpired {
+            node_id: node_id.to_string(),
+            id,
+        });
+    }
 }
 
 /// Send what's due for `node_id`, in order: messages not sent yet, ones sent
 /// over `RESEND_SECS` ago, or (`all`, on a new link) everything unacknowledged.
 /// Stops at the first failure (no link). Returns whether message `id` went out.
 pub fn pump<P: Platform>(ctx: &NetCtx<P>, node_id: &str, all: bool, id: Option<&str>) -> bool {
+    let mut gone: Vec<String> = Vec::new();
     // Held for the whole pass, so two pumps can't interleave and reorder.
     let mut out = ctx.outbox.lock();
     let Some(q) = out.get_mut(node_id) else {
         return false;
     };
     let now = now_secs();
-    q.retain(|m| now.saturating_sub(m.at) <= MAX_AGE_SECS);
+    q.retain(|m| {
+        let keep = now.saturating_sub(m.at) <= m.max_age;
+        if !keep {
+            gone.push(m.id.clone());
+        }
+        keep
+    });
     let mut sent_it = false;
-    for m in q.iter_mut() {
+    let mut i = 0;
+    while i < q.len() {
+        let m = &mut q[i];
         let due = all || m.sent_at == 0 || now.saturating_sub(m.sent_at) >= RESEND_SECS;
         if !due {
+            i += 1;
             continue;
         }
         let pt = Plaintext {
@@ -89,15 +165,27 @@ pub fn pump<P: Platform>(ctx: &NetCtx<P>, node_id: &str, all: bool, id: Option<&
             id: Some(m.id.clone()),
             ack: None,
         };
-        if send_plaintext(ctx, node_id, &pt).is_err() {
-            break;
+        match send_plaintext(ctx, node_id, &pt) {
+            Ok(()) => {}
+            // This message can never go (too large): drop it, so it doesn't
+            // block the ones behind it.
+            Err(crate::CoreError::InvalidInput(_)) => {
+                gone.push(m.id.clone());
+                q.remove(i);
+                continue;
+            }
+            // No link: the rest waits.
+            Err(_) => break,
         }
         m.sent_at = now;
         sent_it |= id == Some(m.id.as_str());
+        i += 1;
     }
     if q.is_empty() {
         out.remove(node_id);
     }
+    drop(out);
+    expired(ctx, node_id, gone);
     sent_it
 }
 
@@ -124,6 +212,7 @@ pub fn flush<P: Platform>(ctx: &NetCtx<P>, node_id: &str) {
 /// new link gets everything unacknowledged.
 pub fn retry_due<P: Platform>(ctx: &NetCtx<P>) {
     let nodes: Vec<String> = ctx.outbox.lock().keys().cloned().collect();
+    heard_forget_others(&nodes);
     for node in nodes {
         // Only a live link: a relay route still waiting for the peer's
         // hello would swallow the resend and look dead after 10 s, and the
@@ -131,10 +220,48 @@ pub fn retry_due<P: Platform>(ctx: &NetCtx<P>) {
         if !ctx.ws_conns.lock().contains_key(&node) || !super::is_live(ctx, &node) {
             continue;
         }
-        if unanswered(ctx, &node) {
+        let silent = peer_silent(ctx, &node);
+        if unanswered(ctx, &node) && silent {
             crate::engine::reconnect(ctx, &node);
         } else {
+            // Slow to acknowledge, but the link still carries the peer's
+            // packets: it is alive, so send the message again, not the link.
             pump(ctx, &node, false, None);
+        }
+    }
+}
+
+/// peer -> (UDP datagrams received on its QUIC link when last looked, when
+/// that count last changed). Sampled by `retry_due`.
+static HEARD: Mutex<Option<HashMap<String, (u64, std::time::Instant)>>> = Mutex::new(None);
+
+fn heard_forget_others(keep: &[String]) {
+    if let Some(m) = HEARD.lock().as_mut() {
+        m.retain(|k, _| keep.contains(k));
+    }
+}
+
+/// Whether nothing has come from `node` for `RESEND_SECS`. Only a QUIC link
+/// can say (its datagram count moves with every packet, acknowledgements
+/// and keep-alives too); any other link counts as silent, as before.
+fn peer_silent<P: Platform>(ctx: &NetCtx<P>, node: &str) -> bool {
+    let Some(count) = ctx.quic.rx_datagrams(node) else {
+        return true;
+    };
+    let now = std::time::Instant::now();
+    let mut g = HEARD.lock();
+    let m = g.get_or_insert_with(HashMap::new);
+    match m.get_mut(node) {
+        Some((was, at)) if *was == count => {
+            now.duration_since(*at) >= std::time::Duration::from_secs(RESEND_SECS)
+        }
+        Some(entry) => {
+            *entry = (count, now);
+            false
+        }
+        None => {
+            m.insert(node.to_string(), (count, now));
+            false
         }
     }
 }
@@ -215,5 +342,40 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(a.len(), 16);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+}
+
+#[cfg(test)]
+mod age_tests {
+    use super::*;
+
+    #[test]
+    fn momentary_requests_expire_fast() {
+        assert_eq!(
+            max_age_of(r#"{"type":"ring","from":"a"}"#),
+            MOMENTARY_MAX_AGE_SECS
+        );
+        assert_eq!(
+            max_age_of(r#"{"type":"action","name":"locate","args":null}"#),
+            MOMENTARY_MAX_AGE_SECS
+        );
+        assert_eq!(
+            max_age_of(r#"{"type":"action","name":"lost","args":{"on":true}}"#),
+            MAX_AGE_SECS
+        );
+        for n in [
+            "run",
+            "lock",
+            "media",
+            "mute",
+            "volume",
+            "brightness",
+            "slides",
+            "ringer",
+        ] {
+            let m = format!(r#"{{"type":"action","name":"{n}","args":null}}"#);
+            assert_eq!(max_age_of(&m), MOMENTARY_MAX_AGE_SECS, "{n}");
+        }
+        assert_eq!(max_age_of("hello"), MAX_AGE_SECS);
     }
 }

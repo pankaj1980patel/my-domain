@@ -19,8 +19,10 @@
 //! can't scan. It has to bring the key too, so the creating device leaves a
 //! [`seal_for_code`] box with the server: the device key sealed under an
 //! Argon2id hash of the code. The server holds that box for at most
-//! 5 minutes (until the code is used), and could only open it by trying
-//! every code. Scanning keeps the key off the server entirely.
+//! 5 minutes (until the code is used). The code is sent to the server too
+//! (it matches the new device's claim), so while the invite lives the server
+//! COULD open the box; only the QR path keeps the key from it. Closing this
+//! needs a PAKE (a new crate), so it is left for a decision.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
 use rand_core::{OsRng, RngCore};

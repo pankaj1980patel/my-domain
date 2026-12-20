@@ -278,6 +278,34 @@ pub fn find_url(text: &str) -> Option<String> {
     None
 }
 
+/// The link in text a person typed: as `find_url`, else a bare web
+/// address (`example.com`, `www.site.org/a`) with `https://` put before
+/// it. Not for clipboards or shares, where a bare word isn't a link.
+pub fn typed_link(text: &str) -> Option<String> {
+    if let Some(u) = find_url(text) {
+        return Some(u);
+    }
+    let t = text.trim();
+    if t.is_empty() || t.chars().any(|c| c.is_whitespace() || c.is_control()) || t.contains("://") {
+        return None;
+    }
+    let host = t.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or("");
+    let host = host.split(':').next().unwrap_or("");
+    let labels: Vec<&str> = host.split('.').collect();
+    let ok = labels.len() >= 2
+        && labels
+            .iter()
+            .all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        && labels
+            .last()
+            .is_some_and(|tld| tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic()));
+    if !ok {
+        return None;
+    }
+    clean_url(&format!("https://{t}"))
+}
+
 /// A title as it's kept: one line, no control characters, spaces run
 /// together, at most `MAX_TITLE` characters.
 pub fn tidy_title(title: &str) -> String {
@@ -614,10 +642,20 @@ fn store_path<P: Platform>(ctx: &NetCtx<P>) -> Option<PathBuf> {
 }
 
 fn load<P: Platform>(ctx: &NetCtx<P>) -> ItemMap {
-    let json = match store_path(ctx) {
+    let path = store_path(ctx);
+    let json = match &path {
         Some(path) => std::fs::read_to_string(path).ok(),
         None => ctx.platform.kv_get(KV_KEY),
     };
+    // A file that is there but can't be read as a list is kept aside, not
+    // overwritten by the next save (a bad write, a hand edit).
+    if let (Some(path), Some(j)) = (&path, &json) {
+        if serde_json::from_str::<Vec<Entry>>(j).is_err() {
+            let mut aside = path.as_os_str().to_owned();
+            aside.push(format!(".corrupt-{}", now_ms()));
+            let _ = std::fs::rename(path, aside);
+        }
+    }
     let items = json
         .and_then(|j| serde_json::from_str::<Vec<Entry>>(&j).ok())
         .unwrap_or_default();
@@ -648,7 +686,14 @@ fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
+    {
+        // Flushed to disk before the rename, so a power cut can't leave an
+        // empty file in place of the list.
+        use std::io::Write;
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+    }
     std::fs::rename(&tmp, path)
 }
 
@@ -929,6 +974,21 @@ mod tests {
             Some("https://ok.io".into())
         );
         assert_eq!(find_url("no link here"), None);
+        assert_eq!(
+            typed_link("example.com"),
+            Some("https://example.com".into())
+        );
+        assert_eq!(
+            typed_link(" www.site.org/a?b=1 "),
+            Some("https://www.site.org/a?b=1".into())
+        );
+        assert_eq!(
+            typed_link("read this https://x.io"),
+            Some("https://x.io".into())
+        );
+        assert_eq!(typed_link("hello"), None);
+        assert_eq!(typed_link("two words.com"), None);
+        assert_eq!(typed_link("ftp://x.org"), None);
         assert_eq!(clean_url("javascript://x"), None);
         assert_eq!(clean_url("https://a b"), None);
         assert_eq!(clean_url("https:///path"), None);

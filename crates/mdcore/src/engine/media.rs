@@ -48,6 +48,12 @@ impl<P: Platform> Engine<P> {
             .store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// This phone's texts, calls or contacts changed: devices allowed
+    /// `phone` always are told (they ask again for what they show).
+    pub fn phone_data_changed(&self) {
+        crate::features::phone_data::changed(&self.ctx);
+    }
+
     /// Answer `PhoneDataRequest` `req` from `node_id`: `items_json` a JSON
     /// array, newest first; `next` the next page's offset.
     pub fn phone_data_reply(
@@ -67,7 +73,12 @@ impl<P: Platform> Engine<P> {
     /// calls ("call_log") or contacts ("contacts"), or to send a text
     /// ("sms_send"); `args_json` as `features::phone_data` says. Over a
     /// live link only. Returns the request id; the answer is `PhoneData`.
-    pub fn phone_data_get(&self, node_id: &str, what: &str, args_json: &str) -> crate::Result<String> {
+    pub fn phone_data_get(
+        &self,
+        node_id: &str,
+        what: &str,
+        args_json: &str,
+    ) -> crate::Result<String> {
         let args = if args_json.trim().is_empty() {
             serde_json::Value::Null
         } else {

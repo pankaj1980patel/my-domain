@@ -1397,6 +1397,13 @@ impl MdEngine {
         Ok(self.inner.send(&node_id, &text)?)
     }
 
+    /// Send a control-message JSON over the live link only (opened in the
+    /// background if needed), never kept for later. For clipboard pushes
+    /// and pulls, which must not replay hours later.
+    pub fn send_live(&self, node_id: String, json: String) -> MdResult<()> {
+        Ok(self.inner.send_live(&node_id, &json)?)
+    }
+
     /// `send` with the message id chosen by the app. When the peer has it, a
     /// `message-delivered` event carries the same `id`. Returns the
     /// transport used, or "queued" when there is no link yet (the core sends
@@ -1895,6 +1902,12 @@ impl MdEngine {
     /// allowed "phone" (`phone-data-request` events).
     pub fn set_phone_data_enabled(&self, on: bool) {
         self.inner.set_phone_data_enabled(on);
+    }
+
+    /// This phone's texts, calls or contacts changed: tell the computers
+    /// that show them.
+    pub fn phone_data_changed(&self) {
+        self.inner.phone_data_changed();
     }
 
     /// Answer `phone-data-request` `req` from `node_id`: `items_json` a JSON
@@ -2781,8 +2794,8 @@ impl MdEngine {
     /// one in it; `title` none or blank: the link's host). Saving one that's
     /// there puts it back on top, unread. Goes to your other devices.
     pub fn read_later_save(&self, text: String, title: Option<String>) -> MdResult<ReadLaterEntry> {
-        let url = mdcore::features::read_later::find_url(&text)
-            .ok_or_else(|| CoreError::InvalidInput("That isn't a web link.".into()))?;
+        let url = mdcore::features::read_later::typed_link(&text)
+            .ok_or_else(|| CoreError::InvalidInput("That doesn't look like a web link.".into()))?;
         Ok(self.inner.save_read_later(&url, title.as_deref())?.into())
     }
 

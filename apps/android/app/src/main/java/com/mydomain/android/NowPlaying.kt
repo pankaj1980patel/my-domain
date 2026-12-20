@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import android.view.KeyEvent
 import com.mydomain.android.core.Core
 import com.mydomain.android.core.MediaPlan
 import org.json.JSONArray
@@ -220,16 +221,60 @@ object NowPlaying {
         Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }.getOrNull()
 
-    private fun appLabel(pkg: String): String = runCatching {
-        val pm = app.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
+    /** App names already looked up (main thread): a media callback comes
+     *  often, and each lookup goes through the package manager. */
+    private val labels = HashMap<String, String>()
+
+    private fun appLabel(pkg: String): String = labels.getOrPut(pkg) {
+        runCatching {
+            val pm = app.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault(pkg)
+    }
+
+    /** Sessions that were playing at the last change. */
+    private var playingBefore = emptySet<String>()
 
     private fun push() {
+        // An app that starts playing takes over from one a computer picked:
+        // the picked one stays only until another begins.
+        val playingNow = watched.filter { MediaPlan.stateWord(it.first.playbackState?.state ?: 0) == "playing" }
+            .map { it.first.packageName }.toSet()
+        if (chosen != null && (playingNow - playingBefore).any { it != chosen }) chosen = null
+        playingBefore = playingNow
         val json = runCatching { current() }.getOrDefault("")
         if (json == last) return
         last = json
         worker.execute { Core.engine()?.setNowPlaying(json) }
+    }
+
+    /** [action] with no media session on this phone. */
+    private fun noSession(action: String, value: Long?) {
+        val am = app.getSystemService(AudioManager::class.java) ?: return
+        val key = when (action) {
+            "play", "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            else -> null
+        }
+        runCatching {
+            when {
+                key != null -> {
+                    val t = SystemClock.uptimeMillis()
+                    am.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, key, 0))
+                    am.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, key, 0))
+                }
+                action == "volume_up" || action == "volume_down" -> am.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    if (action == "volume_up") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0,
+                )
+                action == "volume_set" && value != null -> {
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, value.toInt().coerceIn(0, max), 0)
+                }
+                else -> Log.i(TAG, "media $action: nothing plays")
+            }
+        }.onFailure { Log.w(TAG, "media $action (no session) failed: $it") }
     }
 
     /**
@@ -245,7 +290,9 @@ object NowPlaying {
         main.post {
             val target = watched.map { it.first }.firstOrNull { it.packageName == session } ?: shown()
             if (target == null) {
-                Log.i(TAG, "media $action: nothing plays")
+                // Nothing plays: play and the keys still reach the phone's
+                // current player, and volume moves the media volume.
+                noSession(action, value)
                 return@post
             }
             val playing = MediaPlan.stateWord(target.playbackState?.state ?: 0) == "playing"

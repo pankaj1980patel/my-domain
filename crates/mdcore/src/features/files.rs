@@ -195,6 +195,13 @@ struct Outgoing {
     batch: Option<String>,
 }
 
+struct IncIo {
+    file: File,
+    hasher: Sha256,
+    /// Bytes written (what `Incoming::len` follows).
+    len: u64,
+}
+
 struct Incoming {
     from: String,
     name: String,
@@ -203,9 +210,10 @@ struct Incoming {
     part: PathBuf,
     /// The folder it's moved into when complete.
     dest: PathBuf,
-    file: File,
+    /// The partial file and its running hash, behind their own lock: a
+    /// record is written and hashed without holding the transfers' map.
+    io: std::sync::Arc<Mutex<IncIo>>,
     len: u64,
-    hasher: Sha256,
     /// The hash the sender said at the end (the offer's `sha` is empty).
     final_sha: String,
     /// What was last acked (bytes, time): acks are throttled.
@@ -1397,6 +1405,8 @@ fn run_message_sender<P: Platform>(
         return give_up(&ctx, &id, "the file couldn't be read");
     };
     let mut pos = from;
+    // Where the file's read position is (it starts at 0).
+    let mut at = 0u64;
     let mut buf = vec![0u8; chunk];
     let mut hash = RunningHash::new();
     let (mut stalls, mut seen_acked) = (0, from);
@@ -1444,11 +1454,18 @@ fn run_message_sender<P: Platform>(
             }
         }
         let want = buf.len().min((size - pos) as usize);
-        let n = match file
-            .seek(SeekFrom::Start(pos))
-            .and_then(|_| file.read(&mut buf[..want]))
+        // Sequential reads need no seek; only a rewind does.
+        let n = match (if at == pos {
+            Ok(0)
+        } else {
+            file.seek(SeekFrom::Start(pos)).map(|_| 0)
+        })
+        .and_then(|_| file.read(&mut buf[..want]))
         {
-            Ok(n) if n > 0 => n,
+            Ok(n) if n > 0 => {
+                at = pos + n as u64;
+                n
+            }
             // Shorter than when it was offered, or unreadable now.
             _ => return give_up(&ctx, &id, "the file couldn't be read"),
         };
@@ -1697,7 +1714,7 @@ pub fn cancel<P: Platform>(ctx: &NetCtx<P>, id: &str) {
         failed(ctx, id, &t.node, &t.name, false, "cancelled");
         Some(t.node)
     } else if let Some(t) = incoming {
-        drop(t.file);
+        drop(t.io);
         remove_partial(&t.part);
         // A re-offer still on its way is answered "cancelled", not restarted.
         ctx.files
@@ -1847,8 +1864,12 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
                 // All of it in, but never told its hash (the stream broke
                 // before its end): it can't be checked, so it starts over.
                 if t.len == t.size && t.size > 0 && t.sha.is_empty() && t.final_sha.is_empty() {
-                    let _ = t.file.set_len(0);
-                    t.hasher = Sha256::new();
+                    {
+                        let mut io = t.io.lock();
+                        let _ = io.file.set_len(0);
+                        io.hasher = Sha256::new();
+                        io.len = 0;
+                    }
                     t.len = 0;
                     t.resumed = false;
                 }
@@ -1857,7 +1878,7 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
             }
             Some(_) => {
                 if let Some(t) = inc.remove(&id) {
-                    drop(t.file);
+                    drop(t.io);
                     remove_partial(&t.part);
                 }
                 None
@@ -1928,9 +1949,8 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
                     sha,
                     part,
                     dest,
-                    file,
+                    io: std::sync::Arc::new(Mutex::new(IncIo { file, hasher, len })),
                     len,
-                    hasher,
                     final_sha: String::new(),
                     ack_len: len,
                     ack_at: None,
@@ -1978,7 +1998,15 @@ fn on_chunk<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
         return;
     };
     let sha = msg.str("sha256");
-    ingest(ctx, from, &id, off, &data, Some(sha.as_str()).filter(|s| !s.is_empty()), false);
+    ingest(
+        ctx,
+        from,
+        &id,
+        off,
+        &data,
+        Some(sha.as_str()).filter(|s| !s.is_empty()),
+        false,
+    );
 }
 
 /// Bytes `off..` of incoming transfer `id`, from a `file_chunk` or a file
@@ -2016,12 +2044,30 @@ fn ingest<P: Platform>(
         if t.len + data.len() as u64 > t.size {
             return !stream;
         }
-        if t.file.write_all(data).is_err() {
+        // Written and hashed outside the map's lock (only its own).
+        let io = t.io.clone();
+        drop(inc);
+        let wrote = {
+            let mut g = io.lock();
+            if g.len != off {
+                // The same bytes came by another way meanwhile.
+                Some(true)
+            } else if g.file.write_all(data).is_err() {
+                None
+            } else {
+                g.hasher.update(data);
+                g.len += data.len() as u64;
+                Some(true)
+            }
+        };
+        drop(io);
+        inc = ctx.files.inc.lock();
+        if wrote.is_none() {
             // Disk full, most likely: what was half-written is cut off.
             let t = inc.remove(id);
             drop(inc);
             if let Some(t) = t {
-                drop(t.file);
+                drop(t.io);
                 remove_partial(&t.part);
                 let why = "couldn't save the file (is the storage full?)";
                 ctx.files.finished(ctx, id, Some(why));
@@ -2034,9 +2080,14 @@ fn ingest<P: Platform>(
             }
             return false;
         }
-        t.hasher.update(data);
-        t.len += data.len() as u64;
+        let Some(t) = inc.get_mut(id) else {
+            return false;
+        };
+        t.len = t.len.max(off + data.len() as u64);
     }
+    let Some(t) = inc.get_mut(id) else {
+        return false;
+    };
     let (len, size, name, resumed, batch) =
         (t.len, t.size, t.name.clone(), t.resumed, t.batch.clone());
     // Ack what we have; a gap makes the sender resend from there. Not every
@@ -2108,7 +2159,13 @@ pub(crate) fn open_stream_header<P: Platform>(
         .iter()
         .find_map(|(k, _)| crate::crypto::open(k, STREAM_HDR_AAD, header))?;
     let id = String::from_utf8(plain).ok()?;
-    let ours = is_transfer_id(&id) && ctx.files.inc.lock().get(&id).is_some_and(|t| t.from == peer);
+    let ours = is_transfer_id(&id)
+        && ctx
+            .files
+            .inc
+            .lock()
+            .get(&id)
+            .is_some_and(|t| t.from == peer);
     ours.then_some(id)
 }
 
@@ -2183,7 +2240,16 @@ fn finish<P: Platform>(ctx: &NetCtx<P>, id: &str) {
         let Some(t) = inc.remove(id) else { return };
         t
     };
-    let _ = t.file.sync_all();
+    // Flushed to disk off this (the link's reader) thread. Windows can't
+    // move a file that's still open, so there it's done here.
+    if cfg!(windows) {
+        let _ = t.io.lock().file.sync_all();
+    } else {
+        let io = t.io.clone();
+        std::thread::spawn(move || {
+            let _ = io.lock().file.sync_all();
+        });
+    }
     if t.sha.is_empty() {
         t.sha = if t.final_sha.is_empty() {
             // An empty file.
@@ -2192,22 +2258,24 @@ fn finish<P: Platform>(ctx: &NetCtx<P>, id: &str) {
             t.final_sha.clone()
         };
     }
-    let ok = hex(&t.hasher.clone().finalize()) == t.sha;
+    let ok = hex(&t.io.lock().hasher.clone().finalize()) == t.sha;
     // Damaged on the way: ask for it again from the start (any sender
     // takes an accept at 0), a couple of times.
     let legacy = ctx
         .files
         .legacy_receiver
         .load(std::sync::atomic::Ordering::Relaxed);
-    if !ok
-        && ctx.config.transfer_batches
-        && !legacy
-        && t.retries < HASH_RETRIES
-        && t.file.set_len(0).is_ok()
-    {
+    if !ok && ctx.config.transfer_batches && !legacy && t.retries < HASH_RETRIES && {
+        let mut io = t.io.lock();
+        let done = io.file.set_len(0).is_ok();
+        if done {
+            io.hasher = Sha256::new();
+            io.len = 0;
+        }
+        done
+    } {
         t.retries += 1;
         t.len = 0;
-        t.hasher = Sha256::new();
         t.ack_len = 0;
         // (Said again by the new copy; an offer's own hash stays.)
         if t.final_sha == t.sha {
@@ -2234,7 +2302,7 @@ fn finish<P: Platform>(ctx: &NetCtx<P>, id: &str) {
         );
         return;
     }
-    drop(t.file);
+    drop(t.io);
     let (dest, refused) = if !ok {
         (None, None)
     } else if let Some((root, path)) = &t.place {

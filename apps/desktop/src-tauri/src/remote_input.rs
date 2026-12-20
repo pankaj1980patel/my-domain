@@ -21,7 +21,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use mdcore::model::{InputEvent, InputKey, MouseButton, SwipeDir};
@@ -53,6 +54,19 @@ pub fn ready() -> Result<(), &'static str> {
         }
     }
     Ok(())
+}
+
+/// `ready`, remembered for 2 s when it says yes: on a Mac it's an
+/// Accessibility call, and a touchpad drag plays many messages a second.
+fn ready_cached() -> Result<(), &'static str> {
+    static OK_AT: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut at = OK_AT.lock().unwrap_or_else(|e| e.into_inner());
+    if at.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
+        return Ok(());
+    }
+    let r = ready();
+    *at = r.is_ok().then(Instant::now);
+    r
 }
 
 /// Wayland, with the RemoteDesktop portal or uinput to play input through.
@@ -132,10 +146,26 @@ pub fn play(app: &AppHandle, events: Vec<InputEvent>) {
             .ok();
         tx
     });
+    // Motion a full queue turned away before goes first, so it isn't lost.
+    static LEFT: Mutex<Vec<InputEvent>> = Mutex::new(Vec::new());
+    let events = {
+        let mut left = LEFT.lock().unwrap_or_else(|e| e.into_inner());
+        if left.is_empty() {
+            events
+        } else {
+            let mut all = std::mem::take(&mut *left);
+            all.extend(events);
+            all
+        }
+    };
     match tx.try_send(events) {
         Ok(()) | Err(TrySendError::Disconnected(_)) => {}
         Err(TrySendError::Full(events)) => {
-            if !motion_only(&events) {
+            if motion_only(&events) {
+                // Relative motion is stale later, but its sum still counts:
+                // kept and sent with the next message.
+                *LEFT.lock().unwrap_or_else(|e| e.into_inner()) = merge_motion(events);
+            } else {
                 let _ = tx.send(events);
             }
         }
@@ -155,7 +185,7 @@ struct Player {
 
 impl Player {
     fn play(&mut self, app: &AppHandle, events: &[InputEvent]) {
-        if let Err(why) = ready() {
+        if let Err(why) = ready_cached() {
             tell_once(app, why);
             return;
         }

@@ -200,7 +200,7 @@ fun SoftButton(
     // Material keeps a 48 dp touch target around the 44 dp button.
     Button(
         onClick, modifier = modifier.heightIn(min = 44.dp).selectedState(selected), enabled = enabled, shape = MaterialTheme.shapes.small,
-        colors = ButtonDefaults.buttonColors(containerColor = if (T.glass) controlFill else T.secondaryButton, contentColor = T.text),
+        colors = ButtonDefaults.buttonColors(containerColor = T.secondaryButton, contentColor = T.text),
         border = controlEdge,
         elevation = null, contentPadding = PaddingValues(horizontal = 16.dp),
     ) {
@@ -226,14 +226,16 @@ fun GhostButton(
     small: Boolean = false,
     /** An icon before the text (a drawable). */
     @androidx.annotation.DrawableRes icon: Int? = null,
+    /** In the danger colour (it removes or deletes something). */
+    danger: Boolean = false,
 ) {
     OutlinedButton(
         // A minimum, so large text still fits; Material keeps a 48 dp touch
         // target around it.
         onClick, modifier = modifier.heightIn(min = if (small) 40.dp else 44.dp), shape = MaterialTheme.shapes.small,
-        // Quiet: a soft fill, no outline (on glass: a frosted pane, a hairline).
-        border = controlEdge,
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (T.glass) controlFill else T.surface2.copy(alpha = 0.55f), contentColor = T.text),
+        // Ghost: transparent with a 1 dp Graphite border.
+        border = androidx.compose.foundation.BorderStroke(1.dp, T.borderStrong),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = if (danger) T.danger else T.text),
         contentPadding = PaddingValues(horizontal = if (small) 12.dp else 16.dp),
     ) {
         if (icon != null) {
@@ -266,7 +268,7 @@ fun Field(
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = focusEdge, unfocusedBorderColor = T.controlBorder,
             focusedLabelColor = T.accentFg, unfocusedLabelColor = T.text3, cursorColor = T.accent,
-            focusedContainerColor = focusFill, unfocusedContainerColor = T.surface2,
+            focusedContainerColor = focusFill, unfocusedContainerColor = T.input,
             focusedTextColor = T.text, unfocusedTextColor = T.text,
         ),
     )
@@ -417,16 +419,13 @@ fun boldArg(@StringRes id: Int, arg: String): AnnotatedString {
     }
 }
 
-/** A focused field's edge, as on the desktop: the accent muted towards the
- *  background (Cosmic Blue: about #15728F), not the bright accent. */
+/** A focused field's edge: the accent (Graphite focus indication). */
 val focusEdge: Color
-    @Composable get() = if (T.isLight) androidx.compose.ui.graphics.lerp(T.accent, T.controlBorder, 0.3f)
-    else androidx.compose.ui.graphics.lerp(T.accent, T.bg, 0.45f)
+    @Composable get() = T.accent
 
-/** A focused field's fill: a shade darker than at rest (Cosmic Blue ≈ #0A0F1C). */
+/** A focused field's fill: the input fill. */
 val focusFill: Color
-    @Composable get() = if (T.isLight) T.surface2
-    else androidx.compose.ui.graphics.lerp(T.bg, T.surface2.copy(alpha = 1f), 0.5f)
+    @Composable get() = T.input
 
 /** The faint halo outside a focused field, as on the desktop: 3 dp of the
  *  accent at 10 %. [corner]: the field's corner radius. [labelTop]: an
@@ -450,12 +449,11 @@ fun Modifier.focusHalo(corner: Dp, labelTop: Boolean = false): Modifier = compos
         }
 }
 
-/** A control's fill on a card (buttons, action tiles, chips). On glass: a
- *  frosted pane lighter than the card (white 9 %), so it never sinks into
- *  the card behind it; otherwise the raised surface. */
+/** A control's fill on a card (buttons, action tiles, chips): the raised
+ *  surface, lighter than the card (Graphite "surface-raised"). */
 val controlFill: Color
-    @Composable get() = if (T.glass) Color.White.copy(alpha = 0.09f) else T.surface2
+    @Composable get() = T.surface2
 
-/** A control's hairline edge on glass (none elsewhere: quiet borders). */
+/** A control's edge: none (the raised fill is enough). */
 val controlEdge: androidx.compose.foundation.BorderStroke?
-    @Composable get() = if (T.glass) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)) else null
+    @Composable get() = null

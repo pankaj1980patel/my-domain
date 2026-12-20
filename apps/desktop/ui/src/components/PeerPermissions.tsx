@@ -6,7 +6,7 @@
 //  - PermissionsSummary: Settings' summary (who is allowed what).
 //  - PermissionAsk: "Pixel wants to control this computer — Allow once /
 //    Always / Don't allow" when a device asks for what it isn't allowed
-//    (`permission-ask`; the window comes up for it). Escape is no answer.
+//    (`permission-ask`; the window comes up for it). Escape is "Don't allow".
 //    Also says why when another device refused this one
 //    (`permission-refused`).
 //  - PermissionNotice: once, after the upgrade from the global switches:
@@ -22,6 +22,7 @@ import { toast } from "./ui";
 import { t, type Key } from "../i18n";
 import { HelpLink } from "../help/HelpLink";
 import { Icon, type IconName } from "./Icon";
+import { DeviceAvatar } from "./DeviceLabel";
 
 export type Perm = "control" | "screen" | "kvm" | "files";
 const PERMS: Perm[] = ["control", "screen", "kvm", "files"];
@@ -105,7 +106,8 @@ export function PermissionsTile(props: { node: string }) {
   );
 }
 
-/** Settings: who may do what here. */
+/** Settings: who may do what here, a row per device with a chip for each
+ *  thing it's allowed. */
 export function PermissionsSummary() {
   const [all, setAll] = createSignal<PeerPermissions[]>([]);
   const load = () => commands.allPermissions().then(setAll, () => {});
@@ -114,14 +116,52 @@ export function PermissionsSummary() {
     const off = listen("permissions-changed", load);
     onCleanup(() => off.then((u) => u()));
   });
+  // Take one thing back from a device (or all of them): the list then
+  // reloads from the core, which also sends "permissions-changed".
+  const revoke = async (node: string, perms: Perm[]) => {
+    for (const k of perms) {
+      if (!(await setPerm(node, k, false))) break;
+    }
+    load();
+  };
   return (
     <div class="perm-summary" id="settings-permissions">
-      <h3 class="small">
-        {t("perm.summaryTitle")} <HelpLink topic="privacy" />
-      </h3>
-      <Show when={all().length > 0} fallback={<p class="muted small">{t("perm.summaryNone")}</p>}>
-        <ul class="small">
-          <For each={all()}>{(p) => <li>{t("perm.summaryLine", { name: peerName(p.node_id), what: permWords(p) })}</li>}</For>
+      <Show when={all().length > 0} fallback={<p class="muted">{t("perm.summaryNone")}</p>}>
+        <ul class="perm-rows">
+          <For each={all()}>
+            {(p) => (
+              <li class="perm-row">
+                <DeviceAvatar node={p.node_id} />
+                <span class="perm-name">{peerName(p.node_id)}</span>
+                <span class="perm-chips">
+                  <For each={PERMS.filter((k) => p[k])} fallback={<span class="muted small">{t("perm.none")}</span>}>
+                    {(k) => (
+                      <button
+                        type="button"
+                        class="chip chip-sm chip-blue"
+                        title={t("perm.turnOffOne", { what: t(`perm.name.${k}` as Key) })}
+                        aria-label={t("perm.turnOffOne", { what: t(`perm.name.${k}` as Key) })}
+                        onClick={() => revoke(p.node_id, [k])}
+                      >
+                        <Icon name={PERM_ICON[k]} size={14} />
+                        {t(`perm.name.${k}` as Key)}
+                        <Icon name="close" size={12} />
+                      </button>
+                    )}
+                  </For>
+                  <Show when={PERMS.filter((k) => p[k]).length > 1}>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      onClick={() => revoke(p.node_id, PERMS.filter((k) => p[k]))}
+                    >
+                      {t("perm.turnAllOff")}
+                    </button>
+                  </Show>
+                </span>
+              </li>
+            )}
+          </For>
         </ul>
       </Show>
       <p class="muted small">{t("perm.summaryHint")}</p>
@@ -179,12 +219,16 @@ export function PermissionAsk() {
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
                   e.preventDefault();
-                  answer(a(), null);
+                  // Esc counts as "Don't allow": the other device is told.
+                  answer(a(), "deny");
                 }
               }}
             >
               <h2 id="perm-ask-title">{t(`perm.ask.${a().perm}` as Key, { name: peerName(a().from) })}</h2>
-              <div class="row dialog-actions" id="perm-ask-body">
+              <p class="muted small" id="perm-ask-body">
+                {t("perm.onceHint")}. {t("perm.alwaysHint")}.
+              </p>
+              <div class="row dialog-actions">
                 <button class="btn btn-ghost" type="button" ref={(el) => setTimeout(() => el.focus())} onClick={() => answer(a(), "deny")}>
                   {t("perm.deny")}
                 </button>

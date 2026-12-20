@@ -253,7 +253,10 @@ fn touches_for_the_phone_arrive_and_unknown_kinds_are_dropped_one_by_one() {
 #[test]
 fn the_viewer_picks_quality_and_speed_and_hears_where_the_pointer_is() {
     let (phone, pc) = linked("screen-wants");
-    assert_eq!(pc.engine.screen_wants(), ("medium".to_string(), "normal".to_string()));
+    assert_eq!(
+        pc.engine.screen_wants(),
+        ("medium".to_string(), "normal".to_string())
+    );
     assert!(phone
         .engine
         .screen_watch_with(&pc.node_id(), true, "ultra", "normal")
@@ -263,7 +266,10 @@ fn the_viewer_picks_quality_and_speed_and_hears_where_the_pointer_is() {
         .screen_watch_with(&pc.node_id(), true, "high", "fast")
         .unwrap();
     wait_watch(&pc, &phone, true);
-    assert_eq!(pc.engine.screen_wants(), ("high".to_string(), "fast".to_string()));
+    assert_eq!(
+        pc.engine.screen_wants(),
+        ("high".to_string(), "fast".to_string())
+    );
 
     // It asked for the pointer too (every watch from this version does).
     assert_eq!(pc.engine.screen_cursor(2500, 7500, 1440, 900), 1);
@@ -281,7 +287,10 @@ fn the_viewer_picks_quality_and_speed_and_hears_where_the_pointer_is() {
     // A plain renewal goes back to the defaults; stopping ends both.
     phone.engine.screen_watch(&pc.node_id(), true).unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(pc.engine.screen_wants(), ("medium".to_string(), "normal".to_string()));
+    assert_eq!(
+        pc.engine.screen_wants(),
+        ("medium".to_string(), "normal".to_string())
+    );
     phone.engine.screen_watch(&pc.node_id(), false).unwrap();
     wait_watch(&pc, &phone, false);
     assert_eq!(pc.engine.screen_cursor(0, 0, 1440, 900), 0);
@@ -294,7 +303,12 @@ fn a_viewer_that_plays_video_gets_video_and_can_ask_for_a_key_frame() {
     phone.engine.screen_watch(&pc.node_id(), true).unwrap();
     wait_watch(&pc, &phone, true);
     assert!(pc.engine.screen_video_watchers().is_empty());
-    assert_eq!(pc.engine.screen_video_to(b"\0\0\0\x01\x65", None, 720, 1600, true).unwrap(), 0);
+    assert_eq!(
+        pc.engine
+            .screen_video_to(b"\0\0\0\x01\x65", None, 720, 1600, true)
+            .unwrap(),
+        0
+    );
 
     // It says it plays video: frames go, counted on their own.
     phone
@@ -306,17 +320,35 @@ fn a_viewer_that_plays_video_gets_video_and_can_ask_for_a_key_frame() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(pc.engine.screen_video_watchers(), [phone.node_id()]);
-    assert!(pc.engine.screen_video_to(&[], None, 720, 1600, true).is_err());
+    assert!(pc
+        .engine
+        .screen_video_to(&[], None, 720, 1600, true)
+        .is_err());
     let key = b"\0\0\0\x01\x67sps\0\0\0\x01\x68pps\0\0\0\x01\x65idr";
-    assert_eq!(pc.engine.screen_video_to(key, None, 720, 1600, true).unwrap(), 1);
-    assert_eq!(pc.engine.screen_video_to(b"\0\0\0\x01\x41p", None, 720, 1600, false).unwrap(), 1);
+    assert_eq!(
+        pc.engine
+            .screen_video_to(key, None, 720, 1600, true)
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        pc.engine
+            .screen_video_to(b"\0\0\0\x01\x41p", None, 720, 1600, false)
+            .unwrap(),
+        1
+    );
     let frame = |want: u64| {
         phone
             .sink
             .wait_until(WAIT, |e| match e {
-                CoreEvent::ScreenVideo { from, seq, key, width, height, data }
-                    if *from == pc.node_id() && *seq == want =>
-                {
+                CoreEvent::ScreenVideo {
+                    from,
+                    seq,
+                    key,
+                    width,
+                    height,
+                    data,
+                } if *from == pc.node_id() && *seq == want => {
                     Some((*seq, *key, *width, *height, data.clone()))
                 }
                 _ => None,

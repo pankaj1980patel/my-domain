@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -157,18 +159,20 @@ private fun AutomationRow(a: Automation, onEdit: () -> Unit, onDelete: () -> Uni
                     ?: stringResource(R.string.automation_never_fired),
                 Modifier.weight(1f),
             )
-            GhostButton(stringResource(R.string.automation_edit), onEdit, small = true)
-            GhostButton(stringResource(R.string.automation_delete), onDelete, small = true)
+            GhostButton(stringResource(R.string.automation_edit), onEdit, small = true, icon = R.drawable.ic_lucide_pencil)
+            GhostButton(stringResource(R.string.automation_delete), onDelete, small = true, icon = R.drawable.ic_lucide_trash_2, danger = true)
         }
     }
 }
 
-/** A row of choices, the chosen one highlighted; scrolls sideways. */
+/** A row of choices, the chosen one highlighted; wraps so every one shows. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <V> Choices(options: List<Pair<V, String>>, selected: V, onPick: (V) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()),
+    FlowRow(
+        Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { (v, label) ->
             // The chosen one is filled, and says "selected".

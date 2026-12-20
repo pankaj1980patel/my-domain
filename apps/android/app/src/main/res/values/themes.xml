@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Compose draws the UI over the space background; the window starts on
-         the same deep navy (the kit's Deep Space, #050B18) so launch doesn't flash white. -->
+    <!-- Compose draws the UI on a solid canvas; the window starts on the same
+         Graphite canvas (#101114) so launch doesn't flash white. -->
     <style name="Theme.App" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">@color/space_bg</item>
     </style>
-    <color name="space_bg">#050B18</color>
+    <color name="space_bg">#101114</color>
 </resources>

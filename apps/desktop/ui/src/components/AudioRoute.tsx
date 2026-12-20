@@ -47,7 +47,7 @@ export function AudioRoutePicker(props: { node: string }) {
     commands.setAudioRoute(props.node, r);
   };
   return (
-    <CtlRow icon="connect" label={t("audioRoute.label")}>
+    <CtlRow icon="connect" label={t("audioRoute.label")} hint={t("audioRoute.autoHint")}>
       <select aria-label={t("audioRoute.label")} onChange={(e) => choose(e.currentTarget.value)}>
         <option value="auto" selected={route() === "auto"}>
           {t("audioRoute.auto")}

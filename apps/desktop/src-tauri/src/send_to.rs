@@ -467,13 +467,14 @@ pub fn take_send_request(state: State<SendTo>) -> Option<SendRequest> {
 /// Send the files and folders to a device; remembers it for next time.
 #[tauri::command]
 #[specta::specta]
-pub fn send_paths(
-    node_id: String,
-    paths: Vec<String>,
-    app: AppHandle,
-    engine: State<Eng>,
-    state: State<SendTo>,
-) -> SendOutcome {
+pub async fn send_paths(node_id: String, paths: Vec<String>, app: AppHandle) -> SendOutcome {
+    // Walking a big folder (maybe on a network drive) must not freeze the window.
+    crate::off_ui(move || send_paths_now(node_id, paths, app)).await
+}
+
+fn send_paths_now(node_id: String, paths: Vec<String>, app: AppHandle) -> SendOutcome {
+    let engine = app.state::<Eng>();
+    let state = app.state::<SendTo>();
     let mut out = SendOutcome::default();
     // Several, or a folder: one batch (one row, its files inside). Those
     // that can't be read are left out of it and said so.

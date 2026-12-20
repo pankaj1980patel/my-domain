@@ -5,7 +5,7 @@
 // of them.
 
 import { Icon } from "../components/Icon";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { commands } from "../bindings";
 import { peerName, state } from "../lib/core";
 import {
@@ -26,7 +26,6 @@ import {
 } from "../lib/timers";
 import { friendlyError, niceName, clockTime } from "../lib/words";
 import { toast } from "../components/ui";
-import { PageHelp } from "../help/HelpLink";
 import { t, tn } from "../i18n";
 import { ToolTabs, type Tool } from "../components/ToolTabs";
 
@@ -54,7 +53,11 @@ function useNow() {
 /** This computer and your devices that have timers (node ids). */
 function useDevices() {
   const [others, setOthers] = createSignal<string[]>([]);
-  onMount(() => commands.timerDevices().then(setOthers, () => {}));
+  // Again when a device connects or goes, so it shows in the choices.
+  createEffect(() => {
+    void state.peers.length;
+    commands.timerDevices().then(setOthers, () => {});
+  });
   const me = () => state.me?.node_id ?? "";
   return createMemo(() => [me(), ...others().filter((n) => n !== me())].filter(Boolean));
 }
@@ -108,53 +111,77 @@ function NewTimer(props: { devices: string[] }) {
   };
   const custom = () => durationOf(h(), m(), s());
 
+  const [showCustom, setShowCustom] = createSignal(false);
+
   return (
     <section class="tile timer-new" aria-labelledby="timer-new-title">
       <h2 id="timer-new-title">{t("timers.new")}</h2>
-      <label class="field">
-        <span>{t("timers.label")}</span>
-        <input
-          type="text"
-          maxLength={60}
-          placeholder={t("timers.labelHint")}
-          value={label()}
-          onInput={(e) => setLabel(e.currentTarget.value)}
-        />
-      </label>
+      <input
+        type="text"
+        class="timer-label-input"
+        maxLength={60}
+        placeholder={t("timers.labelHint")}
+        aria-label={t("timers.label")}
+        value={label()}
+        onInput={(e) => setLabel(e.currentTarget.value)}
+      />
+      <RingPicker devices={props.devices} value={ringOn()} onChange={setRingOn} label={t("timers.ringOn")} />
+      {/* A preset starts at once, so the label and devices come first. */}
+      <p class="muted small timer-tap-hint">{t("timers.tapToStart")}</p>
       <div class="timer-presets" role="group" aria-label={t("timers.quick")}>
         <For each={PRESETS}>
           {(mins) => (
-            <button class="btn btn-soft btn-sm" disabled={busy()} onClick={() => void start(mins * MINUTE)}>
+            <button class="filter-chip" disabled={busy()} onClick={() => void start(mins * MINUTE)}>
               {mins >= 60 ? t("timers.hoursShort", { n: mins / 60 }) : t("timers.minsShort", { n: mins })}
             </button>
           )}
         </For>
-      </div>
-      <form
-        class="timer-custom"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void start(custom());
-        }}
-      >
-        <label class="field">
-          <span>{t("timers.hours")}</span>
-          <input type="number" min="0" max="168" inputMode="numeric" value={h()} onInput={(e) => setH(e.currentTarget.value)} />
-        </label>
-        <label class="field">
-          <span>{t("timers.minutes")}</span>
-          <input type="number" min="0" max="59" inputMode="numeric" value={m()} onInput={(e) => setM(e.currentTarget.value)} />
-        </label>
-        <label class="field">
-          <span>{t("timers.seconds")}</span>
-          <input type="number" min="0" max="59" inputMode="numeric" value={s()} onInput={(e) => setS(e.currentTarget.value)} />
-        </label>
-        <button class="btn btn-primary" type="submit" disabled={busy() || custom() == null}>
-          {t("timers.start")}
+        <button class="filter-chip" aria-pressed={showCustom()} onClick={() => setShowCustom(!showCustom())}>
+          <Icon name="edit" size={14} />
+          {t("timers.custom")}
         </button>
-      </form>
-      <RingPicker devices={props.devices} value={ringOn()} onChange={setRingOn} label={t("timers.ringOn")} />
+      </div>
+      <Show when={showCustom()}>
+        <form
+          class="timer-custom"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void start(custom());
+          }}
+        >
+          <label class="field">
+            <span>{t("timers.hours")}</span>
+            <input type="number" min="0" max="168" inputMode="numeric" value={h()} onInput={(e) => setH(e.currentTarget.value)} />
+          </label>
+          <label class="field">
+            <span>{t("timers.minutes")}</span>
+            <input type="number" min="0" max="59" inputMode="numeric" value={m()} onInput={(e) => setM(e.currentTarget.value)} />
+          </label>
+          <label class="field">
+            <span>{t("timers.seconds")}</span>
+            <input type="number" min="0" max="59" inputMode="numeric" value={s()} onInput={(e) => setS(e.currentTarget.value)} />
+          </label>
+          <button class="btn btn-primary" type="submit" disabled={busy() || custom() == null}>
+            <Icon name="timers" size={16} />
+            {t("timers.start")}
+          </button>
+        </form>
+      </Show>
     </section>
+  );
+}
+
+/** Delete a timer on every device, with an Undo that starts it again with
+ *  what was left (a new timer: the old one is gone). */
+function deleteTimer(x: Timer, now: number) {
+  const left = remaining(x, now);
+  const { label, ring_on } = x;
+  timerAction(x.id, "cancel").then(
+    () =>
+      toast(t("timers.deleted", { name: label || t("timers.untitled") }), "info", left >= 1000
+        ? { label: t("readLater.undo"), run: () => void startTimer(label, left, ring_on).catch((e) => toast(friendlyError(e), "error")) }
+        : undefined),
+    (e) => toast(friendlyError(e), "error"),
   );
 }
 
@@ -177,23 +204,68 @@ function TimerCard(props: { timer: Timer; now: number; devices: string[] }) {
 
   return (
     <li class={`tile timer-card ${ended() ? "timer-ended" : ""} ${x().state === "paused" ? "timer-paused" : ""}`}>
-      <div class="tile-head">
-        <strong class="timer-label">{x().label || t("timers.untitled")}</strong>
-        <span class="small muted">{status()}</span>
-      </div>
-      <div class="timer-clock" role="timer" aria-live="off" aria-label={t("timers.left", { time: clock(remaining(x(), props.now)) })}>
-        {ended() ? "0:00" : clock(remaining(x(), props.now))}
+      <div class="timer-line">
+        <div class="timer-main">
+          <strong class="timer-label">{x().label || t("timers.untitled")}</strong>
+          <span class="small muted">
+            {status()} · {t("timers.ringsOn", { names: ringNames() })}
+            <Show when={x().by_name}> · {t("timers.by", { name: niceName(x().by_name) })}</Show>
+          </span>
+        </div>
+        <button
+          class="btn btn-ghost btn-sm btn-icon"
+          aria-expanded={editRing()}
+          aria-label={t("timers.change")}
+          title={t("timers.change")}
+          onClick={() => setEditRing(!editRing())}
+        >
+          <Icon name="edit" size={16} />
+        </button>
+        <div class="timer-clock" role="timer" aria-live="off" aria-label={t("timers.left", { time: clock(remaining(x(), props.now)) })}>
+          {ended() ? "0:00" : clock(remaining(x(), props.now))}
+        </div>
+        <div class="timer-actions">
+          <Show
+            when={ended()}
+            fallback={
+              <Show
+                when={x().state === "paused"}
+                fallback={
+                  <button class="btn btn-soft btn-sm btn-icon" aria-label={t("timers.pause")} title={t("timers.pause")} onClick={act("pause")}>
+                    <Icon name="pause" size={16} />
+                  </button>
+                }
+              >
+                <button class="btn btn-primary btn-sm btn-icon" aria-label={t("timers.resume")} title={t("timers.resume")} onClick={act("resume")}>
+                  <Icon name="play" size={16} />
+                </button>
+              </Show>
+            }
+          >
+            <button class="btn btn-primary btn-sm" onClick={act("dismiss")}>
+              {t("timers.stop")}
+            </button>
+            <button class="btn btn-soft btn-sm" onClick={act("restart")}>
+              {t("timers.restart")}
+            </button>
+          </Show>
+          <button class="btn btn-soft btn-sm" onClick={more}>
+            {t("timers.plusMinute")}
+          </button>
+          <Show when={!ended()}>
+            <button
+              class="btn btn-ghost btn-sm btn-icon btn-danger-ghost timer-cancel"
+              aria-label={t("timers.cancelLabel", { name: x().label || t("timers.untitled") })}
+              title={t("timers.cancelLabel", { name: x().label || t("timers.untitled") })}
+              onClick={() => deleteTimer(x(), props.now)}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </Show>
+        </div>
       </div>
       <div class="timer-bar" aria-hidden="true">
         <span style={{ width: `${Math.round(progress(x(), props.now) * 1000) / 10}%` }} />
-      </div>
-      {/* Where it rings, and Change on its own row at the right. */}
-      <div class="timer-ring-row">
-        <p class="small muted">{t("timers.ringsOn", { names: ringNames() })}</p>
-        <button class="btn btn-ghost btn-sm" aria-expanded={editRing()} onClick={() => setEditRing(!editRing())}>
-          <Icon name="edit" size={14} />
-          {t("timers.change")}
-        </button>
       </div>
       <Show when={editRing()}>
         <RingPicker
@@ -203,49 +275,6 @@ function TimerCard(props: { timer: Timer; now: number; devices: string[] }) {
           onChange={(v) => setRing(x().id, v).catch((e) => toast(friendlyError(e), "error"))}
         />
       </Show>
-      <Show when={x().by_name}>
-        <p class="small muted">{t("timers.by", { name: niceName(x().by_name) })}</p>
-      </Show>
-      <div class="timer-actions">
-        <Show
-          when={ended()}
-          fallback={
-            <Show
-              when={x().state === "paused"}
-              fallback={
-                <button class="btn btn-soft btn-sm" onClick={act("pause")}>
-                  {t("timers.pause")}
-                </button>
-              }
-            >
-              <button class="btn btn-primary btn-sm" onClick={act("resume")}>
-                {t("timers.resume")}
-              </button>
-            </Show>
-          }
-        >
-          <button class="btn btn-primary btn-sm" onClick={act("dismiss")}>
-            {t("timers.stop")}
-          </button>
-          <button class="btn btn-soft btn-sm" onClick={act("restart")}>
-            {t("timers.restart")}
-          </button>
-        </Show>
-        <button class="btn btn-soft btn-sm" onClick={more}>
-          {t("timers.plusMinute")}
-        </button>
-        {/* Cancel: an x at the far end, apart from Pause. */}
-        <Show when={!ended()}>
-          <button
-            class="btn btn-ghost btn-sm btn-icon btn-danger-ghost timer-cancel"
-            aria-label={t("timers.cancelLabel", { name: x().label || t("timers.untitled") })}
-            title={t("timers.cancelLabel", { name: x().label || t("timers.untitled") })}
-            onClick={act("cancel")}
-          >
-            <Icon name="close" size={16} />
-          </button>
-        </Show>
-      </div>
     </li>
   );
 }
@@ -276,7 +305,6 @@ export default function Timers(props: { onTool?: (tool: Tool) => void }) {
         <Show when={running() > 0}>
           <span class="badge">{tn("timers.running", running())}</span>
         </Show>
-        <PageHelp topic="timers" />
       </header>
       <ToolTabs selected="timers" onSelect={props.onTool} />
       <div class="timers-body">
@@ -309,7 +337,8 @@ function BigTimer(props: { timer: Timer | undefined; now: number }) {
   const c = 2 * Math.PI * r;
   const act = (a: TimerAction) => () =>
     props.timer && timerAction(props.timer.id, a).catch((e) => toast(friendlyError(e), "error"));
-  const left = () => (props.timer ? clock(remaining(props.timer, props.now)) : "0:00");
+  const ended = () => (props.timer ? hasEnded(props.timer, props.now) : false);
+  const left = () => (props.timer && !ended() ? clock(remaining(props.timer, props.now)) : "0:00");
   const done = () => (props.timer ? progress(props.timer, props.now) : 0);
   return (
     <section class="tile big-timer" aria-label={props.timer?.label || t("timers.title")}>
@@ -336,37 +365,53 @@ function BigTimer(props: { timer: Timer | undefined; now: number }) {
         </svg>
         <div class="big-ring-text">
           <span class="muted small">{props.timer?.label || t("timers.title")}</span>
-          <strong role="timer" aria-live="off" aria-label={t("timers.left", { time: left() })}>
-            {left()}
-          </strong>
+          {/* The card below has the screen-reader timer for the same countdown. */}
+          <strong aria-hidden="true">{left()}</strong>
+          <Show when={ended()}>
+            <span class="small">{t("timers.ended")}</span>
+          </Show>
         </div>
       </div>
       <Show when={props.timer} fallback={<p class="muted small">{t("timers.emptyTitle")}</p>}>
         {(x) => (
           <div class="row big-timer-actions">
             <Show
-              when={x().state === "running"}
+              when={!ended()}
               fallback={
-                <button class="btn btn-primary btn-sm" onClick={act("resume")}>
-                  {t("timers.resume")}
-                </button>
+                <>
+                  <button class="btn btn-primary btn-sm" onClick={act("dismiss")}>
+                    {t("timers.stop")}
+                  </button>
+                  <button class="btn btn-soft btn-sm" onClick={act("restart")}>
+                    {t("timers.restart")}
+                  </button>
+                </>
               }
             >
-              <button class="btn btn-soft btn-sm" onClick={act("pause")}>
-                {t("timers.pause")}
+              <Show
+                when={x().state === "running"}
+                fallback={
+                  <button class="btn btn-primary btn-sm" onClick={act("resume")}>
+                    {t("timers.resume")}
+                  </button>
+                }
+              >
+                <button class="btn btn-soft btn-sm" onClick={act("pause")}>
+                  {t("timers.pause")}
+                </button>
+              </Show>
+              <button class="btn btn-soft btn-sm" onClick={() => addTime(x().id, MINUTE).catch((e) => toast(friendlyError(e), "error"))}>
+                {t("timers.plusMinute")}
+              </button>
+              <button
+                class="btn btn-ghost btn-sm btn-icon btn-danger-ghost timer-cancel"
+                aria-label={t("timers.cancelLabel", { name: x().label || t("timers.untitled") })}
+                title={t("timers.cancelLabel", { name: x().label || t("timers.untitled") })}
+                onClick={() => deleteTimer(x(), props.now)}
+              >
+                <Icon name="close" size={16} />
               </button>
             </Show>
-            <button class="btn btn-soft btn-sm" onClick={() => addTime(x().id, MINUTE).catch((e) => toast(friendlyError(e), "error"))}>
-              {t("timers.plusMinute")}
-            </button>
-            <button
-              class="btn btn-ghost btn-sm btn-icon btn-danger-ghost timer-cancel"
-              aria-label={t("timers.cancelLabel", { name: x().label || t("timers.untitled") })}
-              title={t("timers.cancelLabel", { name: x().label || t("timers.untitled") })}
-              onClick={act("cancel")}
-            >
-              <Icon name="close" size={16} />
-            </button>
           </div>
         )}
       </Show>

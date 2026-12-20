@@ -70,7 +70,7 @@ fn relay_connects_both_sides_and_never_sees_plaintext() {
     );
     a.sink.wait_for_message("relayed reply");
 
-    let big = "r".repeat(2_000_000);
+    let big = "r".repeat(mdcore::engine::MAX_CHAT_BYTES);
     a.engine.send(&b.node_id(), &big).unwrap();
     b.sink.wait_for_message(&big);
 

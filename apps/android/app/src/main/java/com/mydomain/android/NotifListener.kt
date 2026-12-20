@@ -82,6 +82,11 @@ class NotifListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         if (live === this) live = null
         super.onListenerDisconnected()
+        // The system may drop the listener (update, battery manager): ask to be bound again.
+        try {
+            requestRebind(android.content.ComponentName(this, NotifListener::class.java))
+        } catch (_: Exception) {
+        }
     }
 
     override fun onDestroy() {

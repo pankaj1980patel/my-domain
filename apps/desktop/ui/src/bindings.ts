@@ -217,6 +217,39 @@ export const commands = {
 	 *  (`file-progress`, `file-received` / `file-failed`).
 	 */
 	downloadFile: (nodeId: string, root: string, path: string) => typedError<string, string>(__TAURI_INVOKE("download_file", { nodeId, root, path })),
+	/**
+	 *  Does the device take file changes and uploads into its folders? (An
+	 *  older app doesn't.)
+	 */
+	filesSupported: (nodeId: string) => __TAURI_INVOKE<boolean>("files_supported", { nodeId }),
+	/**
+	 *  Delete `path` in the device's shared folder `root` (a folder only with
+	 *  `recursive`). Returns the request id.
+	 */
+	remoteDelete: (nodeId: string, root: string, path: string, recursive: boolean) => typedError<string, string>(__TAURI_INVOKE("remote_delete", { nodeId, root, path, recursive })),
+	/**  Rename `path` in `root` of the device to `name`. Returns the request id. */
+	remoteRename: (nodeId: string, root: string, path: string, name: string) => typedError<string, string>(__TAURI_INVOKE("remote_rename", { nodeId, root, path, name })),
+	/**
+	 *  Make folder `name` inside `path` of `root` on the device. Returns the
+	 *  request id.
+	 */
+	remoteMkdir: (nodeId: string, root: string, path: string, name: string) => typedError<string, string>(__TAURI_INVOKE("remote_mkdir", { nodeId, root, path, name })),
+	/**
+	 *  Move (`copy` false) or copy `path` of `root` into the folder `to_path`
+	 *  of `to_root`, all on the device. Returns the request id.
+	 */
+	remotePaste: (nodeId: string, root: string, path: string, toRoot: string, toPath: string, copy: boolean) => typedError<string, string>(__TAURI_INVOKE("remote_paste", { nodeId, root, path, toRoot, toPath, copy })),
+	/**
+	 *  Open the file on the device itself with its default app. Returns the
+	 *  request id.
+	 */
+	remoteOpen: (nodeId: string, root: string, path: string) => typedError<string, string>(__TAURI_INVOKE("remote_open", { nodeId, root, path })),
+	/**
+	 *  Send the file at `path` here into the folder `to_path` of the device's
+	 *  shared folder `to_root`. Returns the transfer id (it shows up like any
+	 *  file sent).
+	 */
+	uploadFile: (nodeId: string, path: string, toRoot: string, toPath: string) => typedError<string, string>(__TAURI_INVOKE("upload_file", { nodeId, path, toRoot, toPath })),
 	/**  The folders this computer lets your other devices browse. */
 	sharedFolders: () => __TAURI_INVOKE<SharedFolder[]>("shared_folders"),
 	/**
@@ -225,12 +258,32 @@ export const commands = {
 	 */
 	pickFile: () => __TAURI_INVOKE<string | null>("pick_file"),
 	/**
+	 *  The native "choose files" dialog (several at once); empty if the user
+	 *  closed it. Async for the same reason as `pick_file`.
+	 */
+	pickFiles: () => __TAURI_INVOKE<string[]>("pick_files"),
+	/**
 	 *  The native "choose a folder" dialog; `None` if the user closed it. Async
 	 *  for the same reason as `pick_file`.
 	 */
 	pickFolder: () => __TAURI_INVOKE<string | null>("pick_folder"),
 	/**  Run an action a device listed in its status (`actions`). */
 	runAction: (nodeId: string, name: string, argsJson: string) => typedError<string, string>(__TAURI_INVOKE("run_action", { nodeId, name, argsJson })),
+	/**  Whether this computer can check a fingerprint, and what's kept. */
+	unlockSaved: (nodeId: string) => __TAURI_INVOKE<UnlockSaved_Serialize>("unlock_saved", { nodeId }),
+	/**
+	 *  Keep this phone's unlock behind the fingerprint (after one that
+	 *  worked). Asks for the fingerprint first, so only the person at this
+	 *  computer can keep one.
+	 */
+	unlockSave: (nodeId: string, kind: string, secret: string, reason: string) => typedError<boolean, string>(__TAURI_INVOKE("unlock_save", { nodeId, kind, secret, reason })),
+	/**
+	 *  Unlock the phone with what's kept, after the fingerprint check.
+	 *  `false`: the check didn't pass (cancelled, wrong finger), nothing sent.
+	 */
+	unlockWithSaved: (nodeId: string, reason: string) => typedError<boolean, string>(__TAURI_INVOKE("unlock_with_saved", { nodeId, reason })),
+	/**  Forget this phone's kept unlock (it changed, or you'd rather type it). */
+	unlockForget: (nodeId: string) => __TAURI_INVOKE<void>("unlock_forget", { nodeId }),
 	/**
 	 *  Recent clipboard values from your devices, newest first, as JSON
 	 *  (`[{text, from?, ts}]`; the same list the `clipboard-history` event
@@ -860,6 +913,11 @@ export const commands = {
 	quickPanelAction: (nodeId: string, action: string) => typedError<null, string>(__TAURI_INVOKE("quick_panel_action", { nodeId, action })),
 	/**  The last `limit` clips (sent and received, any device), newest first. */
 	quickPanelClips: (limit: number) => __TAURI_INVOKE<ClipRecord_Serialize[]>("quick_panel_clips", { limit }),
+	/**
+	 *  Put a recent clip back on the clipboard the tray's way: a picture as the
+	 *  picture, text as text (the panel's own copy would put a picture's label).
+	 */
+	quickPanelCopyClip: (id: number) => __TAURI_INVOKE<void>("quick_panel_copy_clip", { id }),
 	/**
 	 *  The connection report for a device. Takes a few seconds (it pings the
 	 *  device and checks the relay server), so it runs off the UI's thread.
@@ -1885,8 +1943,14 @@ export type ComputerAudioStatus_Deserialize = {
 	asked: string[],
 	/**  Of `playing_to`, those it goes to over Bluetooth now (the badge). */
 	via_bluetooth: string[],
-	/**  Why it stopped or couldn't start, if it did. */
+	/**
+	 *  Why it stopped or couldn't start, if it did: a short code
+	 *  ("declined", "no_answer", "stopped_listening", "link_lost") the
+	 *  window words, or plain text from the system.
+	 */
 	error?: string | null,
+	/**  The phone `error` is about; none: every phone's tile shows it. */
+	error_node?: string | null,
 };
 
 /**
@@ -1905,8 +1969,14 @@ export type ComputerAudioStatus_Serialize = {
 	asked: string[],
 	/**  Of `playing_to`, those it goes to over Bluetooth now (the badge). */
 	via_bluetooth: string[],
-	/**  Why it stopped or couldn't start, if it did. */
+	/**
+	 *  Why it stopped or couldn't start, if it did: a short code
+	 *  ("declined", "no_answer", "stopped_listening", "link_lost") the
+	 *  window words, or plain text from the system.
+	 */
 	error: string | null,
+	/**  The phone `error` is about; none: every phone's tile shows it. */
+	error_node: string | null,
 };
 
 /**  What the Settings tile shows. */
@@ -4334,7 +4404,10 @@ export type SectionPreview = {
 	items: number,
 	/**  Devices it names that aren't yours here (their names). */
 	unknown_devices: string[],
-	/**  Ticked to start with: nothing unknown in it. */
+	/**
+	 *  Ticked to start with: nothing unknown in it, and not one of
+	 *  `RISKY_SECTIONS`.
+	 */
 	on: boolean,
 };
 
@@ -4747,6 +4820,29 @@ export type Trigger_Serialize = {
 	node: string,
 	/**  For "battery_below": the percent (1–99). */
 	level: number | null,
+};
+
+/**  What the Unlock window shows for a phone. */
+export type UnlockSaved = UnlockSaved_Serialize | UnlockSaved_Deserialize;
+
+/**  What the Unlock window shows for a phone. */
+export type UnlockSaved_Deserialize = {
+	/**  This computer can check a fingerprint (so it can keep one). */
+	biometrics: boolean,
+	/**  One is kept for this phone. */
+	saved: boolean,
+	/**  Which kind it is ("pin", "pattern", "password"), when kept. */
+	kind?: string | null,
+};
+
+/**  What the Unlock window shows for a phone. */
+export type UnlockSaved_Serialize = {
+	/**  This computer can check a fingerprint (so it can keep one). */
+	biometrics: boolean,
+	/**  One is kept for this phone. */
+	saved: boolean,
+	/**  Which kind it is ("pin", "pattern", "password"), when kept. */
+	kind: string | null,
 };
 
 /**  Everything Settings and the banner show. */

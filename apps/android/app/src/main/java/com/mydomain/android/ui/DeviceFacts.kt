@@ -110,7 +110,7 @@ fun FollowLinksMap() {
 @Composable
 fun stateColor(s: LinkState) = when (s) {
     LinkState.Direct -> T.success
-    LinkState.Relay -> T.warning
+    LinkState.Relay -> T.text2
     LinkState.Failed -> T.danger
     LinkState.Connecting, LinkState.Waking -> T.accent
     LinkState.Asleep, LinkState.Offline -> T.text3

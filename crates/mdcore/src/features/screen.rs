@@ -161,7 +161,9 @@ pub fn watch_with<P: Platform>(
 ) -> crate::Result<()> {
     if let Some((q, s)) = wants {
         if level(&QUALITIES, q).is_none() || level(&SPEEDS, s).is_none() {
-            return Err(CoreError::InvalidInput(format!("not a quality and speed: {q}, {s}")));
+            return Err(CoreError::InvalidInput(format!(
+                "not a quality and speed: {q}, {s}"
+            )));
         }
     }
     if !ctx.peers.lock().contains_key(node) {
@@ -174,21 +176,17 @@ pub fn watch_with<P: Platform>(
         return Err(CoreError::NoLink("not connected yet: connecting".into()));
     }
     let me = ctx.identity.lock().node_id.clone();
-    send(
-        ctx,
-        node,
-        &{
-            let mut m = json!({ "type": "screen_watch", "from": me, "on": on, "cursor": true });
-            if let Some((q, s)) = wants {
-                m["quality"] = q.into();
-                m["speed"] = s.into();
-            }
-            if video {
-                m["video"] = VIDEO_CODEC.into();
-            }
-            m.to_string()
-        },
-    )
+    send(ctx, node, &{
+        let mut m = json!({ "type": "screen_watch", "from": me, "on": on, "cursor": true });
+        if let Some((q, s)) = wants {
+            m["quality"] = q.into();
+            m["speed"] = s.into();
+        }
+        if video {
+            m["video"] = VIDEO_CODEC.into();
+        }
+        m.to_string()
+    })
 }
 
 /// The best quality and speed those watching now asked for ("medium",
@@ -203,7 +201,10 @@ pub fn wants<P: Platform>(ctx: &NetCtx<P>) -> (String, String) {
             Some(best.map_or((q, s), |(bq, bs)| (bq.max(q), bs.max(s))))
         })
         .unwrap_or((1, 1));
-    (QUALITIES[q as usize].to_string(), SPEEDS[s as usize].to_string())
+    (
+        QUALITIES[q as usize].to_string(),
+        SPEEDS[s as usize].to_string(),
+    )
 }
 
 /// Tell those watching (that read it) where this screen's pointer is: `x`,
@@ -219,8 +220,8 @@ pub fn send_cursor<P: Platform>(ctx: &NetCtx<P>, x: u16, y: u16, w: u32, h: u32)
         return 0;
     }
     let me = ctx.identity.lock().node_id.clone();
-    let msg = json!({ "type": "screen_cursor", "from": me, "x": x, "y": y, "w": w, "h": h })
-        .to_string();
+    let msg =
+        json!({ "type": "screen_cursor", "from": me, "x": x, "y": y, "w": w, "h": h }).to_string();
     to.iter()
         .filter(|n| ctx.ws_conns.lock().contains_key(*n))
         .filter(|n| send(ctx, n, &msg).is_ok())
@@ -400,7 +401,9 @@ pub fn send_video_to<P: Platform>(
 /// Whether a viewer's video queue overflowed (its backlog was dropped) since
 /// this was last called: the encoder should make a key frame now.
 pub fn video_key_wanted<P: Platform>(ctx: &NetCtx<P>) -> bool {
-    ctx.quic.take_video_key_wanted()
+    // Both asked (no short-circuit): each flag is cleared by being taken.
+    let relay = crate::transport::relay::take_key_wanted(ctx);
+    ctx.quic.take_video_key_wanted() | relay
 }
 
 /// Ask `node`, whose video this device plays, for a key frame (one was
@@ -413,7 +416,11 @@ pub fn ask_key_frame<P: Platform>(ctx: &NetCtx<P>, node: &str) -> crate::Result<
         return Err(CoreError::NoLink("not connected".into()));
     }
     let me = ctx.identity.lock().node_id.clone();
-    send(ctx, node, &json!({ "type": "screen_key", "from": me }).to_string())
+    send(
+        ctx,
+        node,
+        &json!({ "type": "screen_key", "from": me }).to_string(),
+    )
 }
 
 /// A video frame that came as a binary record from `from`: checked as the
@@ -462,7 +469,14 @@ pub struct ScreenHandler;
 
 impl<P: Platform> ControlHandler<P> for ScreenHandler {
     fn kinds(&self) -> &'static [&'static str] {
-        &["screen_watch", "screen_frame", "screen_offer", "screen_cursor", "screen_video", "screen_key"]
+        &[
+            "screen_watch",
+            "screen_frame",
+            "screen_offer",
+            "screen_cursor",
+            "screen_video",
+            "screen_key",
+        ]
     }
 
     fn handle(&self, ctx: &NetCtx<P>, msg: &ControlMsg) {
@@ -558,10 +572,12 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
                 if data.is_empty() || data.len() > MAX_VIDEO_BYTES * 4 / 3 + 4 {
                     return;
                 }
-                let Ok(data) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()) else {
+                let Ok(data) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes())
+                else {
                     return;
                 };
-                let dim = |k: &str| msg.json(k).as_u64().unwrap_or(0).min(u64::from(u16::MAX)) as u16;
+                let dim =
+                    |k: &str| msg.json(k).as_u64().unwrap_or(0).min(u64::from(u16::MAX)) as u16;
                 ctx.sink.emit(CoreEvent::ScreenVideo {
                     from,
                     seq: msg.json("seq").as_u64().unwrap_or(0),
@@ -589,7 +605,8 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
                 if data.is_empty() || data.len() > MAX_FRAME_BYTES * 4 / 3 + 4 {
                     return;
                 }
-                let Ok(data) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()) else {
+                let Ok(data) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes())
+                else {
                     return;
                 };
                 ctx.sink.emit(CoreEvent::ScreenFrame {

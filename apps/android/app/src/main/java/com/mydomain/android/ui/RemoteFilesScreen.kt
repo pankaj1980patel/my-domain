@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -313,14 +314,24 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
     }
     fun download(items: List<RemoteFile>) {
         val (r, base) = lister.root to lister.path
+        val files = items.filter { !it.dir }
+        if (files.isEmpty()) { toast(ctx.getString(R.string.rf_folders_only)); return }
+        val skipped = items.size - files.size
         scope.launch {
             try {
                 // One that fails doesn't stop the rest.
                 var failure: Exception? = null
-                for (e in items.filter { !it.dir }) {
-                    try { Core.downloadFile(node, r, RemoteFilesPlan.child(base, e.name)) } catch (ex: Exception) { failure = ex }
+                var started = 0
+                for (e in files) {
+                    try { Core.downloadFile(node, r, RemoteFilesPlan.child(base, e.name)); started++ } catch (ex: Exception) { failure = ex }
                 }
-                toast(failure?.let { friendlyError(it) } ?: ctx.getString(R.string.browse_downloading))
+                toast(
+                    when {
+                        failure != null && started == 0 -> friendlyError(failure)
+                        skipped > 0 -> ctx.getString(R.string.rf_downloading_folders, started)
+                        else -> ctx.getString(R.string.rf_downloading_n, started)
+                    },
+                )
             } catch (ex: Exception) { toast(friendlyError(ex)) }
         }
     }
@@ -536,24 +547,21 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
             val c = clip
             if (selectMode && selected.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().background(T.bar).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                    // Download first: it is why most people browse another device.
+                    BarButton(R.drawable.ic_lucide_download, R.string.rf_download, Modifier.weight(1f)) { val l = picked; clearSelection(); download(l) }
                     if (canChange) {
                         BarButton(R.drawable.ic_lucide_copy, R.string.rf_copy, Modifier.weight(1f)) { toClip(picked, false) }
                         BarButton(R.drawable.ic_lucide_folder_input, R.string.rf_move, Modifier.weight(1f)) { toClip(picked, true) }
                         if (picked.size == 1) BarButton(R.drawable.ic_lucide_pencil, R.string.rf_rename, Modifier.weight(1f)) { ask = Ask.Rename(picked[0]) }
                         BarButton(R.drawable.ic_lucide_trash_2, R.string.rf_delete, Modifier.weight(1f)) { ask = Ask.Delete(picked) }
                     }
-                    Box(Modifier.weight(1f)) {
+                    if (canChange && picked.size == 1 && !picked[0].dir) Box(Modifier.weight(1f)) {
                         BarButton(R.drawable.ic_lucide_ellipsis_vertical, R.string.rf_more, Modifier.fillMaxWidth()) { moreMenu = true }
                         DropdownMenu(moreMenu, onDismissRequest = { moreMenu = false }, containerColor = T.bar) {
                             if (canChange && picked.size == 1 && !picked[0].dir) DropdownMenuItem(
                                 text = { Text(stringResource(R.string.rf_open_there, name), color = T.text) },
                                 leadingIcon = { LIcon(R.drawable.ic_lucide_external_link, T.text2, 20.dp) },
                                 onClick = { moreMenu = false; val e = picked[0]; clearSelection(); openThere(e) },
-                            )
-                            if (picked.any { !it.dir }) DropdownMenuItem(
-                                text = { Text(stringResource(R.string.rf_download), color = T.text) },
-                                leadingIcon = { LIcon(R.drawable.ic_lucide_download, T.text2, 20.dp) },
-                                onClick = { moreMenu = false; val l = picked; clearSelection(); download(l) },
                             )
                         }
                     }
@@ -900,6 +908,48 @@ fun PhoneAllowTile(node: String, name: String) {
         SwitchRow(stringResource(R.string.perm_phone_switch, name), allowed, hint = stringResource(R.string.perm_phone_hint, name)) { on ->
             if (com.mydomain.android.PeerPerms.setPhoneAllowed(node, on)) allowed = on else toast(failed)
         }
+        // Android's own permissions are a second yes: show them, and a way to give them here.
+        val ctx = LocalContext.current
+        var status by remember { mutableStateOf(com.mydomain.android.PhoneData.status(ctx)) }
+        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+            status = com.mydomain.android.PhoneData.status(ctx)
+            if (r.values.any { it }) {
+                com.mydomain.android.PhoneData.watch(ctx)
+                com.mydomain.android.core.AppScope.bg("phone data allowed") { Core.engine()?.phoneDataChanged() }
+            } else if (r.isNotEmpty()) {
+                // Denied for good: no prompt shows any more; App info instead.
+                (ctx as? android.app.Activity)?.let { act ->
+                    if (r.keys.none { act.shouldShowRequestPermissionRationale(it) }) {
+                        android.widget.Toast.makeText(ctx, R.string.phone_allow_in_app_info, android.widget.Toast.LENGTH_LONG).show()
+                        openOrSay(ctx, android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}")))
+                    }
+                }
+            }
+        }
+        // A change made in Android's settings shows without leaving this page.
+        LaunchedEffect(Unit) {
+            while (true) {
+                status = com.mydomain.android.PhoneData.status(ctx)
+                delay(2000)
+            }
+        }
+        Text(stringResource(R.string.phone_perm_head), style = MaterialTheme.typography.bodySmall, color = T.text2)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            status.forEach { (label, ok) ->
+                val name = stringResource(label)
+                val said = stringResource(if (ok) R.string.phone_perm_yes else R.string.phone_perm_no, name)
+                Text(
+                    (if (ok) "\u2713 " else "\u2715 ") + name,
+                    Modifier.semantics { contentDescription = said },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (ok) T.success else T.warning,
+                )
+            }
+        }
+        if (status.any { !it.second }) {
+            SoftButton(stringResource(R.string.phone_perm_allow), { ask.launch(com.mydomain.android.PhoneData.permissions()) })
+        }
+        Text(stringResource(R.string.phone_perm_note), style = MaterialTheme.typography.bodySmall, color = T.text3)
     }
 }
 

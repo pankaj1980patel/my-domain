@@ -286,7 +286,10 @@ pub fn remember_asks<P: Platform>(ctx: &NetCtx<P>, node: &str, flag: &Value) {
 /// device that takes it.
 pub fn request<P: Platform>(ctx: &NetCtx<P>, node: &str, perm: Perm) -> crate::Result<()> {
     if !ASKABLE.contains(&perm) {
-        return Err(CoreError::InvalidInput(format!("can't ask for {}", perm.as_str())));
+        return Err(CoreError::InvalidInput(format!(
+            "can't ask for {}",
+            perm.as_str()
+        )));
     }
     if !super::known(ctx, node) {
         return Err(CoreError::PeerNotFound);

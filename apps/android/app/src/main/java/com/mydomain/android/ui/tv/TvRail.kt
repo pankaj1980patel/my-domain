@@ -117,7 +117,7 @@ private fun RailEntry(item: RailItem, modifier: Modifier) {
     ) {
         if (item.badge != 0) {
             BadgedBox(badge = {
-                Badge(containerColor = if (T.isLight) T.danger else Color(0xFFE11D48), contentColor = Color.White) {
+                Badge(containerColor = T.danger, contentColor = Color.White) {
                     if (item.badge > 0) Text(if (item.badge > 99) "99+" else "${item.badge}", style = MaterialTheme.typography.labelMedium)
                 }
             }) { LIcon(item.icon, color, 28.dp) }

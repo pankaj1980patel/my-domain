@@ -20,7 +20,7 @@ export function RemoteDownloadSetting() {
   const [s, setS] = createSignal<Settings>();
   onMount(() => commands.remoteDownloadSettings().then(setS, (e) => toast(friendlyError(e), "error")));
 
-  const change = async (patch: Partial<Settings>) => {
+  const change = async (patch: Partial<Settings>, revert?: () => void) => {
     const cur = s();
     if (!cur) return;
     const next = { ...cur, ...patch };
@@ -29,6 +29,7 @@ export function RemoteDownloadSetting() {
       setS(next);
     } catch (e) {
       toast(friendlyError(e), "error");
+      revert?.(); // the box must show what is really saved
     }
   };
   const sizeLabel = (mb: number) =>
@@ -39,13 +40,16 @@ export function RemoteDownloadSetting() {
       <h2>
         {t("download.settingsTitle")} <HelpLink topic="files" />
       </h2>
-      <Show when={s()} fallback={<p class="muted small">…</p>}>
+      <Show when={s()} fallback={<p class="muted small">{t("map.loading")}</p>}>
         {(cur) => (
           <>
             <p class="muted small">{t("download.settingsIntro")}</p>
             <label class="row small">
               <span class="grow">{t("download.policy")}</span>
-              <select aria-label={t("download.policy")} onChange={(e) => change({ policy: e.currentTarget.value })}>
+              <select aria-label={t("download.policy")} onChange={(e) => {
+                  const el = e.currentTarget;
+                  change({ policy: el.value }, () => (el.value = cur().policy));
+                }}>
                 <For each={POLICIES}>
                   {(p) => (
                     <option value={p} selected={cur().policy === p}>
@@ -57,7 +61,10 @@ export function RemoteDownloadSetting() {
             </label>
             <label class="row small">
               <span class="grow">{t("download.maxSize")}</span>
-              <select aria-label={t("download.maxSize")} onChange={(e) => change({ max_mb: Number(e.currentTarget.value) })}>
+              <select aria-label={t("download.maxSize")} onChange={(e) => {
+                  const el = e.currentTarget;
+                  change({ max_mb: Number(el.value) }, () => (el.value = String(cur().max_mb)));
+                }}>
                 <For each={SIZES.includes(cur().max_mb) ? SIZES : [...SIZES, cur().max_mb]}>
                   {(mb) => (
                     <option value={mb} selected={cur().max_mb === mb}>

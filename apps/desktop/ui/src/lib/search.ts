@@ -303,8 +303,12 @@ export async function searchAll(query: string, o: SearchOptions): Promise<FoundG
   const backendKinds = BACKEND.filter(wanted);
   const filter: SearchFilter_Deserialize = { node: o.node ?? null, since: o.since ?? null, until: o.until ?? null };
   const none: SearchResults_Serialize = { groups: [] };
+  let failed = false;
   const remote: Promise<SearchResults_Serialize> = backendKinds.length
-    ? commands.search(query, o.limit, backendKinds, filter).catch(() => none)
+    ? commands.search(query, o.limit, backendKinds, filter).catch(() => {
+        failed = true;
+        return none;
+      })
     : Promise.resolve(none);
   const now = Date.now();
   const local = (["messages", "help", "settings"] as FoundKind[])
@@ -323,6 +327,8 @@ export async function searchAll(query: string, o: SearchOptions): Promise<FoundG
   for (const g of (await remote).groups) {
     add({ kind: g.kind as FoundKind, total: g.total, hits: g.hits.map((h) => fromBackend(g.kind as FoundKind, h)) });
   }
+  // A failed search with nothing from the other sources is an error, not "nothing found".
+  if (failed && !groups.length) throw new Error("search failed");
   return groups
     .filter((g) => FOUND_KINDS.includes(g.kind))
     .sort((a, b) => FOUND_KINDS.indexOf(a.kind) - FOUND_KINDS.indexOf(b.kind));

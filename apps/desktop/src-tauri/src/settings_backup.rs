@@ -620,6 +620,11 @@ fn items(s: &Sections, id: &str) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
+/// Sections a restore must never apply without the user ticking them:
+/// command lines other devices can run, automations, schedules, webhooks
+/// and the per-device grants.
+pub const RISKY_SECTIONS: [&str; 5] = ["commands", "automations", "schedules", "webhooks", "sharing"];
+
 /// What one section of a restore would do.
 #[derive(Serialize, specta::Type, Clone, Debug, PartialEq)]
 pub struct SectionPreview {
@@ -634,7 +639,8 @@ pub struct SectionPreview {
     pub items: u32,
     /// Devices it names that aren't yours here (their names).
     pub unknown_devices: Vec<String>,
-    /// Ticked to start with: nothing unknown in it.
+    /// Ticked to start with: nothing unknown in it, and not one of
+    /// `RISKY_SECTIONS`.
     pub on: bool,
 }
 
@@ -734,7 +740,23 @@ pub fn preview(dir: &Path, b: &Backup, cur: &Current) -> Vec<SectionPreview> {
                 s.kv(id).unwrap_or(&BTreeMap::new()),
             ),
         };
-        let unknown = unknown_devices(&text, &b.devices, &cur.known);
+        let mut unknown = unknown_devices(&text, &b.devices, &cur.known);
+        // The backup's own device list can't be trusted to name every id:
+        // a grant to any device that isn't yours here is flagged too.
+        if id == "sharing" {
+            if let Some(list) = s.sharing.as_ref().and_then(|x| x.permissions.as_ref()) {
+                for p in list {
+                    let name = p.node_id.clone();
+                    if !p.node_id.is_empty()
+                        && !cur.known.contains(&p.node_id)
+                        && !unknown.iter().any(|u| u == &name)
+                        && !b.devices.iter().any(|d| d.id == p.node_id)
+                    {
+                        unknown.push(name);
+                    }
+                }
+            }
+        }
         // A folder path from another OS means nothing here.
         let foreign = id == "sync_folders" && b.platform != this_platform();
         out.push(SectionPreview {
@@ -742,7 +764,9 @@ pub fn preview(dir: &Path, b: &Backup, cur: &Current) -> Vec<SectionPreview> {
             changed: !keys.is_empty(),
             keys,
             items: items(s, id),
-            on: unknown.is_empty() && !foreign,
+            // What can run things, or grant a device access, starts
+            // unticked: the user opts in.
+            on: unknown.is_empty() && !foreign && !RISKY_SECTIONS.contains(&id),
             unknown_devices: unknown,
         });
     }
@@ -784,7 +808,11 @@ fn sharing_now(engine: &Eng) -> Sharing {
 
 /// Make the per-device permissions what the backup says: what it allows,
 /// allowed; anything else allowed now, turned off.
-fn restore_permissions(engine: &Eng, list: &[mdcore::features::perms::PeerPermissions]) {
+fn restore_permissions(
+    engine: &Eng,
+    list: &[mdcore::features::perms::PeerPermissions],
+) -> Vec<String> {
+    let mut failed = Vec::new();
     let mut nodes: BTreeSet<String> = list.iter().map(|p| p.node_id.clone()).collect();
     nodes.extend(engine.all_permissions().into_iter().map(|p| p.node_id));
     for node in nodes {
@@ -796,9 +824,12 @@ fn restore_permissions(engine: &Eng, list: &[mdcore::features::perms::PeerPermis
             ("files", want.is_some_and(|p| p.files)),
             ("camera_locked", want.is_some_and(|p| p.camera_locked)),
         ] {
-            let _ = engine.set_peer_permission(&node, perm, on);
+            if let Err(e) = engine.set_peer_permission(&node, perm, on) {
+                failed.push(format!("Permission {perm} for a device: {e}"));
+            }
         }
     }
+    failed
 }
 
 fn sync_now(engine: &Eng) -> Vec<SyncDef> {
@@ -959,7 +990,18 @@ pub fn settings_restore_apply(
         .ok_or_else(|| "Pick the backup file again.".to_string())?;
     let chosen: BTreeSet<String> = sections.into_iter().collect();
     let s = &backup.sections;
-    let mut applied = apply_files(&config_dir(&app)?, s, &chosen)?;
+    let mut applied = match apply_files(&config_dir(&app)?, s, &chosen) {
+        Ok(a) => a,
+        Err(e) => {
+            // Keep the file, so Retry works without picking it again.
+            if let Ok(mut p) = pending.0.lock() {
+                *p = Some(backup.clone());
+            }
+            return Err(format!(
+                "Part of the restore couldn\u{2019}t be written ({e}). Some sections may already be restored; try again."
+            ));
+        }
+    };
     let restart = !applied.is_empty();
     let mut failed = Vec::new();
     if chosen.contains("appearance") && s.appearance.is_some() {
@@ -970,7 +1012,7 @@ pub fn settings_restore_apply(
         match &engine {
             Some(engine) => {
                 if let Some(list) = &sh.permissions {
-                    restore_permissions(engine, list);
+                    failed.extend(restore_permissions(engine, list));
                 }
                 engine.set_labels_share(sh.labels_share);
                 if let Err(e) = engine.set_battery_alerts(sh.battery_alerts.clone()) {
@@ -1366,7 +1408,7 @@ mod tests {
             assert!(!s.on, "{id}");
         }
         let cmds = get("commands");
-        assert!(cmds.on && cmds.changed && cmds.unknown_devices.is_empty());
+        assert!(!cmds.on && cmds.changed && cmds.unknown_devices.is_empty());
         assert_eq!(cmds.items, 1);
         assert_eq!(get("appearance").keys, vec!["language".to_string()]);
         assert!(!get("sharing").changed);
@@ -1376,7 +1418,7 @@ mod tests {
         let mut cur = cur;
         cur.known.insert("node-phone".into());
         let p = preview(&to, &b, &cur);
-        assert!(p.iter().all(|s| s.on));
+        assert!(p.iter().all(|s| s.on != RISKY_SECTIONS.contains(&s.id.as_str())));
         // Restored already: nothing changes.
         let all: BTreeSet<String> = SECTION_IDS.iter().map(|s| s.to_string()).collect();
         apply_files(&to, &b.sections, &all).unwrap();

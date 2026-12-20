@@ -1,6 +1,5 @@
 package com.mydomain.android.ui
 
-import dev.chrisbanes.haze.hazeEffect
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -79,6 +78,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mydomain.android.R
+import com.mydomain.android.core.ChatHistory
+import com.mydomain.android.core.ChatSeen
 import com.mydomain.android.core.Core
 
 // The redesign's building blocks (the cosmic design boards): soft filled
@@ -93,42 +94,45 @@ enum class Hue { Blue, Violet, Green, Amber, Red, Cyan, Muted }
 /** The colour of [h] in the current theme. */
 @Composable
 fun hue(h: Hue): Color {
-    val light = T.isLight
     return when (h) {
-        Hue.Blue -> if (light) Color(0xFF1D4ED8) else Color(0xFF60A5FA)
-        Hue.Violet -> if (light) Color(0xFF6D28D9) else Color(0xFFA78BFA)
-        Hue.Green -> if (light) Color(0xFF047857) else Color(0xFF34D399)
-        Hue.Amber -> if (light) Color(0xFF9A4508) else Color(0xFFFFC857)
-        Hue.Red -> if (light) Color(0xFFBE123C) else Color(0xFFFB7185)
-        Hue.Cyan -> if (light) Color(0xFF0369A1) else Color(0xFF22C7F2)
+        Hue.Blue -> T.blue
+        Hue.Violet -> T.purple
+        Hue.Green -> T.success
+        Hue.Amber -> T.warning
+        Hue.Red -> T.danger
+        Hue.Cyan -> T.accent
         Hue.Muted -> T.text2
     }
 }
 
-/** What each kind of thing is coloured: files blue, messages violet, calls
- *  green, alerts amber, danger red; tools cyan. A colour means only that:
- *  navigation and settings rows with no such meaning are [Hue.Muted] (or
- *  [Hue.Cyan] when they are tools), and the same item keeps one colour
- *  everywhere. */
+/** Colour is for state only: calls green, alerts amber, danger red. Files,
+ *  messages, tools and plain navigation rows are neutral ([Hue.Muted]) so a
+ *  coloured icon always means something. */
 object Hues {
-    val files = Hue.Blue
-    val messages = Hue.Violet
+    val files = Hue.Muted
+    val messages = Hue.Muted
     val calls = Hue.Green
     val alerts = Hue.Amber
     val danger = Hue.Red
-    val tools = Hue.Cyan
+    val tools = Hue.Muted
     val plain = Hue.Muted
 }
 
-/** Messages that came in since you last opened Messages (this session):
- *  the top bar's bell and the unread badges on device rows. */
+/** Messages that came in since each chat was last looked at ([ChatSeen],
+ *  kept per device): the top bar's bell and the unread badges on device
+ *  rows. Counts this session's messages and the saved ones, whichever is
+ *  more (the saved ones include this session's while the history is on). */
 internal object Attention {
-    var seenAt by mutableLongStateOf(0L)
-
     val newMessages: Int
-        get() = Core.messages.count { it.incoming && it.ts > seenAt }
+        get() = (Core.peers.map { it.nodeId } + Core.messages.map { it.node }).toSet().sumOf { newFrom(it) }
 
-    fun newFrom(node: String): Int = Core.messages.count { it.node == node && it.incoming && it.ts > seenAt }
+    fun newFrom(node: String): Int {
+        if (node.isEmpty()) return 0
+        val at = ChatSeen.at(node)
+        val live = Core.messages.count { it.node == node && it.incoming && it.ts > at }
+        val old = if (ChatHistory.enabled) ChatHistory.page(node, null, 50).entries.count { it.incoming && it.at > at } else 0
+        return maxOf(live, old)
+    }
 }
 
 /** A Lucide icon ([res]: R.drawable.ic_lucide_*), tinted. Decorative unless
@@ -157,56 +161,9 @@ fun SoftCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = MaterialTheme.shapes.medium
-    // Liquid glass (Cosmic Blue), as on the desktop: see-through navy, a
-    // soft light in the top-left corner, and an edge lit at the top that
-    // fades down the sides. Opaque enough (60–68 %) that grey text keeps
-    // 4.5:1 over the brightest stars (Android can't blur what's behind).
-    val glass = T.glass && color == T.surface
-    val border = when {
-        glass -> BorderStroke(
-            1.dp,
-            androidx.compose.ui.graphics.Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.03f)),
-            ),
-        )
-        T.isLight -> BorderStroke(1.dp, T.border)
-        else -> null
-    }
-    val haze = LocalHaze.current
-    val glassFill = if (glass) {
-        // Android 12+: the sky blurred through a light navy tint, as on the
-        // desktop; earlier: the tint alone, opaque enough to read on.
-        (if (haze != null) {
-            Modifier.clip(shape).hazeEffect(
-                haze,
-                dev.chrisbanes.haze.HazeStyle(
-                    backgroundColor = T.bg,
-                    tint = dev.chrisbanes.haze.HazeTint(Color(0x80101A30)),
-                    blurRadius = 20.dp,
-                    noiseFactor = 0f,
-                    fallbackTint = dev.chrisbanes.haze.HazeTint(Color(0xAD0C1424)),
-                ),
-            )
-        } else {
-            Modifier.background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(Color(0x9A16223E), Color(0xAD080E1C)),
-                ),
-                shape,
-            )
-        })
-            .background(
-                androidx.compose.ui.graphics.Brush.radialGradient(
-                    listOf(Color.White.copy(alpha = 0.06f), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset.Zero,
-                    radius = 700f,
-                ),
-                shape,
-            )
-    } else {
-        Modifier
-    }
-    val fill = if (glass) Color.Transparent else color
+    // Graphite: a solid card with a 1 dp border (dark and light alike).
+    val border = BorderStroke(1.dp, T.border)
+    val fill = color
     val body: @Composable () -> Unit = {
         Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (title != null) CardTitle(title)
@@ -216,9 +173,9 @@ fun SoftCard(
     // Only a card you can tap is clickable: a disabled clickable Surface
     // would merge every line in it into one node read as "disabled".
     if (onClick != null) {
-        Surface(onClick = onClick, modifier = modifier.fillMaxWidth().then(glassFill), shape = shape, color = fill, border = border, content = body)
+        Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = shape, color = fill, border = border, content = body)
     } else {
-        Surface(modifier = modifier.fillMaxWidth().then(glassFill), shape = shape, color = fill, border = border, content = body)
+        Surface(modifier = modifier.fillMaxWidth(), shape = shape, color = fill, border = border, content = body)
     }
 }
 
@@ -518,7 +475,7 @@ fun StatCard(@DrawableRes icon: Int, h: Hue, value: String, label: String, sub: 
  *  or the tab's [title], the bell (with how many messages are new) and
  *  Settings. */
 @Composable
-fun TopBar(title: String?, bellCount: Int, onBell: () -> Unit, onSettings: () -> Unit) {
+fun TopBar(title: String?, bellCount: Int, onBell: () -> Unit, onSettings: () -> Unit, onSearch: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -540,6 +497,13 @@ fun TopBar(title: String?, bellCount: Int, onBell: () -> Unit, onSettings: () ->
         } else {
             stringResource(R.string.top_bell)
         }
+        // Search, always in reach (as on the desktop's top bar).
+        if (onSearch != null) {
+            val searchLabel = stringResource(R.string.more_search)
+            IconButton(onClick = onSearch, modifier = Modifier.semantics { contentDescription = searchLabel }) {
+                LIcon(R.drawable.ic_lucide_search, T.text, 24.dp)
+            }
+        }
         // Dark ⇄ Light, as next to the desktop's bell (not on a TV: always dark).
         val ctx = androidx.compose.ui.platform.LocalContext.current
         if (!com.mydomain.android.ui.tv.FormFactor.isTv(ctx)) {
@@ -559,11 +523,11 @@ fun TopBar(title: String?, bellCount: Int, onBell: () -> Unit, onSettings: () ->
             BadgedBox(badge = {
                 if (bellCount > 0) {
                     // White on the dark themes' danger pink is 2.7:1: a deeper red.
-                    Badge(containerColor = if (T.isLight) T.danger else Color(0xFFE5484D), contentColor = Color.White) {
+                    Badge(containerColor = T.danger, contentColor = Color.White) {
                         Text(if (bellCount > 99) "99+" else "$bellCount", style = MaterialTheme.typography.labelMedium)
                     }
                 }
-            }) { LIcon(R.drawable.ic_lucide_bell, T.text, 24.dp) }
+            }) { LIcon(R.drawable.ic_lucide_message_circle, T.text, 24.dp) }
         }
         val settingsLabel = stringResource(R.string.tab_settings)
         IconButton(onClick = onSettings, modifier = Modifier.semantics { contentDescription = settingsLabel }) {
@@ -574,13 +538,17 @@ fun TopBar(title: String?, bellCount: Int, onBell: () -> Unit, onSettings: () ->
 
 /** A pushed screen's bar: Back, the title, and [actions]. */
 @Composable
-fun BackBar(title: String, onBack: () -> Unit, actions: (@Composable RowScope.() -> Unit)? = null) {
+fun BackBar(title: String, onBack: () -> Unit, subtitle: String? = null, actions: (@Composable RowScope.() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { LIcon(R.drawable.ic_lucide_arrow_left, T.text, 24.dp, stringResource(R.string.back)) }
-        Text(
-            title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
-            color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+                color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            // Which device (or what) the page is about, under the page's own title.
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = T.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         if (actions != null) Row(verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }

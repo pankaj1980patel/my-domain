@@ -120,6 +120,11 @@ export function AddDevice(props: { startOpen?: boolean; onClose?: () => void } =
           <p class="error" role="alert">
             {error()}
           </p>
+          <p class="muted small">{t("join.checkNet")}</p>
+          <button class="btn btn-primary btn-sm" onClick={start}>
+            <Icon name="refresh" />
+            {t("join.tryAgain")}
+          </button>
         </Show>
         <Show when={!invite() && !error()}>
           <p class="muted">{t("join.making")}</p>

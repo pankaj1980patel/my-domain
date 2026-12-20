@@ -56,16 +56,24 @@ import com.mydomain.android.core.LinkState
 import com.mydomain.android.core.friendlyError
 import com.mydomain.android.core.linkStateOf
 import com.mydomain.android.core.progressLabel
+import com.mydomain.android.ui.device.DevicePageList
+import com.mydomain.android.ui.device.DeviceSheet
+import com.mydomain.android.ui.device.DeviceSheetKind
+import com.mydomain.android.ui.device.StateKind
+import com.mydomain.android.ui.device.deviceDirectory
+import com.mydomain.android.ui.device.runFix
 import com.mydomain.android.ui.tv.LocalIsTv
 import com.mydomain.android.ui.tv.tvInitialFocus
 import kotlinx.coroutines.launch
 
-/** One device: a short hub. Back (its name once the header has scrolled
- *  away) and a menu; its art, status and when it was last seen; a row of
- *  quick actions; then one large row per feature the device offers (its
- *  summary under the title), each opening its own screen
+/** One device: a control center. Back (always with its name) and a menu
+ *  (device settings, permissions, health, details); on a phone the page is
+ *  [DevicePageList] (identity and status, pinned actions, the grouped
+ *  "All features" directory, recent activity; sheets for permissions,
+ *  health, details, volume and media). Features that need a screen open it
  *  ([DeviceFeatureScreen]) through [onOpenFeature] (feature, what to bring
- *  up there). On a TV the header is the left pane and the rows the right.
+ *  up there). On a TV the header is the left pane and the rows the right
+ *  (unchanged: its own focus order).
  *  The tiles the features hold are in DeviceTiles.kt, DeviceCommTiles.kt
  *  and DeviceControlTiles.kt. */
 @Composable
@@ -86,6 +94,7 @@ fun DeviceScreen(
     val linked = Core.links.containsKey(node)
     LaunchedEffect(node, linked) { if (linked) runCatching { Core.requestStatus(node) } }
     var menu by remember { mutableStateOf(false) }
+    var sheet by remember(node) { mutableStateOf<DeviceSheetKind?>(null) }
     val list = rememberLazyListState()
     FollowLinksMap()
     val kind = pageKind(node)
@@ -94,16 +103,14 @@ fun DeviceScreen(
     // what the status changes is read below (PageTile.available).
     val tiles = remember(node, name, kind) { deviceTiles(node, name, null, null).filter { kind in it.kinds } }
     val send = rememberFileSender { node }
-    // The name shows in the bar once the header has scrolled away.
-    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     val tv = LocalIsTv.current
 
     Column(Modifier.fillMaxSize()) {
         BackBar(
             when {
                 peer == null -> stringResource(R.string.dev_card_info)
-                scrolled && !tv -> name
-                else -> ""
+                // Always the name: a notification or shortcut can land here.
+                else -> name
             },
             onBack,
         ) {
@@ -112,11 +119,18 @@ fun DeviceScreen(
                     IconButton(onClick = { menu = true }) {
                         LIcon(R.drawable.ic_lucide_ellipsis_vertical, T.text, 24.dp, stringResource(R.string.dev_menu, name))
                     }
-                    DeviceMenu(node, menu, onDismiss = { menu = false }, onRename = { onOpenFeature(DeviceFeature.Settings, "edit") })
+                    DeviceMenu(
+                        node, menu, onDismiss = { menu = false }, onRename = { onOpenFeature(DeviceFeature.Settings, "edit") },
+                        // Device settings leave the tab list for this menu; the three sheets are the phone page's.
+                        onSettings = { onOpenFeature(DeviceFeature.Settings, null) },
+                        onSheet = if (tv) null else ({ k: DeviceSheetKind -> sheet = k }),
+                    )
                 }
             }
         }
         if (peer == null) {
+            // A cold start from a shortcut: the list may not be read yet.
+            if (!Core.peersLoaded) { DeviceSkeleton(rows = 3, hero = true); return }
             EmptyState(stringResource(R.string.device_not_found_title), stringResource(R.string.device_not_found_body))
             return
         }
@@ -187,20 +201,26 @@ fun DeviceScreen(
                     Modifier.weight(1f).fillMaxSize(),
                     contentPadding = PaddingValues(end = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) { featureRows(node, name, st, features, available, openFeature, grid = !tv, frequent = frequent) }
+                ) { featureRows(node, name, st, features, available, openFeature, frequent = frequent) }
             }
         } else {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                state = list,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "hero") { heroBlock() }
-                item(key = "cards") { QuickActions(node, name, st, available, send, openFeature) }
-                // A phone: each section one card of compact rows; no
-                // "Frequently used" (it only repeated the rows below).
-                featureRows(node, name, st, features, available, openFeature, grouped = true)
+            val dir = deviceDirectory(node, st, available, linked)
+            val fix = { f: com.mydomain.android.ui.device.DevFeature, fs: com.mydomain.android.ui.device.FeatureState ->
+                runFix(node, f, fs, available, scope, toast, openFeature)
+            }
+            DevicePageList(
+                node, name, st, dir, available, send, openFeature,
+                onSheet = { sheet = it }, onFix = fix, state = list,
+            )
+            sheet?.let { k ->
+                DeviceSheet(
+                    k, node, name, st,
+                    needs = dir.filter { it.second.kind == StateKind.Permission || it.second.kind == StateKind.Disabled },
+                    onFix = { f, fs -> sheet = null; fix(f, fs) },
+                    onHealth = { sheet = null; onHealth() },
+                    onSettings = { sheet = null; onOpenFeature(DeviceFeature.Settings, null) },
+                    onClose = { sheet = null },
+                )
             }
         }
     }
@@ -215,9 +235,7 @@ private fun LazyListScope.featureRows(
     features: List<DeviceFeature>,
     available: Set<String>,
     open: (DeviceFeature, String?) -> Unit,
-    grid: Boolean = false,
     frequent: List<DeviceFeature> = emptyList(),
-    grouped: Boolean = false,
 ) {
     var first = true
     if (frequent.isNotEmpty()) {
@@ -227,30 +245,15 @@ private fun LazyListScope.featureRows(
                 style = MaterialTheme.typography.labelLarge, color = T.text2,
             )
         }
-        if (grid) {
-            item(key = "frequent") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (f in frequent) {
-                        FeatureCard(
-                            icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
-                            subtitle = featureSummary(f, node, name, st, available), badge = 0,
-                            modifier = Modifier.weight(1f),
-                        ) { open(f, null) }
-                    }
-                    if (frequent.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
-        } else {
-            for (f in frequent) {
-                val focusFirst = first
-                first = false
-                item(key = "frequent:${f.key}") {
-                    FeatureRow(
-                        icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
-                        subtitle = featureSummary(f, node, name, st, available), badge = 0,
-                        modifier = Modifier.tvInitialFocus(focusFirst),
-                    ) { open(f, null) }
-                }
+        for (f in frequent) {
+            val focusFirst = first
+            first = false
+            item(key = "frequent:${f.key}") {
+                FeatureRow(
+                    icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
+                    subtitle = featureSummary(f, node, name, st, available), badge = 0,
+                    modifier = Modifier.tvInitialFocus(focusFirst),
+                ) { open(f, null) }
             }
         }
     }
@@ -262,44 +265,6 @@ private fun LazyListScope.featureRows(
                 stringResource(sectionTitle(section)), Modifier.padding(top = 10.dp, start = 4.dp).semantics { heading() },
                 style = MaterialTheme.typography.labelLarge, color = T.text2,
             )
-        }
-        if (grouped) {
-            item(key = "group:${section.name}") {
-                SoftCard(padding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
-                    here.forEachIndexed { i, f ->
-                        if (i > 0) {
-                            androidx.compose.material3.HorizontalDivider(
-                                Modifier.padding(start = 56.dp, end = 10.dp), thickness = 0.5.dp, color = T.text.copy(alpha = 0.08f),
-                            )
-                        }
-                        val badge = if (f == DeviceFeature.Messages) Attention.newFrom(node) else 0
-                        FeatureLine(
-                            icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
-                            subtitle = featureSummary(f, node, name, st, available), badge = badge,
-                        ) { open(f, null) }
-                    }
-                }
-            }
-            continue
-        }
-        if (grid) {
-            // A phone: two to a line, so the page is half as long.
-            for (pair in here.chunked(2)) {
-                item(key = "features:${pair.joinToString { it.key }}") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (f in pair) {
-                            val badge = if (f == DeviceFeature.Messages) Attention.newFrom(node) else 0
-                            FeatureCard(
-                                icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
-                                subtitle = featureSummary(f, node, name, st, available), badge = badge,
-                                modifier = Modifier.weight(1f),
-                            ) { open(f, null) }
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-            continue
         }
         for (f in here) {
             val focusFirst = first
@@ -313,40 +278,6 @@ private fun LazyListScope.featureRows(
                 ) { open(f, null) }
             }
         }
-    }
-}
-
-/** One row of a section's card: icon, title, what's in it now (one
- *  line), the new-message count, and a chevron. The whole row opens it. */
-@Composable
-private fun FeatureLine(
-    icon: Int,
-    hue: Hue,
-    title: String,
-    subtitle: String,
-    badge: Int,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(MaterialTheme.shapes.small)
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconBubble(icon, hue, 36.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = T.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (badge > 0) {
-            Text(
-                badge.toString(), color = T.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.background(T.primary, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 2.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-        }
-        LIcon(R.drawable.ic_lucide_chevron_right, T.text3, 20.dp)
     }
 }
 
@@ -379,34 +310,6 @@ private fun FeatureRow(
             }
             LIcon(R.drawable.ic_lucide_chevron_right, T.text3, 22.dp)
         }
-    }
-}
-
-/** A phone's half-width feature card: icon (and new-message count) on
- *  top, the title, and what's in it now in two short lines. */
-@Composable
-private fun FeatureCard(
-    icon: Int,
-    hue: Hue,
-    title: String,
-    subtitle: String,
-    badge: Int,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    SoftCard(modifier, onClick = onClick, padding = PaddingValues(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconBubble(icon, hue, 40.dp)
-            Spacer(Modifier.weight(1f))
-            if (badge > 0) {
-                Text(
-                    badge.toString(), color = T.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.background(T.primary, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
-        }
-        Text(title, style = MaterialTheme.typography.titleSmall, color = T.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = T.text2, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -491,13 +394,16 @@ private fun featureSummary(f: DeviceFeature, node: String, name: String, st: Dev
     DeviceFeature.Settings -> stringResource(R.string.dev_sub_settings)
 }
 
-/** The ⋮ menu: rename, connect / reconnect / disconnect. */
+/** The ⋮ menu: device settings, rename, (phone) permissions / health / details, connect / reconnect / disconnect. */
 @Composable
 private fun DeviceMenu(
     node: String,
     open: Boolean,
     onDismiss: () -> Unit,
     onRename: () -> Unit,
+    onSettings: () -> Unit,
+    /** The phone page's sheets (null on a TV). */
+    onSheet: ((DeviceSheetKind) -> Unit)?,
 ) {
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
@@ -514,7 +420,13 @@ private fun DeviceMenu(
             leadingIcon = { LIcon(icon, T.text2, 20.dp) },
             onClick = onClick,
         )
+        Item(R.drawable.ic_lucide_settings, R.string.dp_device_settings) { onDismiss(); onSettings() }
         Item(R.drawable.ic_lucide_pencil, R.string.dev_rename) { onDismiss(); onRename() }
+        if (onSheet != null) {
+            Item(R.drawable.ic_lucide_shield_check, R.string.dp_permissions) { onDismiss(); onSheet(DeviceSheetKind.Permissions) }
+            Item(R.drawable.ic_lucide_activity, R.string.dp_health) { onDismiss(); onSheet(DeviceSheetKind.Health) }
+            Item(R.drawable.ic_lucide_info, R.string.dp_details) { onDismiss(); onSheet(DeviceSheetKind.Details) }
+        }
         if (s == LinkState.Direct || s == LinkState.Relay) {
             // Connected: drop it, or drop it and connect afresh.
             Item(R.drawable.ic_lucide_refresh_cw, R.string.reconnect) { run { Core.reconnect(node) } }

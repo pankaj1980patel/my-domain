@@ -33,6 +33,12 @@ export async function loadVerification(node: string): Promise<KeyVerification | 
   return v;
 }
 
+/** Read "verified" for every device at once (the Security counts need it
+ *  before each device's own page was opened). */
+export function loadAllVerified(nodes: string[]): void {
+  for (const n of nodes) loadVerification(n).catch(() => {});
+}
+
 /** Whether `node` is verified, as last read (`loadVerification`). */
 export function isVerified(node: string): boolean {
   return !!verified[node];

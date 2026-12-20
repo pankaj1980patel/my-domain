@@ -9,6 +9,7 @@ import { friendlyError } from "../lib/words";
 import { toast } from "./ui";
 import { t } from "../i18n";
 import { HelpLink } from "../help/HelpLink";
+import { Icon } from "./Icon";
 
 export function ClipPrivacySetting() {
   const [s, setS] = createSignal<ClipPrivacy>();
@@ -55,10 +56,12 @@ export function ClipPrivacySetting() {
 
   return (
     <div class="clip-privacy">
-      <label class="switch-row">
-        <span>
-          {t("clipPrivacy.hide")}
-          <HelpLink topic="messages-clipboard" />
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">
+            {t("clipPrivacy.hide")}
+            <HelpLink topic="messages-clipboard" />
+          </span>
         </span>
         <input
           type="checkbox"
@@ -83,6 +86,7 @@ export function ClipPrivacySetting() {
                     aria-label={t("clipPrivacy.removeLabel", { app })}
                     onClick={() => remove(app)}
                   >
+                    <Icon name="remove" size={16} />
                     {t("clipPrivacy.remove")}
                   </button>
                 </li>
@@ -105,6 +109,7 @@ export function ClipPrivacySetting() {
             onInput={(e) => setName(e.currentTarget.value)}
           />
           <button class="btn btn-ghost btn-sm" type="submit" disabled={!name().trim()}>
+            <Icon name="plus" size={16} />
             {t("clipPrivacy.add")}
           </button>
         </form>

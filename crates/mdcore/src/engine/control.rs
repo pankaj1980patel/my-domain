@@ -219,7 +219,13 @@ impl<P: Platform> Engine<P> {
 
     /// `screen_watch`, asking for a picture `quality` ("low", "medium",
     /// "high") and `speed` ("slow", "normal", "fast").
-    pub fn screen_watch_with(&self, node_id: &str, on: bool, quality: &str, speed: &str) -> crate::Result<()> {
+    pub fn screen_watch_with(
+        &self,
+        node_id: &str,
+        on: bool,
+        quality: &str,
+        speed: &str,
+    ) -> crate::Result<()> {
         crate::features::screen::watch_with(&self.ctx, node_id, on, Some((quality, speed)), false)
     }
 

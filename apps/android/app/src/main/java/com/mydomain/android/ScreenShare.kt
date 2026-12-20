@@ -482,7 +482,11 @@ class ScreenShareService : Service() {
             }
             ACTION_CONTROL -> {
                 val only = intent.getStringExtra(ScreenConsentActivity.EXTRA_NODE)?.takeIf { it.isNotEmpty() }
-                setControl(intent.getBooleanExtra(EXTRA_ON, false), only = only)
+                // Allowing from the notification is for this share only (the
+                // switch on the phone's screen keeps it); turning it off
+                // also forgets an earlier "always".
+                val on = intent.getBooleanExtra(EXTRA_ON, false)
+                setControl(on, remember = !on, only = only)
                 return START_NOT_STICKY
             }
         }

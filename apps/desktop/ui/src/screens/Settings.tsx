@@ -11,9 +11,10 @@ import {
   type BatteryAlertSettings_Serialize as BatteryAlertSettings,
   type LocalActions,
 } from "../bindings";
-import { chatKeep, setChatKeep, setClipSync, signOut, state, unwrap } from "../lib/core";
+import { chatKeep, setChatKeep, setClipKept, setClipSync, signOut, state, unwrap } from "../lib/core";
 import { friendlyError, niceName } from "../lib/words";
 import { toast } from "../components/ui";
+import { askConfirm } from "../components/Confirm";
 import { ThemePicker } from "../components/ThemePicker";
 import { WallpaperShareSetting } from "../components/DeviceArt";
 import { ShortcutSetting } from "../components/ShortcutSetting";
@@ -86,6 +87,7 @@ export default function Settings(props: {
 }) {
   const [taps, setTaps] = createSignal(0);
   const [newKey, setNewKey] = createSignal("");
+  const [newKey2, setNewKey2] = createSignal("");
   const [pass, setPass] = createSignal("");
   const [showKey, setShowKey] = createSignal(false);
   // The key form replaces its button: focus moves into it, and back to the
@@ -110,46 +112,49 @@ export default function Settings(props: {
   const [awayLock, setAwayLock] = createSignal<AwayLock>({ on: false, minutes: 5, can_lock: false });
   const [battery, setBattery] = createSignal<BatteryAlertSettings>({ enabled: true, low: 15, charged: 0 });
   const [local, setLocal] = createSignal<LocalActions>();
-  onMount(async () => {
+  // Each value loads on its own: one failing leaves the others right (and
+  // its own switch at its default).
+  onMount(() => {
     unwrap(commands.localActions()).then(setLocal, () => {});
-    setNotifs(await commands.notificationsEnabled());
-    setFollowDnd(await commands.followPhoneDnd());
-    setQuickPanel(await commands.quickPanelEnabled());
-    setShareLabels(await commands.labelsShare());
-    setShareLocation(await commands.shareLocation());
-    setClipHistory(await commands.clipHistoryEnabled());
-    setCanLocate(await commands.locationAvailable());
-    setAwayLock(await commands.awayLock());
-    setBattery(await commands.batteryAlerts());
+    const load = <T,>(p: Promise<T>, set: (v: T) => void) => p.then(set, () => {});
+    load(commands.notificationsEnabled(), setNotifs);
+    load(commands.followPhoneDnd(), setFollowDnd);
+    load(commands.quickPanelEnabled(), setQuickPanel);
+    load(commands.labelsShare(), setShareLabels);
+    load(commands.shareLocation(), setShareLocation);
+    load(commands.clipHistoryEnabled(), setClipHistory);
+    load(commands.locationAvailable(), setCanLocate);
+    load(commands.awayLock(), setAwayLock);
+    load(commands.batteryAlerts(), setBattery);
   });
-  const toggleNotifs = async (on: boolean) => {
-    await commands.setNotificationsEnabled(on);
-    setNotifs(on);
+  // Save a setting, then show it. A failure leaves the old value (the
+  // switch snaps back) and says why.
+  const save = async (run: () => Promise<unknown>, done: () => void) => {
+    try {
+      await run();
+      done();
+    } catch (e) {
+      toast(friendlyError(e), "error");
+    }
   };
-  const toggleFollowDnd = async (on: boolean) => {
-    await commands.setFollowPhoneDnd(on);
-    setFollowDnd(on);
-  };
-  const toggleQuickPanel = async (on: boolean) => {
-    await commands.setQuickPanelEnabled(on);
-    setQuickPanel(on);
-  };
-  const toggleShareLabels = async (on: boolean) => {
-    await commands.setLabelsShare(on);
-    setShareLabels(on);
-  };
-  const toggleShareLocation = async (on: boolean) => {
-    await commands.setShareLocation(on);
-    setShareLocation(on);
-  };
-  const toggleClipHistory = async (on: boolean) => {
-    await commands.setClipHistoryEnabled(on);
-    setClipHistory(on);
-  };
-  const changeAwayLock = async (on: boolean, minutes: number) => {
-    await commands.setAwayLock(on, minutes);
-    setAwayLock({ ...awayLock(), on, minutes });
-  };
+  const toggleNotifs = (on: boolean) => save(() => commands.setNotificationsEnabled(on), () => setNotifs(on));
+  const toggleFollowDnd = (on: boolean) => save(() => commands.setFollowPhoneDnd(on), () => setFollowDnd(on));
+  const toggleQuickPanel = (on: boolean) => save(() => commands.setQuickPanelEnabled(on), () => setQuickPanel(on));
+  const toggleShareLabels = (on: boolean) => save(() => commands.setLabelsShare(on), () => setShareLabels(on));
+  const toggleShareLocation = (on: boolean) => save(() => commands.setShareLocation(on), () => setShareLocation(on));
+  const toggleClipHistory = (on: boolean) =>
+    save(
+      () => commands.setClipHistoryEnabled(on),
+      () => {
+        setClipHistory(on);
+        setClipKept(on);
+      },
+    );
+  const changeAwayLock = (on: boolean, minutes: number) =>
+    save(
+      () => commands.setAwayLock(on, minutes),
+      () => setAwayLock({ ...awayLock(), on, minutes }),
+    );
   const changeBattery = async (change: Partial<BatteryAlertSettings>) => {
     const next = { ...battery(), ...change };
     try {
@@ -275,6 +280,7 @@ export default function Settings(props: {
       },
       { id: "shortcuts", icon: "keyboard", title: "shortcuts.title", short: "settings.short.shortcuts", body: () => <ShortcutSetting me={local()?.node} /> },
       { id: "updates", icon: "download", title: "updates.title", short: "settings.short.updates", body: () => <UpdatesSetting /> },
+      { id: "backup", icon: "archive", title: "backup.title", short: "settings.short.backup", body: () => <SettingsBackup /> },
       {
         id: "health",
         icon: "health",
@@ -342,7 +348,7 @@ export default function Settings(props: {
                       aria-label={t("settings.awayLockAfter")}
                       onChange={(e) => changeAwayLock(true, Number(e.currentTarget.value))}
                     >
-                      <For each={[2, 5, 10]}>
+                      <For each={[...new Set([2, 5, 10, awayLock().minutes])].sort((a, b) => a - b)}>
                         {(m) => (
                           <option value={String(m)} selected={m === awayLock().minutes}>
                             {t("settings.awayLockMinutes", { n: m })}
@@ -380,11 +386,23 @@ export default function Settings(props: {
                 class="stack"
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if (newKey() !== newKey2()) {
+                    toast(t("settings.keyMismatch"), "error");
+                    return;
+                  }
+                  // This changes the key on this device only.
+                  const yes = await askConfirm({
+                    title: t("settings.keyConfirmTitle"),
+                    body: t("settings.keyConfirmBody"),
+                    action: t("settings.keyConfirmAction"),
+                  });
+                  if (!yes) return;
                   try {
                     await unwrap(commands.updateEncryptionKey(newKey(), pass()));
                     toast(t("settings.keyChanged"), "ok");
                     closeKey();
                     setNewKey("");
+                    setNewKey2("");
                     setPass("");
                   } catch (err) {
                     toast(friendlyError(err), "error");
@@ -401,6 +419,13 @@ export default function Settings(props: {
                 />
                 <input
                   type="password"
+                  placeholder={t("settings.newKeyAgain")}
+                  aria-label={t("settings.newKeyAgain")}
+                  value={newKey2()}
+                  onInput={(e) => setNewKey2(e.currentTarget.value)}
+                />
+                <input
+                  type="password"
                   placeholder={t("settings.yourPassword")}
                   aria-label={t("settings.yourPassword")}
                   autocomplete="current-password"
@@ -411,7 +436,7 @@ export default function Settings(props: {
                   <button class="btn btn-ghost" type="button" onClick={closeKey}>
                     {t("settings.cancel")}
                   </button>
-                  <button class="btn btn-primary" type="submit" disabled={!newKey() || !pass()}>
+                  <button class="btn btn-primary" type="submit" disabled={!newKey() || !newKey2() || !pass()}>
                     {t("settings.save")}
                   </button>
                 </div>
@@ -432,7 +457,19 @@ export default function Settings(props: {
                 {t("settings.danger")}
               </h2>
               <SettingRow icon="disconnect" label={t("settings.signOut")} hint={t("settings.signOutHint")}>
-                <button class="btn btn-danger btn-sm" onClick={signOut}>
+                <button
+                  class="btn btn-danger btn-sm"
+                  onClick={async () => {
+                    if (
+                      await askConfirm({
+                        title: t("settings.signOutTitle"),
+                        body: t("settings.signOutBody"),
+                        action: t("settings.signOut"),
+                      })
+                    )
+                      signOut();
+                  }}
+                >
                   {t("settings.signOut")}
                 </button>
               </SettingRow>
@@ -612,8 +649,9 @@ export default function Settings(props: {
         body: () => (
           <article class="tile" id="settings-appearance">
             <h2>{t("settings.appearance")}</h2>
-            <p class="muted small">{t("settings.appearanceHint")}</p>
-            <ThemePicker />
+            <SettingRow icon="palette" label={t("settings.theme")} hint={t("settings.appearanceHint")}>
+              <ThemePicker />
+            </SettingRow>
             <WallpaperShareSetting />
             <SettingRow icon="languages" label={t("settings.language")} hint={t("settings.languageHint")}>
               <select aria-label={t("settings.language")} onChange={(e) => setLanguagePref(e.currentTarget.value as LangPref)}>
@@ -635,7 +673,6 @@ export default function Settings(props: {
     ],
     advanced: [
       { id: "browser-extension", icon: "puzzle", title: "browserExt.title", short: "settings.short.browser_extension", body: () => <BrowserExtensionSetting /> },
-      { id: "backup", icon: "archive", title: "backup.title", short: "settings.short.backup", body: () => <SettingsBackup /> },
       {
         id: "about",
         icon: "info",
@@ -715,7 +752,6 @@ export default function Settings(props: {
         </span>
         <div class="grow">
           <h1>{t("settings.title")}</h1>
-          <p class="muted">{t("settings.subtitle")}</p>
         </div>
       </header>
 

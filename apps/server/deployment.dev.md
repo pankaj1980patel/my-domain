@@ -28,6 +28,8 @@ Contents:
 MONGO_DB=device_registry
 JWT_SECRET=<generate with: openssl rand -base64 48>
 PORT=6969
+# Loopback by default; Caddy proxies to it. Only set BIND for local dev.
+# BIND=127.0.0.1
 # FCM push signaling — point at the uploaded Firebase service-account JSON.
 # `deploy.sh` writes this automatically when FCM_SA_FILE / FCM_SA_JSON is set.
 GOOGLE_APPLICATION_CREDENTIALS=/etc/my-domain-server-fcm.json
@@ -193,40 +195,33 @@ sudo systemctl disable my-domain-server
 
 ## 10. Oracle Cloud Networking Configuration
 
-### Security List Ingress Rule
+The server listens on `127.0.0.1:6969` only (plain HTTP carrying passwords and
+tokens must never be public). Caddy terminates TLS and proxies to it
+(see `Caddyfile`), so **do not open 6969** in the Oracle security list or in
+iptables.
 
-Allow inbound traffic on port 6969:
+### Security List Ingress Rules
+
+Open only the ports Caddy serves:
 
 ```text
 Source CIDR: 0.0.0.0/0
 Protocol: TCP
-Destination Port Range: 6969
+Destination Port Range: 80   (ACME challenge + redirect to HTTPS)
+Destination Port Range: 443  (HTTPS)
 Source Port Range: (empty)
 ```
 
-### Linux Firewall Rule
-
-The Oracle Ubuntu image includes iptables rules that reject non-whitelisted ports.
-
-Add an allow rule:
+If the host's iptables rejects them, allow 80 and 443 (not 6969):
 
 ```bash
-sudo iptables -I INPUT 5 -p tcp --dport 6969 -j ACCEPT
+sudo iptables -I INPUT 5 -p tcp --dport 80 -j ACCEPT
+sudo iptables -I INPUT 5 -p tcp --dport 443 -j ACCEPT
+sudo apt install -y iptables-persistent && sudo netfilter-persistent save
 ```
 
-Verify:
-
-```bash
-sudo iptables -L -n -v
-```
-
-Persist the rule:
-
-```bash
-sudo apt update
-sudo apt install -y iptables-persistent
-sudo netfilter-persistent save
-```
+To reach the raw port from somewhere else (local dev only), set `BIND=0.0.0.0`
+in the env file. Don't do that on a public host.
 
 ---
 
@@ -238,10 +233,10 @@ Check the service locally:
 curl http://localhost:6969/health
 ```
 
-Check from the public IP:
+Check through Caddy (HTTPS):
 
 ```bash
-curl http://152.67.7.50:6969/health
+curl https://<your-domain>/health
 ```
 
 Expected response:
@@ -264,4 +259,4 @@ The Rust server:
 * Restarts automatically if it crashes.
 * Continues running after SSH disconnects.
 * Stores logs in systemd journal.
-* Is accessible publicly on Oracle Cloud through port 6969.
+* Listens on loopback only; it is reached publicly through Caddy on 443.

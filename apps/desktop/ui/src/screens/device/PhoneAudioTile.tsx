@@ -28,7 +28,28 @@ export default function PhoneAudioTile(props: { node: string }) {
   const mine = () => st()?.node === props.node;
   const other = () => !!st()?.node && st()?.node !== props.node;
 
-  const refresh = () => commands.phoneAudioStatus().then(setSt, () => {});
+  // Recent trouble: the dropouts and late pieces of the last ~10 s, from
+  // the counts polled twice a second.
+  let trail: number[] = [];
+  // When it started catching up (it shows only if that lasts a moment).
+  let bufSince = 0;
+  const [volBefore, setVolBefore] = createSignal(100);
+  const track = (s: PhoneAudioStatus) => {
+    if (s.node !== props.node) {
+      trail = [];
+      bufSince = 0;
+      return;
+    }
+    trail.push(s.underruns + s.late);
+    if (trail.length > 20) trail.shift();
+    if (s.state !== "buffering") bufSince = 0;
+    else if (!bufSince) bufSince = Date.now();
+  };
+  const refresh = () =>
+    commands.phoneAudioStatus().then((s) => {
+      track(s);
+      setSt(s);
+    }, () => {});
   const refreshOutputs = () => commands.phoneAudioOutputs().then(setOuts, () => {});
   let poll: ReturnType<typeof setInterval> | undefined;
   let unlisten: (() => void) | undefined;
@@ -38,8 +59,9 @@ export default function PhoneAudioTile(props: { node: string }) {
     // Started, stopped (here, on the phone, or the link went), playing.
     unlisten = await listen<PhoneAudioStatus>("phone-audio", (e) => {
       const was = mine();
+      track(e.payload);
       setSt(e.payload);
-      if (was && !e.payload.node && e.payload.error) setStopped(e.payload.error);
+      if (was && !e.payload.node && e.payload.error) setStopped(reason(e.payload.error));
       if (e.payload.node === props.node) setStopped(null);
     });
     // How it's going: twice a second while it plays here.
@@ -62,6 +84,26 @@ export default function PhoneAudioTile(props: { node: string }) {
   };
   const stop = () => commands.phoneAudioStop().then(refresh);
   const setOutput = (v: string) => commands.phoneAudioSetOutput(v || null).then(refresh);
+  // Why it stopped: a short code from the backend, or plain text.
+  const reason = (code: string) =>
+    ["stalled", "no_answer", "link_lost", "declined"].includes(code)
+      ? t(`phoneAudio.err.${code}` as "phoneAudio.err.stalled", { name: name() })
+      : friendlyError(code);
+  const quality = () => {
+    const s = st();
+    if (!s || trail.length === 0) return "smooth";
+    // Reading `st()` above keeps this following each poll.
+    const recent = s.underruns + s.late - trail[0];
+    return recent <= 0 ? "smooth" : recent <= 3 ? "gaps" : "choppy";
+  };
+  const muted = () => (st()?.volume ?? 100) === 0;
+  const toggleMute = () => {
+    if (muted()) setVolume(volBefore() || 100);
+    else {
+      setVolBefore(st()?.volume ?? 100);
+      setVolume(0);
+    }
+  };
   const setVolume = (v: number) => {
     setSt((s) => (s ? { ...s, volume: v } : s));
     commands.phoneAudioSetVolume(v);
@@ -76,7 +118,7 @@ export default function PhoneAudioTile(props: { node: string }) {
     const s = st();
     if (!s) return "";
     if (s.state === "waiting") return t("phoneAudio.waiting", { name: name() });
-    if (s.state === "buffering") return t("phoneAudio.buffering");
+    if (s.state === "buffering" && bufSince && Date.now() - bufSince > 1500) return t("phoneAudio.buffering");
     return t("phoneAudio.playing", { name: name() });
   };
 
@@ -89,19 +131,29 @@ export default function PhoneAudioTile(props: { node: string }) {
       <p class="muted small">{t("phoneAudio.hint")}</p>
       <Show when={mine()}>
         <div class="phone-audio stack">
-          <p class="small" aria-live="polite">
-            {stateText()}
-          </p>
+          <div class="row phone-audio-top">
+            <p class="small" aria-live="polite">
+              {stateText()}
+            </p>
+            <button class="btn btn-sm" onClick={stop}>
+              <Icon name="close" />
+              {st()?.state === "waiting" ? t("phoneAudio.cancel") : t("phoneAudio.stop")}
+            </button>
+          </div>
           <Show when={st()?.state !== "waiting"}>
-            <p class="muted small phone-audio-stats">
-              {t("phoneAudio.stats", {
-                ms: st()?.buffered_ms ?? 0,
-                khz: Math.round((st()?.rate ?? 0) / 100) / 10,
-                underruns: st()?.underruns ?? 0,
-              })}
+            <p class={`small phone-audio-quality q-${quality()}`}>
+              <Icon name={quality() === "smooth" ? "check" : "alert"} />
+              {t(`phoneAudio.quality.${quality()}` as "phoneAudio.quality.smooth")}
             </p>
             <details class="small">
               <summary class="muted">{t("phoneAudio.details")}</summary>
+              <p class="muted small phone-audio-stats">
+                {t("phoneAudio.stats", {
+                  ms: st()?.buffered_ms ?? 0,
+                  khz: Math.round((st()?.rate ?? 0) / 100) / 10,
+                  underruns: st()?.underruns ?? 0,
+                })}
+              </p>
               <p class="muted small phone-audio-stats">
                 {t("phoneAudio.detailStats", {
                   target: st()?.target_ms ?? 0,
@@ -112,6 +164,7 @@ export default function PhoneAudioTile(props: { node: string }) {
                   ppm: st()?.drift_ppm ?? 0,
                 })}
               </p>
+              <p class="muted small">{t("phoneAudio.phoneVolume")}</p>
             </details>
           </Show>
           <NearbyBadge node={props.node} />
@@ -132,7 +185,15 @@ export default function PhoneAudioTile(props: { node: string }) {
               </For>
             </select>
           </CtlRow>
-          <CtlRow icon="volume-low" label={t("phoneAudio.volume")} hint={t("phoneAudio.phoneVolume")}>
+          <CtlRow icon={muted() ? "volume-x" : "volume-low"} label={t("phoneAudio.volume")}>
+            <button
+              class="btn btn-ghost btn-sm"
+              aria-label={muted() ? t("phoneAudio.unmute") : t("phoneAudio.mute")}
+              title={muted() ? t("phoneAudio.unmute") : t("phoneAudio.mute")}
+              onClick={toggleMute}
+            >
+              <Icon name={muted() ? "volume-x" : "speaker"} />
+            </button>
             <input
               class="ctl-range"
               type="range"
@@ -143,6 +204,7 @@ export default function PhoneAudioTile(props: { node: string }) {
               value={st()?.volume ?? 100}
               onInput={(e) => setVolume(Number(e.currentTarget.value))}
             />
+            <span class="small muted phone-audio-vol">{st()?.volume ?? 100}%</span>
           </CtlRow>
         </div>
       </Show>
@@ -150,24 +212,19 @@ export default function PhoneAudioTile(props: { node: string }) {
         <p class="muted small">{t("phoneAudio.other", { name: peerName(st()!.node!) })}</p>
       </Show>
       <Show when={!mine() && stopped()}>
-        <p class="muted small">{stopped()}</p>
+        <p class="small phone-audio-error" role="status">
+          <Icon name="alert" />
+          {stopped()}
+        </p>
       </Show>
-      <div class="row">
-        <Show
-          when={mine()}
-          fallback={
-            <button class="btn btn-primary" disabled={busy()} onClick={start}>
-              <Icon name="mic" />
-              {t("phoneAudio.start")}
-            </button>
-          }
-        >
-          <button class="btn btn-ghost btn-sm" onClick={stop}>
-            <Icon name="close" />
-            {t("phoneAudio.stop")}
+      <Show when={!mine()}>
+        <div class="row">
+          <button class="btn btn-primary" disabled={busy()} onClick={start}>
+            <Icon name="speaker" />
+            {t("phoneAudio.start")}
           </button>
-        </Show>
-      </div>
+        </div>
+      </Show>
       <AudioRoutePicker node={props.node} />
     </article>
   );

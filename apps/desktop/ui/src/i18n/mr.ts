@@ -2607,7 +2607,7 @@ export const mr: Partial<Messages> = {
   "setup.short.permissions": "परवानग्या",
   "setup.short.connection": "कनेक्शन",
   "nav.thisComputer": "हा संगणक",
-  "calls.dialMoved": "एखाद्या नंबरवर कॉल करण्यासाठी फोनच्या पेजवरील डायल पॅड वापरा: रिमोट कंट्रोल → शोधा व कॉल करा.",
+  "calls.dialMoved": "एखाद्या नंबरवर कॉल करण्यासाठी तुमच्या फोनचे पेज उघडा, मग फोन → कॉल वर जा.",
   "locate.when": "{ago} स्थान मिळाले · ±{acc} मी",
   "nav.expand": "मेनूची नावे दाखवा",
   "nav.collapse": "मेनूची नावे लपवा",

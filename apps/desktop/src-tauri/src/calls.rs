@@ -2046,20 +2046,38 @@ pub struct Resampler {
     /// Position of the next output sample, in input samples from `last`.
     pos: f64,
     last: f32,
+    /// Going down: the last `taps` input samples, averaged before the
+    /// interpolation (a box low-pass, so what's above the new rate's half
+    /// doesn't fold back as noise). Empty when not decimating.
+    taps: std::collections::VecDeque<f32>,
+    ntaps: usize,
 }
 
 impl Resampler {
     pub fn new(from_hz: u32, to_hz: u32) -> Self {
+        let step = from_hz.max(1) as f64 / to_hz.max(1) as f64;
+        let ntaps = if step >= 1.5 { step.round() as usize } else { 1 };
         Resampler {
-            step: from_hz.max(1) as f64 / to_hz.max(1) as f64,
+            step,
             pos: 0.0,
             last: 0.0,
+            taps: std::collections::VecDeque::with_capacity(ntaps),
+            ntaps,
         }
     }
 
     /// Resample `input`, appending to `out`.
     pub fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
-        for &s in input {
+        for &raw in input {
+            let s = if self.ntaps > 1 {
+                if self.taps.len() == self.ntaps {
+                    self.taps.pop_front();
+                }
+                self.taps.push_back(raw);
+                self.taps.iter().sum::<f32>() / self.taps.len() as f32
+            } else {
+                raw
+            };
             // Output samples between `last` (at 0) and `s` (at 1).
             // (A hair under 1, so float steps like 1/6 don't add a sample.)
             while self.pos < 1.0 - 1e-9 {
@@ -2532,28 +2550,31 @@ mod audio {
         ))
     }
 
-    /// Mono samples waiting for an output stream: half a second at most,
-    /// so a stall doesn't build up delay.
+    /// Mono samples waiting for an output stream: 60 ms at most; over 40 ms
+    /// it is cut to the newest 20 ms, so a stall doesn't build up delay.
     #[derive(Clone)]
     struct Ring {
         q: Arc<Mutex<VecDeque<f32>>>,
         cap: usize,
+        keep: usize,
     }
 
     impl Ring {
         fn new(hz: u32) -> Self {
-            let cap = (hz / 2) as usize;
+            let cap = (hz * 60 / 1000) as usize;
             Ring {
-                q: Arc::new(Mutex::new(VecDeque::with_capacity(cap))),
-                cap,
+                q: Arc::new(Mutex::new(VecDeque::with_capacity(cap * 2))),
+                cap: (hz * 40 / 1000) as usize,
+                keep: (hz * 20 / 1000) as usize,
             }
         }
 
         fn push(&self, samples: &[f32]) {
             if let Ok(mut r) = self.q.lock() {
                 r.extend(samples.iter().copied());
-                while r.len() > self.cap {
-                    r.pop_front();
+                if r.len() > self.cap {
+                    let extra = r.len() - self.keep;
+                    r.drain(..extra);
                 }
             }
         }

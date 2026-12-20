@@ -317,13 +317,31 @@ mod tests {
     #[test]
     fn the_os_folders_in_home_stay_out_of_reach() {
         let home = Path::new("/Users/me");
-        assert!(super::in_system_folder(Path::new("/Users/me/Library"), Some(home)));
-        assert!(super::in_system_folder(Path::new("/Users/me/Library/Keychains/x"), Some(home)));
-        assert!(super::in_system_folder(Path::new("/Users/me/appdata/Roaming"), Some(home)));
-        assert!(!super::in_system_folder(Path::new("/Users/me/Documents/Library"), Some(home)));
-        assert!(!super::in_system_folder(Path::new("/Users/me/Documents"), Some(home)));
+        assert!(super::in_system_folder(
+            Path::new("/Users/me/Library"),
+            Some(home)
+        ));
+        assert!(super::in_system_folder(
+            Path::new("/Users/me/Library/Keychains/x"),
+            Some(home)
+        ));
+        assert!(super::in_system_folder(
+            Path::new("/Users/me/appdata/Roaming"),
+            Some(home)
+        ));
+        assert!(!super::in_system_folder(
+            Path::new("/Users/me/Documents/Library"),
+            Some(home)
+        ));
+        assert!(!super::in_system_folder(
+            Path::new("/Users/me/Documents"),
+            Some(home)
+        ));
         assert!(!super::in_system_folder(Path::new("/Users/me"), Some(home)));
-        assert!(!super::in_system_folder(Path::new("/Users/me/Library"), None));
+        assert!(!super::in_system_folder(
+            Path::new("/Users/me/Library"),
+            None
+        ));
     }
 
     use super::*;

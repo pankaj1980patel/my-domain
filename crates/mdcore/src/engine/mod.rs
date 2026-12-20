@@ -54,7 +54,7 @@ mod remote_download;
 mod revoke;
 pub use media::MAX_AWAKE_MINUTES;
 mod messaging;
-pub use messaging::QUEUED;
+pub use messaging::{MAX_CHAT_BYTES, QUEUED};
 pub(crate) use messaging::{reconnect, send_reliably, start_auto_ladder, start_ladder};
 mod netchange;
 mod peer_keys;
@@ -86,6 +86,9 @@ pub struct Route {
     /// A second queue the writer serves first (small, time-critical frames:
     /// clicks and keys must not wait behind file chunks). `None`: one queue.
     urgent: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    /// A third queue, written on a second stream (QUIC, when the peer
+    /// takes one): large replies, so they can't hold up small frames.
+    bulk: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     to: Option<String>,
 }
 
@@ -95,6 +98,7 @@ impl Route {
         Route {
             tx,
             urgent: None,
+            bulk: None,
             to: None,
         }
     }
@@ -107,7 +111,23 @@ impl Route {
         Route {
             tx,
             urgent: Some(urgent),
+            bulk: None,
             to: None,
+        }
+    }
+
+    /// This link also has a bulk queue (see `send_bulk`).
+    pub fn with_bulk(mut self, bulk: tokio::sync::mpsc::UnboundedSender<String>) -> Self {
+        self.bulk = Some(bulk);
+        self
+    }
+
+    /// As `send`, but on the bulk stream where the link has one, so a large
+    /// frame doesn't delay small ones; else the one queue.
+    pub fn send_bulk(&self, frame: String) -> bool {
+        match (&self.bulk, &self.to) {
+            (Some(b), None) => b.send(frame).is_ok(),
+            _ => self.send(frame),
         }
     }
 
@@ -116,6 +136,7 @@ impl Route {
         Route {
             tx,
             urgent: None,
+            bulk: None,
             to: Some(peer.to_string()),
         }
     }
@@ -179,6 +200,10 @@ pub struct NetCtx<P: Platform> {
     pub sink: Arc<dyn EventSink>,
     pub clip_active: Arc<AtomicBool>,
     pub clip_last: Arc<Mutex<String>>,
+    /// The last clipboard text the watcher judged, and whether it is
+    /// private (a password or an excluded app's copy): decided once, when
+    /// it changed.
+    pub clip_private: Arc<Mutex<Option<(String, bool)>>>,
     /// Recent clipboard values, newest first (`features::clipboard::remember`).
     pub clip_history: Arc<Mutex<std::collections::VecDeque<crate::model::ClipEntry>>>,
     pub clip_pending: ClipPending,
@@ -267,6 +292,7 @@ impl<P: Platform> Clone for NetCtx<P> {
             sink: self.sink.clone(),
             clip_active: self.clip_active.clone(),
             clip_last: self.clip_last.clone(),
+            clip_private: self.clip_private.clone(),
             clip_history: self.clip_history.clone(),
             clip_pending: self.clip_pending.clone(),
             control: self.control.clone(),
@@ -463,6 +489,7 @@ impl<P: Platform> Engine<P> {
             sink: sink.clone(),
             clip_active: clip_active.clone(),
             clip_last: clip_last.clone(),
+            clip_private: Arc::default(),
             clip_history: Arc::default(),
             clip_pending: clip_pending.clone(),
             control: control.clone(),

@@ -40,6 +40,8 @@ export type ChatMessage = {
   delivered?: boolean;
   /** Sent from here, and the send failed. */
   failed?: boolean;
+  /** The saved copy was cut short (very long text). */
+  cut?: boolean;
   /** Kept in the message history (chat_history.rs) too, so search finds it
    *  there: false while "Keep message history" is off. */
   saved?: boolean;
@@ -99,6 +101,11 @@ export type DeviceStatus = {
   /** Its owner allows control from the computers it shares its screen
    *  with now (`screen_control`, phones). */
   screenControl?: boolean;
+  /** Why this computer can't be watched (`screen_needs`: screen_recording,
+   *  imagemagick, gst_pipewire, portal, unsupported) or controlled
+   *  (`input_needs`: accessibility, display, wayland_input). */
+  screenNeeds?: string;
+  inputNeeds?: string;
   /** A phone that reads its texts, calls and contacts for devices allowed "phone". */
   phoneData?: boolean;
   /** A phone locked behind a PIN, pattern or password (`locked`): Unlock
@@ -136,6 +143,10 @@ export type DeviceStatus = {
   writeSettings?: boolean;
   /** Lost mode is on there (its message shows on its lock screen). */
   lost?: boolean;
+  /** What it says on its lock screen while lost mode is on (`lost_message`). */
+  lostMessage?: string;
+  /** It is being kept awake until then (`awake_until`, unix seconds). */
+  awakeUntil?: number;
   /** It's on Do Not Disturb (phones; absent: it didn't say). */
   dnd?: boolean;
   /** A phone saving battery: its folder sync and photo backup wait. */
@@ -341,6 +352,9 @@ type State = {
   /** node_id -> when a phone offered to share its screen with this
    *  computer (`screen-offer`); its screen tile starts watching and clears it. */
   screenOffers: Record<string, number>;
+  /** When a device last said it stopped sharing its screen (its screen went
+   *  off, or the share was stopped there). */
+  screenEnds: Record<string, number>;
   /** node_id -> when this computer asked that phone's camera for a photo;
    *  the photo that arrives then gets a toast with "Show in folder". */
   cameraPhotos: Record<string, number>;
@@ -381,6 +395,7 @@ export const [state, setState] = createStore<State>({
   presence: {},
   ownIcon: "unknown",
   screenOffers: {},
+  screenEnds: {},
   cameraPhotos: {},
   inserts: {},
   playing: {},
@@ -467,7 +482,27 @@ async function loadKinds() {
 
 /** Every device at a glance, read once; "presence" events keep it. */
 async function loadPresence() {
-  setState("presence", reconcile((await commands.presences()) as Record<string, Presence>));
+  const all = (await commands.presences()) as Record<string, Presence>;
+  setState("presence", reconcile(all));
+  for (const [node, p] of Object.entries(all)) noteSeen(node, p.last_seen_ago_s);
+}
+
+// When each device was last seen, as a time (ms). The core says "N s ago"
+// when it sends a presence; kept as N it would never age ("just now" for
+// hours), and a later, older guess must not replace a newer one.
+const [seenAt, setSeenAt] = createSignal<Record<string, number>>({});
+const [seenTick, setSeenTick] = createSignal(0);
+setInterval(() => setSeenTick((x) => x + 1), 30_000);
+function noteSeen(node: string, agoS: number | null | undefined, at = Date.now()) {
+  if (agoS == null) return;
+  const when = at - agoS * 1000;
+  if ((seenAt()[node] ?? 0) < when) setSeenAt({ ...seenAt(), [node]: when });
+}
+/** Seconds since `node` was last seen (null: never, as far as we know). */
+export function lastSeenAgoS(node: string): number | null {
+  seenTick();
+  const at = seenAt()[node];
+  return at == null ? null : Math.max(0, Math.round((Date.now() - at) / 1000));
 }
 
 /** The icon and colour you gave a device here, if any. */
@@ -564,8 +599,13 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
     on<{ node_id: string; id: string }>("message-delivered", ({ id }) =>
       setState("messages", (m) => m.mid === id, { pending: false, delivered: true }),
     ),
+    // Waited too long or too large: it will never go.
+    on<{ node_id: string; id: string }>("message-expired", ({ id }) =>
+      setState("messages", (m) => m.mid === id && !m.delivered, { pending: false, failed: true }),
+    ),
     on<string>("peer-disconnected", (node_id) => {
       setState("links", produce((m) => delete m[node_id]));
+      noteSeen(node_id, 0);
       addActivity({ icon: "⛓️‍💥", tone: "info", node: node_id, text: t("activity.disconnected", { name: peerName(node_id) }) });
     }),
     on<{ node_id: string; stage: string; detail?: string | null }>("connect-progress", ({ node_id, stage }) =>
@@ -637,6 +677,7 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
         addActivity({ icon: "", tone: "info", node: from, text: t("phoneScreen.offered", { name: peerName(from) }) });
       } else {
         setState("screenOffers", from, undefined!);
+        setState("screenEnds", from, now());
       }
     }),
     // A phone plays its audio here (the backend plays it and posts a
@@ -654,7 +695,12 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
       setState("kinds", node, reconcile(device)),
     ),
     // A device's state, route or icon changed (the core says it).
-    on<{ node: string; presence: Presence }>("presence", ({ node, presence }) => setState("presence", node, reconcile(presence))),
+    on<{ node: string; presence: Presence }>("presence", ({ node, presence }) => {
+      setState("presence", node, reconcile(presence));
+      noteSeen(node, presence.last_seen_ago_s);
+      // A device that went away isn't playing anything we can see or control.
+      if (presence.state === "offline" && state.playing[node]) setState("playing", node, undefined!);
+    }),
     // Notes changed on your other devices (and ones deleted there).
     on<{ notes: Note[]; removed: string[] }>("notes-changed", applyNotesChanged),
     // Links saved to read later changed on your other devices (and ones
@@ -700,6 +746,8 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
         secureMode: status?.secure_mode === true,
         screenSend: status?.screen_send === true,
         screenControl: status?.screen_control === true,
+        screenNeeds: typeof status?.screen_needs === "string" ? status.screen_needs : undefined,
+        inputNeeds: typeof status?.input_needs === "string" ? status.input_needs : undefined,
         phoneData: status?.phone_data === true,
         locked: status?.locked === true,
         audioBlocked: status?.audio_blocked === true,
@@ -712,6 +760,8 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
         mediaCtl: typeof status?.media_ctl === "number" && status.media_ctl >= 1,
         location: locationOf(status?.location),
         lost: status?.lost === true,
+        lostMessage: typeof status?.lost_message === "string" && status.lost_message ? status.lost_message : undefined,
+        awakeUntil: typeof status?.awake_until === "number" ? status.awake_until : undefined,
         dnd: typeof status?.dnd === "boolean" ? status.dnd : undefined,
         saving: status?.saving === true,
         brightness: typeof status?.brightness === "number" ? Math.round(status.brightness) : undefined,
@@ -984,10 +1034,13 @@ export async function resume(): Promise<boolean> {
   return true;
 }
 
-export async function sendMessage(node: string, text: string): Promise<string> {
+export async function sendMessage(node: string, text: string, again?: string): Promise<string> {
   // Pending until the device acks it ("message-delivered"); the core resends
   // until then. The bubble goes in first so a fast receipt can't beat it.
-  const mid = crypto.randomUUID();
+  // `again`: the id of a failed message being sent again (same id, so the
+  // history and the device see one message, not two).
+  const mid = again ?? crypto.randomUUID();
+  if (again) setState("messages", (list) => list.filter((m) => m.mid !== again));
   const id = ++seq;
   const saved = chatKeep();
   setState("messages", produce((list) => list.push({ id, node, dir: "out", text, ts: now(), mid, pending: true, saved })));
@@ -1063,6 +1116,7 @@ function bubbleOf(r: ChatRecord_Serialize): ChatMessage {
     // one saved earlier that never got its receipt just shows no marker.
     delivered: r.status === "delivered",
     failed: r.status === "failed",
+    cut: r.truncated,
     saved: true,
   };
 }
@@ -1075,8 +1129,30 @@ export async function chatPage(node: string, before: string | null, limit: numbe
 }
 
 export async function setClipSync(on: boolean) {
-  await (on ? commands.enableClipboardSync() : commands.disableClipboardSync());
-  setState("clipSync", on);
+  try {
+    await (on ? commands.enableClipboardSync() : commands.disableClipboardSync());
+    setState("clipSync", on);
+  } catch (e) {
+    // Out of step with the core: show what it really holds, and say why.
+    toast(friendlyError(e), "error");
+    try {
+      setState("clipSync", await commands.clipboardSyncEnabled());
+    } catch {
+      /* the switch keeps its last value */
+    }
+  }
+}
+
+// Whether "Keep a clipboard history" is on (Settings), so a device page
+// doesn't promise a history that isn't kept.
+const [clipKept, setClipKept] = createSignal(true);
+export { clipKept, setClipKept };
+export async function loadClipKept() {
+  try {
+    setClipKept(await commands.clipHistoryEnabled());
+  } catch {
+    /* stays as it was */
+  }
 }
 
 export async function loadClipHistory() {
@@ -1111,7 +1187,8 @@ export async function copyText(text: string) {
 
 export async function pullClipboard(node: string): Promise<string> {
   const text = await unwrap(commands.getClipboard(node));
-  addActivity({ icon: "📋", tone: "ok", node, text: t("activity.clipboardCopied", { name: peerName(node) }) });
+  // Empty: nothing there to copy (or a password it keeps to itself).
+  if (text) addActivity({ icon: "📋", tone: "ok", node, text: t("activity.clipboardCopied", { name: peerName(node) }) });
   return text;
 }
 
@@ -1356,11 +1433,11 @@ export async function sendFolder(node: string, path: string): Promise<number> {
   return unwrap(commands.sendFolder(node, path));
 }
 
-/** Choose a file in the system dialog and send it; false if none was chosen. */
+/** Choose files (one or many) in the system dialog and send them; false if none was chosen. */
 export async function pickAndSendFile(node: string): Promise<boolean> {
-  const path = await commands.pickFile();
-  if (!path) return false;
-  await sendFile(node, path);
+  const paths = await commands.pickFiles();
+  if (paths.length === 0) return false;
+  await sendPaths(node, paths);
   return true;
 }
 
@@ -1607,6 +1684,9 @@ export async function mediaCommand(node: string, action: string, value?: number,
   } else if (cur && action === "volume_set" && value !== undefined) {
     setState("playing", node, "volume", value);
   }
+  // The device only tells when something changed: ask once more shortly, so
+  // a command it couldn't do puts the real state back.
+  if (action !== "session" || cur) setTimeout(() => requestStatus(node).catch(() => {}), 900);
   return true;
 }
 

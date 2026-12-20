@@ -42,44 +42,89 @@ impl FileKv {
         &self.path
     }
 
+    /// The value of `key`. An unreadable store reads as absent (see
+    /// `try_get` to tell the difference).
     pub fn get(&self, key: &str) -> Option<String> {
-        let _guard = self.lock.lock();
-        self.read().remove(key)
+        self.try_get(key).ok().flatten()
     }
 
+    /// Like `get`, but an unreadable or corrupt file is an error rather
+    /// than "no value".
+    pub fn try_get(&self, key: &str) -> std::io::Result<Option<String>> {
+        let _guard = self.lock.lock();
+        Ok(self.read()?.remove(key))
+    }
+
+    /// Refused (`InvalidData`) while the file is corrupt: the bad file is
+    /// kept as `<file>.bak` and never overwritten blindly.
     pub fn set(&self, key: &str, value: &str) -> std::io::Result<()> {
         let _guard = self.lock.lock();
-        let mut map = self.read();
+        let mut map = self.read()?;
         map.insert(key.to_string(), value.to_string());
         self.write(&map)
     }
 
     pub fn remove(&self, key: &str) -> std::io::Result<()> {
         let _guard = self.lock.lock();
-        let mut map = self.read();
+        let mut map = self.read()?;
         if map.remove(key).is_some() {
             self.write(&map)?;
         }
         Ok(())
     }
 
-    /// Missing or unreadable file = empty store (first run, or corrupted by
-    /// something outside our control: start fresh rather than fail).
-    fn read(&self) -> BTreeMap<String, String> {
-        std::fs::read(&self.path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+    /// A missing file is an empty store (first run). Any other failure
+    /// (unreadable, not valid JSON) is an error, and a corrupt file is
+    /// copied to `<file>.bak` first so its contents are never lost.
+    fn read(&self) -> std::io::Result<BTreeMap<String, String>> {
+        let bytes = match std::fs::read(&self.path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+            Err(e) => return Err(e),
+        };
+        serde_json::from_slice(&bytes).map_err(|e| {
+            let bak = self.path.with_extension("json.bak");
+            if !bak.exists() {
+                let _ = std::fs::write(&bak, &bytes);
+            }
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "{} is corrupt (copy kept as .bak): {e}",
+                    self.path.display()
+                ),
+            )
+        })
     }
 
     fn write(&self, map: &BTreeMap<String, String>) -> std::io::Result<()> {
-        if let Some(dir) = self.path.parent() {
+        use std::io::Write;
+        let dir = self.path.parent().filter(|d| !d.as_os_str().is_empty());
+        if let Some(dir) = dir {
             std::fs::create_dir_all(dir)?;
         }
         let bytes = serde_json::to_vec_pretty(map).map_err(std::io::Error::other)?;
         let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, bytes)?;
-        std::fs::rename(&tmp, &self.path)
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp)?;
+        f.write_all(&bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, &self.path)?;
+        // Make the rename itself durable (best effort).
+        #[cfg(unix)]
+        if let Some(dir) = dir {
+            if let Ok(d) = std::fs::File::open(dir) {
+                let _ = d.sync_all();
+            }
+        }
+        Ok(())
     }
 }
 
@@ -123,14 +168,36 @@ mod tests {
     }
 
     #[test]
-    fn corrupted_file_is_treated_as_empty_and_then_repaired() {
+    fn corrupted_file_is_kept_and_not_overwritten() {
         let dir = temp_dir("corrupt");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("session.json"), b"{ not json").unwrap();
         let kv = FileKv::in_dir(&dir);
         assert_eq!(kv.get("k"), None);
-        kv.set("k", "v").unwrap();
-        assert_eq!(kv.get("k").as_deref(), Some("v"));
+        assert!(kv.try_get("k").is_err());
+        assert!(kv.set("k", "v").is_err());
+        assert!(kv.remove("k").is_err());
+        assert_eq!(
+            std::fs::read(dir.join("session.json")).unwrap(),
+            b"{ not json"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("session.json.bak")).unwrap(),
+            b"{ not json"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("mode");
+        FileKv::in_dir(&dir).set("k", "v").unwrap();
+        let mode = std::fs::metadata(dir.join("session.json"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o077, 0);
     }
 
     #[test]

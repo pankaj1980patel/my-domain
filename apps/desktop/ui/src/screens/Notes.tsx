@@ -14,6 +14,8 @@ import {
   addItem,
   bodyBytes,
   checklistCount,
+  clearTicked,
+  removeLine,
   checklistLines,
   deleteNote,
   fromLocalInput,
@@ -39,9 +41,9 @@ import {
 } from "../lib/notes";
 import { Bell, done, snooze, SnoozeButtons } from "../components/NoteReminders";
 import { friendlyError, niceName, timeAgo } from "../lib/words";
-import { Empty, toast } from "../components/ui";
+import { toast } from "../components/ui";
+import { EmptyState } from "../components/EmptyState";
 import { LABEL_COLORS } from "../components/DeviceLabel";
-import { PageHelp } from "../help/HelpLink";
 import { t, type Key } from "../i18n";
 import { ToolTabs, type Tool } from "../components/ToolTabs";
 
@@ -130,16 +132,11 @@ export default function Notes(props: { request?: NoteRequest; onTool?: (tool: To
             {t("notes.title")}
           </h1>
           <p class="muted">{t("notes.subtitle")}</p>
-          {/* Notes are kept on all your devices: a status line, not a button-like chip. */}
-          <p class="small notes-synced tone-green" title={t("notes.syncedHint")}>
-            <Icon name="folder-sync" size={14} />
-            {t("notes.syncedHint")}
-          </p>
         </div>
-        <button class="btn btn-primary btn-sm" onClick={() => show(null)}>
+        <button class="btn btn-primary" onClick={() => show(null)}>
+          <Icon name="plus" size={18} />
           {t("notes.new")}
         </button>
-        <PageHelp topic="notes" />
       </header>
       <ToolTabs selected="notes" onSelect={props.onTool} />
       <div class="notes-layout">
@@ -205,8 +202,8 @@ export default function Notes(props: { request?: NoteRequest; onTool?: (tool: To
                           </span>
                         </Show>
                         <Show when={n.pinned}>
-                          <span class="note-pin" title={t("notes.pinned")} aria-label={t("notes.pinned")}>
-                            ●
+                          <span class="note-pin" title={t("notes.pinned")} aria-label={t("notes.pinned")} role="img">
+                            <Icon name="pin" size={14} />
                           </span>
                         </Show>
                       </span>
@@ -229,9 +226,12 @@ export default function Notes(props: { request?: NoteRequest; onTool?: (tool: To
             when={open()}
             keyed
             fallback={
-              <Empty icon="notes" title={t("notes.pickTitle")}>
-                <p class="muted">{t("notes.pickBody")}</p>
-              </Empty>
+              <EmptyState
+                icon="notes"
+                title={t("notes.pickTitle")}
+                body={t("notes.pickBody")}
+                action={{ label: t("notes.new"), icon: "plus", onClick: () => show(null) }}
+              />
             }
           >
             {(o) => (
@@ -312,7 +312,13 @@ function Editor(props: {
     if (!dirty) return;
     const f = fields();
     // A new note with nothing in it isn't kept.
-    if (!id() && !f.title.trim() && !f.body.trim()) return;
+    if (!id() && !f.title.trim() && !f.body.trim()) {
+      // Not left "unsaved" for good (that would hide edits from other
+      // devices); a reminder on it says what's missing.
+      dirty = false;
+      if (newRemind() != null) setError(t("notes.remind.needText"));
+      return;
+    }
     if (bodyBytes(f.body) > MAX_BODY) return;
     dirty = false;
     setSaving(true);
@@ -428,6 +434,7 @@ function Editor(props: {
         onBlur={() => void save()}
       />
       <div class="note-tools" role="toolbar" aria-label={t("notes.tools")}>
+        <div class="note-tool-group" role="group">
         <button
           class="btn btn-ghost btn-sm"
           aria-pressed={pinned()}
@@ -436,6 +443,7 @@ function Editor(props: {
             now();
           }}
         >
+          <Icon name="pin" size={16} />
           {pinned() ? t("notes.unpin") : t("notes.pin")}
         </button>
         <button
@@ -447,8 +455,10 @@ function Editor(props: {
             now();
           }}
         >
+          <Icon name="list" size={16} />
           {t("notes.checklist")}
         </button>
+        </div>
         <div class="note-colors" role="radiogroup" aria-label={t("notes.color")}>
           <button
             class="label-swatch label-swatch-none note-swatch"
@@ -483,7 +493,9 @@ function Editor(props: {
         <Show when={note()}>
           {(n) => (
             <button
-              class="btn btn-ghost btn-sm note-delete"
+              class="btn btn-ghost btn-sm btn-danger-ghost note-delete"
+              aria-label={t("notes.delete")}
+              title={t("notes.delete")}
               onClick={() => {
                 // What's on screen is what Undo brings back; nothing is
                 // saved on the way out.
@@ -493,6 +505,7 @@ function Editor(props: {
                 props.onDelete(last);
               }}
             >
+              <Icon name="remove" size={16} />
               {t("notes.delete")}
             </button>
           )}
@@ -511,6 +524,26 @@ function Editor(props: {
           if (n) void save().then(() => snooze(n, s));
         }}
       />
+      <Show when={checklist()}>
+        <div class="row note-list-tools">
+          <button class="btn btn-ghost btn-sm note-as-text" onClick={() => setAsText(!asText())}>
+            <Icon name={asText() ? "list" : "edit"} size={16} />
+            {asText() ? t("notes.asList") : t("notes.asText")}
+          </button>
+          <Show when={!asText() && checklistCount(body())[0] > 0}>
+            <button
+              class="btn btn-ghost btn-sm"
+              onClick={() => {
+                setBody(clearTicked(body()));
+                now();
+              }}
+            >
+              <Icon name="remove" size={16} />
+              {t("notes.clearTicked")}
+            </button>
+          </Show>
+        </div>
+      </Show>
       <Show
         when={checklist() && !asText()}
         fallback={
@@ -536,6 +569,18 @@ function Editor(props: {
                     <input type="checkbox" checked={l.checked} onChange={() => toggle(i())} />
                     <span>{l.text}</span>
                   </label>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm btn-icon note-check-remove"
+                    aria-label={t("notes.removeItem", { text: l.text })}
+                    title={t("notes.removeItem", { text: l.text })}
+                    onClick={() => {
+                      setBody(removeLine(body(), i()));
+                      now();
+                    }}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
                 </li>
               </Show>
             )}
@@ -553,11 +598,6 @@ function Editor(props: {
             {t("notes.add")}
           </button>
         </form>
-      </Show>
-      <Show when={checklist()}>
-        <button class="btn btn-ghost btn-sm note-as-text" onClick={() => setAsText(!asText())}>
-          {asText() ? t("notes.asList") : t("notes.asText")}
-        </button>
       </Show>
       <Show when={checklist() && asText()}>
         <p class="muted small">{t("notes.checklistHint")}</p>

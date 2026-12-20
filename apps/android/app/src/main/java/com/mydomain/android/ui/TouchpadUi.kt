@@ -12,6 +12,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -130,6 +132,7 @@ fun TouchpadTile(node: String, status: DeviceStatus) {
             when (status.inputNeeds) {
                 "accessibility" -> stringResource(R.string.touchpad_needs_accessibility)
                 "display" -> stringResource(R.string.touchpad_needs_display)
+                "wayland_input" -> stringResource(R.string.touchpad_needs_wayland)
                 else -> stringResource(R.string.touchpad_body)
             }
         )
@@ -271,6 +274,16 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
         )
     }
     val needs = @Composable {
+        // Moving the pointer and typing do nothing without these.
+        status?.inputNeeds?.let { why ->
+            Muted(
+                when (why) {
+                    "accessibility" -> stringResource(R.string.touchpad_needs_accessibility)
+                    "wayland_input" -> stringResource(R.string.touchpad_needs_wayland)
+                    else -> stringResource(R.string.touchpad_needs_display)
+                }
+            )
+        }
         if (shares) status?.screenNeeds?.let { needs ->
             Muted(
                 when (needs) {
@@ -373,7 +386,13 @@ private fun ToolRow(
     onRotate: () -> Unit,
 ) {
     val (bw, bh) = padSize
-    Row(modifier, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+    // The tools scroll sideways on a narrow phone; Done always stays in view.
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         if (hasPicture) {
             IconButton(modifier = Modifier.size(TOOL), onClick = { onZoom(zoom.zoomTo(zoom.scale / PicZoom.STEP, bw / 2, bh / 2, bw, bh)) }, enabled = zoom.scale > 1f) {
                 LIcon(R.drawable.ic_lucide_minus, tint = if (zoom.scale > 1f) T.text else T.text3, size = 22.dp, description = stringResource(R.string.touchpad_zoom_out))
@@ -394,6 +413,7 @@ private fun ToolRow(
             IconButton(onHide, Modifier.size(TOOL)) {
                 LIcon(R.drawable.ic_lucide_chevron_up, tint = T.text, size = 22.dp, description = stringResource(R.string.touchpad_controls_hide))
             }
+        }
         }
         IconButton(onDone, Modifier.size(TOOL)) {
             LIcon(R.drawable.ic_lucide_x, tint = T.text, size = 22.dp, description = stringResource(R.string.touchpad_shrink))
@@ -467,7 +487,7 @@ private fun SpeedSlider(label: String, value: Float, range: ClosedFloatingPointR
 /** An icon that's on or off (filled when on). */
 @Composable
 private fun Toggle(icon: Int, description: String, on: Boolean, onClick: () -> Unit) {
-    val state = if (on) "on" else "off"
+    val state = stringResource(if (on) R.string.state_on else R.string.state_off)
     IconButton(
         onClick,
         Modifier

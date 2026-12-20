@@ -44,6 +44,9 @@ export default function DropToSend(props: { node: string }) {
       else if (p.type === "leave") setOver(false);
       else if (p.type === "drop") {
         setOver(false);
+        // Over the Browse card (when it can upload): that card puts them in its folder.
+        const r = window.devicePixelRatio || 1;
+        if (document.elementFromPoint(p.position.x / r, p.position.y / r)?.closest("[data-browse-drop]")) return;
         if (p.paths.length) sendAll(p.paths);
       }
     });

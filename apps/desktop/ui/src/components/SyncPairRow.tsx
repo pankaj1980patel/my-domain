@@ -18,6 +18,7 @@ import { foundId, isFound } from "../lib/search";
 import { friendlyError, timeAgo } from "../lib/words";
 import { toast } from "./ui";
 import { t, tn, type Key } from "../i18n";
+import { Icon, type IconName } from "./Icon";
 
 const MODE_KEYS: Record<string, Key> = {
   both: "sync.mode.both",
@@ -49,6 +50,31 @@ function stateLine(p: SyncPair): string {
       return t("sync.state.inSync");
   }
 }
+
+/** The short word in the badge (the long line goes in the tooltip). */
+function badgeText(p: SyncPair): string {
+  const name = peerName(p.peer);
+  switch (p.state) {
+    case "error":
+      return t("sync.badge.error");
+    case "pending":
+      return t("sync.badge.pending", { name });
+    case "waiting":
+      return t("sync.badge.waiting", { name });
+    default:
+      return stateLine(p);
+  }
+}
+
+const BADGE_ICON: Record<string, IconName> = {
+  in_sync: "ok",
+  syncing: "refresh",
+  paused: "pause",
+  pending: "clock",
+  invited: "clock",
+  waiting: "link-offline",
+  error: "alert",
+};
 
 export function SyncPairRow(props: { pair: SyncPair; showDevice?: boolean }) {
   const [busy, setBusy] = createSignal(false);
@@ -85,12 +111,26 @@ export function SyncPairRow(props: { pair: SyncPair; showDevice?: boolean }) {
       class="sync-pair"
       id={foundId("folders", p().id)}
       tabIndex={-1}
-      classList={{ "sync-pair-problem": p().state === "error", "found-target": isFound("folders", p().id) }}
+      aria-label={t("sync.aria", { folder: p().name, state: stateLine(p()) })}
+      classList={{
+        "sync-pair-problem": p().state === "error",
+        "sync-pair-invited": p().state === "invited",
+        "found-target": isFound("folders", p().id),
+      }}
     >
       <div class="sync-pair-head">
-        <strong class="sync-pair-name">{p().name}</strong>
-        <span class={`sync-badge sync-badge-${p().state}`}>{stateLine(p())}</span>
+        <strong class="sync-pair-name" title={p().name}>{p().name}</strong>
+        <span class={`sync-badge sync-badge-${p().state}`} title={stateLine(p())}>
+          <Icon name={BADGE_ICON[p().state] ?? "ok"} />
+          <span class="sync-badge-text">{badgeText(p())}</span>
+        </span>
       </div>
+      <Show when={p().state === "error" && p().error}>
+        <p class="small sync-pair-error">{p().error}</p>
+      </Show>
+      <Show when={p().state === "waiting"}>
+        <p class="muted small">{t("sync.waitingHint", { name: name() })}</p>
+      </Show>
       <Show
         when={p().state === "invited"}
         fallback={
@@ -101,11 +141,21 @@ export function SyncPairRow(props: { pair: SyncPair; showDevice?: boolean }) {
             <p class="muted small">
               {modeLabel(p().mode)}
               <Show when={p().files > 0}> · {tn("sync.files", p().files)}</Show>
-              <Show when={p().conflicts > 0}> · {tn("sync.conflicts", p().conflicts)}</Show>
-              <Show when={p().skipped > 0}> · {tn("sync.skipped", p().skipped)}</Show>
+              <Show when={p().conflicts > 0}>
+                {" · "}
+                <span class="sync-note" title={t("sync.conflictsHint")}>
+                  {tn("sync.conflicts", p().conflicts)}
+                </span>
+              </Show>
+              <Show when={p().skipped > 0}>
+                {" · "}
+                <span class="sync-note" title={t("sync.skippedHint")}>
+                  {tn("sync.skipped", p().skipped)}
+                </span>
+              </Show>
               <Show when={p().renamed > 0}>
                 {" · "}
-                <span title={t("sync.renamedHint")}>{tn("sync.renamed", p().renamed)}</span>
+                <span class="sync-note" title={t("sync.renamedHint")}>{tn("sync.renamed", p().renamed)}</span>
               </Show>
               <Show when={(p().last_synced ?? 0) > 0}> · {t("sync.lastSynced", { when: timeAgo((p().last_synced ?? 0) * 1000) })}</Show>
             </p>
@@ -121,9 +171,11 @@ export function SyncPairRow(props: { pair: SyncPair; showDevice?: boolean }) {
             <p class="small">{t("sync.removeConfirm", { folder: p().name, name: name() })}</p>
             <div class="row">
               <button class="btn btn-ghost btn-sm sync-remove" disabled={busy()} onClick={remove}>
+                <Icon name="remove" />
                 {t("sync.remove")}
               </button>
               <button class="btn btn-ghost btn-sm" onClick={() => setConfirming(false)}>
+                <Icon name="close" />
                 {t("sync.cancel")}
               </button>
             </div>
@@ -141,29 +193,38 @@ export function SyncPairRow(props: { pair: SyncPair; showDevice?: boolean }) {
                     disabled={busy()}
                     onClick={run(() => syncPause(p().id, !p().paused))}
                   >
+                    <Icon name={p().paused ? "play" : "pause"} />
                     {p().paused ? t("sync.resume") : t("sync.pause")}
                   </button>
-                  <button
-                    class="btn btn-ghost btn-sm"
-                    disabled={busy() || p().paused}
-                    onClick={run(() => syncNow(p().id), t("sync.nowStarted"))}
-                  >
-                    {t("sync.now")}
-                  </button>
+                  <Show when={!p().paused}>
+                    <button
+                      class="btn btn-ghost btn-sm"
+                      disabled={busy()}
+                      title={p().state === "waiting" ? stateLine(p()) : undefined}
+                      onClick={run(() => syncNow(p().id), t("sync.nowStarted"))}
+                    >
+                      <Icon name="refresh" />
+                      {t("sync.now")}
+                    </button>
+                  </Show>
                   <button class="btn btn-ghost btn-sm" disabled={busy()} onClick={run(() => syncOpenFolder(p().id))}>
+                    <Icon name="folder-open" />
                     {t("sync.open")}
                   </button>
                 </Show>
-                <button class="btn btn-ghost btn-sm" disabled={busy()} onClick={() => setConfirming(true)}>
+                <button class="btn btn-ghost btn-sm sync-remove" disabled={busy()} onClick={() => setConfirming(true)}>
+                  <Icon name="remove" />
                   {t("sync.remove")}
                 </button>
               </>
             }
           >
             <button class="btn btn-primary btn-sm" disabled={busy()} onClick={accept}>
+              <Icon name="check" />
               {t("sync.accept")}
             </button>
             <button class="btn btn-ghost btn-sm" disabled={busy()} onClick={remove}>
+              <Icon name="close" />
               {t("sync.decline")}
             </button>
           </Show>

@@ -36,6 +36,11 @@ export default function CommandsTile(props: { node: string }) {
     try {
       const via = await runAction(props.node, "run", { id });
       toast(via === "queued" ? t("run.queued", { name: name() }) : t("run.asked", { name: name(), what }));
+      // Not reachable: it runs when it is back, so there's no answer to wait for.
+      if (via === "queued") {
+        stop();
+        return;
+      }
     } catch (e) {
       toast(friendlyError(e), "error");
       stop();
@@ -61,6 +66,9 @@ export default function CommandsTile(props: { node: string }) {
     <article class="tile">
       <h2>{t("run.title")}</h2>
       <p class="muted small">{t("run.hint", { name: name() })}</p>
+      <Show when={!(st()?.commands ?? []).length}>
+        <p class="muted small">{t("run.none", { name: name() })}</p>
+      </Show>
       <ul class="commands-list">
         <For each={st()?.commands ?? []}>
           {(c) => (

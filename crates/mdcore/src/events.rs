@@ -32,6 +32,8 @@ pub enum CoreEvent {
     MessageReceived(IncomingMessage),
     /// A peer acknowledged chat message `id` (it arrived).
     MessageDelivered { node_id: String, id: String },
+    /// Chat message `id` will never be sent (waited too long, or too large).
+    MessageExpired { node_id: String, id: String },
     /// A WebSocket connection to a peer was established.
     WsConnected { node_id: String },
     /// A WebSocket connection to a peer closed.
@@ -711,6 +713,7 @@ impl CoreEvent {
             CoreEvent::PeersUpdated { .. } => "peers-updated",
             CoreEvent::MessageReceived(_) => "message-received",
             CoreEvent::MessageDelivered { .. } => "message-delivered",
+            CoreEvent::MessageExpired { .. } => "message-expired",
             CoreEvent::WsConnected { .. } => "ws-connected",
             CoreEvent::WsDisconnected { .. } => "ws-disconnected",
             CoreEvent::PeerConnected { .. } => "peer-connected",

@@ -54,8 +54,14 @@ const IDLE: Duration = Duration::from_secs(5);
 const ASK_FOR: Duration = Duration::from_secs(90);
 /// Who listens: looked at this often, not every frame.
 const CHECK: Duration = Duration::from_millis(500);
-/// Frames waiting to go out at most (a second): more are dropped.
-const QUEUE: usize = 50;
+/// Frames waiting to go out at most (120 ms): more are dropped. (The sender
+/// thread also cuts a backlog of more than `BACKLOG` to the newest `KEEP`,
+/// so a burst never becomes a standing delay.)
+const QUEUE: usize = 6;
+/// More than this many frames waiting: stale, skip to the newest `KEEP`.
+const BACKLOG: usize = 3;
+/// Frames kept when skipping.
+const KEEP: usize = 2;
 
 // --- the pure part: captured samples to frames ---
 
@@ -112,6 +118,9 @@ pub struct Encoder {
     pos: f64,
     /// Output samples (interleaved) not yet a whole frame.
     pending: Vec<i16>,
+    /// Going down in rate: the last input frames, averaged (a box low-pass
+    /// before dropping samples, so highs don't fold back as noise).
+    taps: std::collections::VecDeque<[f32; 2]>,
 }
 
 impl Encoder {
@@ -123,6 +132,7 @@ impl Encoder {
             prev: None,
             pos: 0.0,
             pending: Vec::new(),
+            taps: std::collections::VecDeque::new(),
         }
     }
 
@@ -142,6 +152,7 @@ impl Encoder {
             self.in_channels = channels;
             self.prev = None;
             self.pos = 0.0;
+            self.taps.clear();
         }
     }
 
@@ -151,6 +162,7 @@ impl Encoder {
             self.out_rate = rate;
             self.pending.clear();
             self.pos = 0.0;
+            self.taps.clear();
         }
     }
 
@@ -170,12 +182,28 @@ impl Encoder {
         };
         let mut frames: Vec<[f32; 2]> = Vec::with_capacity(samples.len() / ch + 1);
         frames.extend(self.prev);
-        frames.extend(samples.chunks_exact(ch).map(stereo));
+        let step = f64::from(self.in_rate) / f64::from(self.out_rate);
+        let ntaps = if step >= 1.5 { step.round() as usize } else { 1 };
+        for f in samples.chunks_exact(ch).map(stereo) {
+            if ntaps > 1 {
+                if self.taps.len() == ntaps {
+                    self.taps.pop_front();
+                }
+                self.taps.push_back(f);
+                let n = self.taps.len() as f32;
+                let sum = self
+                    .taps
+                    .iter()
+                    .fold([0.0f32; 2], |a, t| [a[0] + t[0], a[1] + t[1]]);
+                frames.push([sum[0] / n, sum[1] / n]);
+            } else {
+                frames.push(f);
+            }
+        }
         if frames.len() < 2 {
             self.prev = frames.last().copied();
             return Vec::new();
         }
-        let step = f64::from(self.in_rate) / f64::from(self.out_rate);
         let to_i16 = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0).round() as i16;
         while self.pos + 1.0 < frames.len() as f64 {
             let i = self.pos as usize;
@@ -292,6 +320,8 @@ struct State {
     stop: Option<Arc<AtomicBool>>,
     feed: Option<Arc<Feed>>,
     error: Option<String>,
+    /// The phone `error` is about (`None`: all of them).
+    error_node: Option<String>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -300,6 +330,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     stop: None,
     feed: None,
     error: None,
+    error_node: None,
 });
 /// One start at a time (two phones' listens can come together).
 static STARTING: Mutex<()> = Mutex::new(());
@@ -321,8 +352,12 @@ pub struct ComputerAudioStatus {
     pub asked: Vec<String>,
     /// Of `playing_to`, those it goes to over Bluetooth now (the badge).
     pub via_bluetooth: Vec<String>,
-    /// Why it stopped or couldn't start, if it did.
+    /// Why it stopped or couldn't start, if it did: a short code
+    /// ("declined", "no_answer", "stopped_listening", "link_lost") the
+    /// window words, or plain text from the system.
     pub error: Option<String>,
+    /// The phone `error` is about; none: every phone's tile shows it.
+    pub error_node: Option<String>,
 }
 
 fn status() -> ComputerAudioStatus {
@@ -334,6 +369,7 @@ fn status() -> ComputerAudioStatus {
         playing_to: s.targets.keys().cloned().collect(),
         asked: s.asked.keys().cloned().collect(),
         error: s.error.clone(),
+        error_node: s.error_node.clone(),
         via_bluetooth: Vec::new(),
     }
 }
@@ -430,11 +466,37 @@ fn offer(app: &AppHandle, node: &str) -> Result<(), String> {
     {
         let mut s = state();
         s.error = None;
+        s.error_node = None;
         if !s.targets.contains_key(node) {
             s.asked.insert(node.to_string(), Instant::now());
         }
     }
     emit(app);
+    // Nobody tapped in time: drop the ask, cancel it on the phone too
+    // (its "wants to play" notice), and say so.
+    let (app2, node2) = (app.clone(), node.to_string());
+    std::thread::spawn(move || {
+        std::thread::sleep(ASK_FOR + Duration::from_secs(1));
+        let expired = {
+            let mut s = state();
+            let old = s
+                .asked
+                .get(&node2)
+                .is_some_and(|at| at.elapsed() >= ASK_FOR);
+            if old {
+                s.asked.remove(&node2);
+                s.error = Some("no_answer".into());
+                s.error_node = Some(node2.clone());
+            }
+            old
+        };
+        if expired {
+            if let Some(engine) = app2.try_state::<Eng>() {
+                let _ = engine.audio_offer(&node2, false);
+            }
+            emit(&app2);
+        }
+    });
     Ok(())
 }
 
@@ -444,7 +506,11 @@ pub fn on_listen(app: &AppHandle, from: &str, on: bool) {
     if !on {
         let none_left = {
             let mut s = state();
-            s.asked.remove(from);
+            // Its "no" to our ask: say so on its tile.
+            if s.asked.remove(from).is_some() && !s.targets.contains_key(from) {
+                s.error = Some("declined".into());
+                s.error_node = Some(from.to_string());
+            }
             s.targets.remove(from);
             update_rate(&s);
             s.targets.is_empty()
@@ -474,6 +540,7 @@ pub fn on_listen(app: &AppHandle, from: &str, on: bool) {
                 let mut s = state();
                 s.asked.remove(from);
                 s.error = Some(e.clone());
+                s.error_node = Some(from.to_string());
             }
             crate::notify::post_always(
                 app,
@@ -513,6 +580,7 @@ fn start_to(app: &AppHandle, node: &str) -> Result<bool, String> {
         let mut s = state();
         s.asked.remove(node);
         s.error = None;
+        s.error_node = None;
         s.targets.insert(node.to_string(), rate);
         update_rate(&s);
     }
@@ -571,6 +639,7 @@ fn stop_all(app: &AppHandle, tell: bool, why: Option<String>) {
         s.asked.clear();
         if why.is_some() {
             s.error = why;
+            s.error_node = None;
         }
         nodes
     };
@@ -618,6 +687,8 @@ pub fn on_disconnected(app: &AppHandle, node: &str) {
         let mut s = state();
         s.targets.remove(node);
         s.asked.remove(node);
+        s.error = Some("link_lost".into());
+        s.error_node = Some(node.to_string());
         update_rate(&s);
         s.targets.is_empty()
     };
@@ -670,7 +741,7 @@ fn run(
             if !listening.is_empty() {
                 last_heard = now;
             } else if now.duration_since(began) > GRACE && now.duration_since(last_heard) > IDLE {
-                why = Some("The phone stopped listening.".into());
+                why = Some("stopped_listening".into());
                 break;
             }
             if let Some(f) = feed.failed.lock().ok().and_then(|f| f.clone()) {
@@ -678,23 +749,31 @@ fn run(
                 break;
             }
         }
-        let Ok((rate, pcm)) = got else {
+        let Ok(first) = got else {
+            // Nothing captured for 100 ms (some captures stay quiet while
+            // nothing plays): send silence on the clock, so the phone
+            // sees the sound is still there and doesn't give up.
+            if !listening.is_empty() && !stop.load(Ordering::Relaxed) {
+                let rate = feed.out_rate.load(Ordering::Relaxed);
+                let frame = vec![0u8; (rate * FRAME_MS / 1000) as usize * 4];
+                for _ in 0..(100 / FRAME_MS).max(1) {
+                    send_paced(app, &mut pacer, &frames, &frame, rate, &listening);
+                }
+            }
             continue;
         };
+        // A backlog is delay that never goes away: keep the newest few.
+        let mut backlog = vec![first];
+        backlog.extend(frames.try_iter());
+        if backlog.len() > BACKLOG {
+            backlog.drain(..backlog.len() - KEEP);
+        }
         if listening.is_empty() {
             continue;
         }
-        // One frame every 20 ms, not in the capture's bursts.
-        let due = pacer.due(Instant::now());
-        let wait = due.saturating_duration_since(Instant::now());
-        if !wait.is_zero() {
-            std::thread::sleep(wait);
+        for (rate, pcm) in backlog {
+            send_paced(app, &mut pacer, &frames, &pcm, rate, &listening);
         }
-        if let Some(engine) = app.try_state::<Eng>() {
-            let _ = engine.audio_frame_to(&pcm, rate, 2, &listening);
-        }
-        crate::mute_here::heard(app, &pcm);
-        pacer.sent();
     }
     drop(capture);
     // Ended by itself (not by Stop): tell the phones and the window.
@@ -705,6 +784,34 @@ fn run(
             stop_all(app, true, why);
         }
     }
+}
+
+/// Send one frame at the pacer's time; if the pacer started over (the
+/// capture stalled or ran fast), what's queued is stale: drop it.
+fn send_paced(
+    app: &AppHandle,
+    pacer: &mut Pacer,
+    frames: &Receiver<(u32, Vec<u8>)>,
+    pcm: &[u8],
+    rate: u32,
+    listening: &[String],
+) {
+    {
+        let before = pacer.sent;
+        let due = pacer.due(Instant::now());
+        if before > 0 && pacer.sent == 0 {
+            while frames.try_recv().is_ok() {}
+        }
+        let wait = due.saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            std::thread::sleep(wait);
+        }
+    }
+    if let Some(engine) = app.try_state::<Eng>() {
+        let _ = engine.audio_frame_to(pcm, rate, 2, listening);
+    }
+    crate::mute_here::heard(app, pcm);
+    pacer.sent();
 }
 
 /// A capture running; dropping it stops it (held only for that).
@@ -1097,12 +1204,17 @@ mod mac {
         stream: Retained<AnyObject>,
         _handler: Retained<AnyObject>,
         queue: *mut AnyObject,
+        /// The feed this capture fills: Drop clears the slot only if it
+        /// still holds this one (a newer capture may have taken it).
+        feed: Arc<Feed>,
     }
 
     impl Drop for Capture {
         fn drop(&mut self) {
             if let Ok(mut f) = FEED.lock() {
-                *f = None;
+                if f.as_ref().is_some_and(|c| Arc::ptr_eq(c, &self.feed)) {
+                    *f = None;
+                }
             }
             let done = RcBlock::new(|_error: *mut AnyObject| {});
             // SAFETY: -[SCStream stopCaptureWithCompletionHandler:].
@@ -1212,12 +1324,13 @@ mod mac {
             }
         }
         if let Ok(mut f) = FEED.lock() {
-            *f = Some(feed);
+            *f = Some(feed.clone());
         }
         let capture = Capture {
             stream,
             _handler: handler,
             queue,
+            feed,
         };
 
         let (tx, rx) = channel::<Option<String>>();

@@ -159,6 +159,10 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- The health-check alarm's target: ours only (ServiceKeeper.schedule). -->
+        <receiver
+            android:name=".ServiceKeeperAlarmReceiver"
+            android:exported="false" />
 
         <!-- The ring notification's Stop action / dismissal (find my phone). -->
         <receiver
@@ -480,8 +484,9 @@
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <!-- Reads the clipboard for a moment once it has focus (ClipSync.kt).
-             Exported so Shizuku's `am start` can open it from the background;
-             it only sends the clipboard to your own devices, when sync is on. -->
+             Exported so Shizuku's `am start` (shell) can open it from the
+             background; it does nothing unless the intent carries this
+             install's secret nonce (ClipSync.kt), and is rate limited. -->
         <activity
             android:name=".ClipReadActivity"
             android:excludeFromRecents="true"

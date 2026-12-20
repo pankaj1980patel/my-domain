@@ -84,12 +84,26 @@ impl<P: Platform> ControlHandler<P> for ClipboardHandler {
                 let requester = msg.sender();
                 if !requester.is_empty() {
                     let me = ctx.identity.lock().node_id.clone();
-                    // A password on the clipboard isn't handed out.
+                    // A password on the clipboard isn't handed out. With
+                    // the watcher running, its verdict from when the text
+                    // was copied counts (the app in front now may not be
+                    // the one copied from); else it's judged now.
                     let current = ctx
                         .platform
                         .clipboard()
-                        .filter(|c| !c.keep_private())
-                        .and_then(|c| c.get())
+                        .and_then(|c| {
+                            let text = c.get()?;
+                            let judged = ctx.clip_private.lock().clone();
+                            let private = match judged {
+                                Some((t, p))
+                                    if t == text && ctx.clip_active.load(Ordering::Relaxed) =>
+                                {
+                                    p
+                                }
+                                _ => c.keep_private(),
+                            };
+                            (!private).then_some(text)
+                        })
                         .unwrap_or_default();
                     let resp = serde_json::json!({
                         "type": "clipboard_response",

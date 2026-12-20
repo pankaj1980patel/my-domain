@@ -286,7 +286,7 @@
     <string name="settings_language_hint">my-domain તમારા ફોનની ભાષા વાપરે છે, જો તે ઉપલબ્ધ હોય. ફક્ત આ ઍપ માટે બીજી ભાષા વાપરવા, અહીં પસંદ કરો.</string>
     <string name="settings_language_hint_old">my-domain તમારા ફોનની ભાષા વાપરે છે, જો તે ઉપલબ્ધ હોય. મદદના વિષયો હાલ અંગ્રેજીમાં છે.</string>
     <!-- Themes: the brand kit's five palettes (docs/design/theme.md) -->
-    <string name="theme_cosmic_blue_desc">બ્રાન્ડનો દેખાવ: ઘેરો નેવી, ચમકતો વાદળી</string>
+    <string name="theme_cosmic_blue_desc">સૌમ્ય ચારકોલ, આંખોને આરામદાયક</string>
     <string name="theme_light_desc">તેજસ્વી અને હળવું</string>
 
     <!-- Connection status (core/Words.kt) -->

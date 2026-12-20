@@ -58,7 +58,7 @@ fun TvDevicesScreen(onOpen: (String) -> Unit, onAdd: () -> Unit) {
     val all = sortedPeers()
     val online = all.filter { isOnline(it) }
     val offline = all.filter { !isOnline(it) }
-    val list = when (filter) {
+    val list = when (if (all.size > 6) filter else "all") {
         "online" -> online
         "offline" -> offline
         else -> all
@@ -70,7 +70,8 @@ fun TvDevicesScreen(onOpen: (String) -> Unit, onAdd: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        // The filter only earns its place with a long list (as on the phone).
+        if (all.size > 6) item(span = { GridItemSpan(maxLineSpan) }) {
             Pills(
                 listOf(
                     Pill("all", stringResource(R.string.devices_all, all.size)),

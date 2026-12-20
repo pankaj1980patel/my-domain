@@ -22,16 +22,19 @@ body {
   background-color: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
-/* The sky: a fixed layer of its own (not background-attachment: fixed, which
-   repaints the whole image on every scroll frame). */
+/* Graphite: a solid canvas behind content. The galaxy is a decorative hero
+   and shows only behind the sign-in screen (--hero-image, dark theme). */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: var(--bg-glow), linear-gradient(var(--bg-veil), var(--bg-veil)), var(--bg-image);
-  background-size: auto, auto, cover;
+  background: none;
+}
+body:has(.signin)::before {
+  background-image: linear-gradient(var(--bg-veil), var(--bg-veil)), var(--hero-image);
+  background-size: auto, cover;
   background-position: center;
   background-repeat: no-repeat;
 }
@@ -1129,8 +1132,8 @@ input[type="checkbox"][role="switch"]:checked::after {
   margin-left: 6px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: #e5484d;
-  color: #fff;
+  background: var(--red);
+  color: var(--canvas);
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -4412,7 +4415,7 @@ html.qp-window body {
 .links-map-page .tone-lan { --map-tone: var(--success); }
 .links-map-page .tone-direct { --map-tone: var(--accent); }
 .links-map-page .tone-relay { --map-tone: var(--warning); }
-.links-map-page .tone-ble { --map-tone: #a78bfa; }
+.links-map-page .tone-ble { --map-tone: var(--purple); }
 .links-map-page .tone-none { --map-tone: var(--text-3); }
 .map-wrap {
   display: grid;
@@ -7805,7 +7808,7 @@ html.kvm-window body {
   border-color: var(--btn-secondary-border);
 }
 [data-theme="light"] .home-actions .btn-soft {
-  background: #e7f0ff;
+  background: var(--surface-raised);
 }
 
 /* --- Overview (OV-4, OV-5, OV-7) ------------------------------------------- */
@@ -8946,7 +8949,7 @@ html.kvm-window body {
   border-color: var(--btn-secondary-border);
 }
 [data-theme="light"] .home-actions .btn-soft {
-  background: #e7f0ff;
+  background: var(--surface-raised);
 }
 
 /* --- Overview (OV-4, OV-5, OV-7) ------------------------------------------- */
@@ -10538,14 +10541,16 @@ html.kvm-window body {
   gap: var(--s-2);
   font-size: var(--text-xs);
   color: var(--text-3);
-  white-space: nowrap;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 45%;
 }
 .hist-mute {
-  opacity: 0;
-  transition: opacity 0.12s ease;
+  opacity: 0.75;
+  gap: var(--s-1);
 }
-.hist-row:hover .hist-mute,
-.hist-row:focus-within .hist-mute {
+.hist-mute:hover,
+.hist-mute:focus-visible {
   opacity: 1;
 }
 .history-day + .history-day {
@@ -10990,7 +10995,7 @@ html.kvm-window body {
 
 /* Hairlines are neutral grey (tokens --border/--rule): the sidebar's edge
    and its group dividers read as clear lines, like the cards'. */
-:root:not([data-theme]), [data-theme="cosmic-blue"] { --rule: rgba(255, 255, 255, 0.09); }
+:root:not([data-theme]), [data-theme="cosmic-blue"] { --rule: var(--divider); }
 .sidebar { border-right-color: var(--border-strong); }
 .nav-divider { border-top-color: var(--border); }
 
@@ -11180,108 +11185,92 @@ select:hover:not(:disabled) {
 input:not([type="checkbox"]):focus-visible,
 select:focus-visible,
 textarea:focus-visible { outline: none; }
-/* Cosmic Blue: the values the user picked (sampled from the web view). */
+/* Graphite: fields focus with the accent edge; inputs use --input. */
 :root:not([data-theme]),
-[data-theme="cosmic-blue"] {
-  --focus-edge: #25708d;
-  --focus-halo: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+[data-theme="cosmic-blue"],
+[data-theme="light"] {
+  --focus-edge: var(--accent);
+  --focus-halo: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
-:root:not([data-theme]) :is(input:not([type="checkbox"]), select, textarea):focus,
-[data-theme="cosmic-blue"] :is(input:not([type="checkbox"]), select, textarea):focus {
-  background-color: #0a0f1c;
+:is(input:not([type="checkbox"]), select, textarea):focus {
+  background-color: var(--input);
 }
 
-/* --- Liquid glass (Cosmic Blue: the --glass-* tokens; other themes leave
-   them unset and keep their look) ------------------------------------------ */
+/* Solid surfaces: no glass. Cards and sidebar carry no blur. */
 .sidebar,
 .signin-card,
 .device-card,
 .tile,
 .activity,
-.empty {
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate, 100%));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate, 100%));
-}
-.tile,
-.device-card {
-  box-shadow: var(--glass-shadow, none);
-}
-.shell > .sidebar {
-  -webkit-backdrop-filter: blur(var(--glass-blur-strong, var(--glass-blur))) saturate(var(--glass-saturate, 100%));
-  backdrop-filter: blur(var(--glass-blur-strong, var(--glass-blur))) saturate(var(--glass-saturate, 100%));
-  background: var(--glass-sidebar, var(--surface));
-}
-/* The hover border sits over the glass edge (keeps its highlight). */
-.tile:hover,
-.device-card:hover {
-  box-shadow: var(--glass-shadow, none);
-}
-.home-card.chosen,
-.home-row.chosen {
-  box-shadow: var(--glass-shadow, none), 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
-}
-
-/* Messages as glass: mine a blue glass drop, theirs clear glass. */
-:root:not([data-theme]) .bubble,
-[data-theme="cosmic-blue"] .bubble {
-  /* No backdrop blur per bubble (dozens of layers); the fills below carry the look. */
+.empty,
+.shell > .sidebar,
+.palette {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-:root:not([data-theme]) .bubble-out,
-[data-theme="cosmic-blue"] .bubble-out {
-  background: linear-gradient(180deg, rgba(64, 118, 255, 0.62), rgba(30, 72, 210, 0.56));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 4px 14px rgba(20, 60, 200, 0.22);
+.tile,
+.device-card {
+  box-shadow: var(--shadow);
 }
-:root:not([data-theme]) .bubble-in,
-[data-theme="cosmic-blue"] .bubble-in {
-  background: rgba(255, 255, 255, 0.07);
-  border-color: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+.shell > .sidebar {
+  background: var(--sidebar);
 }
-/* The message field and the send button: clear glass too. */
-:root:not([data-theme]) .composer :is(input, textarea),
-[data-theme="cosmic-blue"] .composer :is(input, textarea) {
-  background-color: rgba(255, 255, 255, 0.04);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+.tile:hover,
+.device-card:hover {
+  box-shadow: var(--shadow);
 }
-:root:not([data-theme]) .composer :is(input, textarea):focus,
-[data-theme="cosmic-blue"] .composer :is(input, textarea):focus {
-  box-shadow: var(--focus-halo);
-}
-/* Message bubbles, calmer: an even, slightly see-through blue with a
-   hairline of sheen on top; no two-tone gradient, lip or glow. */
-:root:not([data-theme]) .bubble-out,
-[data-theme="cosmic-blue"] .bubble-out {
-  background: rgba(40, 94, 228, 0.8);
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
-}
-:root:not([data-theme]) .bubble-in,
-[data-theme="cosmic-blue"] .bubble-in {
-  background: rgba(255, 255, 255, 0.075);
-  border-color: transparent;
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+.home-card.chosen,
+.home-row.chosen {
+  box-shadow: var(--shadow), 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-/* --- Glass controls: buttons that stand off the card ------------------------
-   On the liquid-glass cards a dark button fill sinks into the card behind it.
-   As on Apple's glass: a light frosted pane (white ~9 %) with a hairline
-   edge, a touch lighter on hover. Same rule as the Android app (controlFill). */
-:root:not([data-theme]) :is(.btn-soft, .btn-ghost, .key-btn),
-[data-theme="cosmic-blue"] :is(.btn-soft, .btn-ghost, .key-btn) {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.1);
+/* Messages: mine a solid primary, theirs a raised surface. */
+.bubble {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.bubble-out {
+  background: var(--primary);
+  box-shadow: none;
+}
+.bubble-in {
+  background: var(--surface-raised);
+  border-color: transparent;
+  box-shadow: none;
+}
+.composer :is(input, textarea) {
+  background-color: var(--input);
+  box-shadow: none;
+}
+.composer :is(input, textarea):focus {
+  box-shadow: var(--focus-halo);
+}
+
+/* Secondary buttons sit on --surface-raised: lighter than their card. */
+:is(.btn-soft, .btn-ghost, .key-btn) {
+  background: var(--surface-raised);
+  border-color: transparent;
   color: var(--text);
 }
-:root:not([data-theme]) :is(.btn-soft, .btn-ghost, .key-btn):hover:not(:disabled),
-[data-theme="cosmic-blue"] :is(.btn-soft, .btn-ghost, .key-btn):hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.16);
+:is(.btn-soft, .btn-ghost, .key-btn):hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border);
   color: var(--text);
 }
-:root:not([data-theme]) :is(.btn-soft, .btn-ghost, .key-btn):active:not(:disabled),
-[data-theme="cosmic-blue"] :is(.btn-soft, .btn-ghost, .key-btn):active:not(:disabled) {
-  background: rgba(255, 255, 255, 0.18);
+:is(.btn-soft, .btn-ghost, .key-btn):active:not(:disabled) {
+  background: var(--surface-selected);
+}
+
+/* Keyboard focus: 2px accent outline, offset 3px (fields keep their own edge). */
+:is(a, button, [role="button"], [role="tab"], summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Locked / permission chips: amber text on a warm tint (not a disabled grey). */
+:is(.lock-badge-locked, .perm-chip.locked) {
+  color: var(--amber);
+  background: var(--amber-bg);
 }
 
 /* Notes: the editor card grows with its note (a long checklist stayed held to
@@ -11833,7 +11822,7 @@ button.phone-route:hover { color: var(--text); }
   color: var(--text-2);
 }
 .nav-item.active {
-  background: var(--accent-bg);
+  background: var(--surface-selected);
   color: var(--text);
 }
 .nav-item.active .icon,
@@ -11994,3 +11983,1306 @@ button.phone-route:hover { color: var(--text); }
   align-content: start; padding-right: 4px;
 }
 .phone-contacts > .btn { flex: none; align-self: center; }
+
+/* Device page, Find & control: one row height, controls 36 px. */
+.ctl-row { min-height: 56px; }
+.ctl-ctrl .btn,
+.ctl-ctrl .btn-sm { min-height: 36px; }
+.ctl-ctrl .seg-btn { height: 34px; min-width: 36px; }
+.ctl-ctrl .seg { min-height: 36px; align-items: center; }
+
+/* Merged tiles (notifications + history, clipboard + history, files + photos,
+   send + app notifications): one under the other. */
+.tile-stack { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+.tile-stack > .tile { margin: 0; }
+
+/* Connection: the one-line verdict first, the details on request. */
+.conn-more { align-self: flex-start; }
+.conn-chev { transition: transform 0.15s ease; }
+.conn-chev.open { transform: rotate(180deg); }
+
+/* =============================================================================
+   Round 5: page heads, one empty state, Home cards, Settings, Health, Timers,
+   Notes, Files. (Each block says which screen it is for.)
+   ============================================================================= */
+
+/* Page heads: a 44 px icon tile, a one-line subtitle, actions on the right. */
+.page-head .head-tile,
+.home-head .head-tile {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-md);
+}
+.page-head .grow {
+  min-width: 0;
+}
+.page-head .grow > .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The sidebar brand: the logo and the name, no tagline. */
+.shell > .sidebar .brand,
+.sidebar .brand {
+  padding-bottom: var(--s-4);
+}
+
+/* One empty state (components/EmptyState.tsx). */
+.empty-state {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--s-3);
+  padding: var(--s-8) var(--s-4);
+  text-align: center;
+  color: var(--text-2);
+}
+.empty-state-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent-fg);
+}
+.empty-state-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  color: var(--text);
+}
+
+/* Flipped chevron (an open row). */
+.flip-v {
+  transform: rotate(180deg);
+}
+
+/* Home: cards from 340 px, a device that isn't online as a faded card. */
+.home-grid {
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+}
+.home-card {
+  gap: var(--s-3);
+}
+.home-card .home-art {
+  width: 84px;
+}
+.home-card-off .device-art,
+.home-card-off .device-card-name {
+  opacity: 0.55;
+}
+.home-card-off:hover .device-art,
+.home-card-off:hover .device-card-name {
+  opacity: 1;
+}
+
+/* Settings: a two-segment control (Dark / Light), the permissions as device rows. */
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+  border: 1px solid var(--control-border);
+}
+.segmented-option {
+  font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 32px;
+  padding: 0 var(--s-4);
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.segmented-option.selected {
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.perm-rows {
+  list-style: none;
+  margin: 0 0 var(--s-3);
+  padding: 0;
+  display: grid;
+  gap: var(--s-2);
+}
+.perm-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) 0;
+  min-width: 0;
+}
+.perm-row .device-avatar {
+  flex: none;
+}
+.perm-name {
+  flex: none;
+  min-width: 0;
+  max-width: 40%;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.perm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+/* Security: two facts, the checks list shows to its end (no fade over it). */
+.sec-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.health-page > .sec-body > .sec-checks {
+  mask-image: none;
+  -webkit-mask-image: none;
+  padding-bottom: var(--s-4);
+}
+.health-page {
+  padding-bottom: var(--s-4);
+}
+
+/* Timers: presets as chips, one compact row per timer. */
+.timer-new {
+  gap: var(--s-3);
+}
+.timer-label-input {
+  width: 100%;
+}
+.timer-list {
+  grid-template-columns: 1fr;
+  gap: var(--s-2);
+}
+.timer-card {
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+}
+.timer-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+}
+.timer-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.timer-line .timer-clock {
+  flex: none;
+  font-size: var(--text-xl);
+}
+.timer-line .timer-actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.timer-bar {
+  height: 4px;
+}
+
+/* Notes: grouped toolbar, real checkboxes. */
+.note-tools {
+  gap: var(--s-3);
+}
+.note-tool-group {
+  display: inline-flex;
+  gap: var(--s-1);
+  padding-right: var(--s-3);
+  border-right: 1px solid var(--border);
+}
+.note-check input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  border: 1.5px solid var(--control-border);
+  border-radius: 5px;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.note-check input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.note-check input[type="checkbox"]:checked::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--on-primary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* Files: the drop zone as a thin strip. */
+.drop-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-4);
+  text-align: left;
+  justify-items: initial;
+  border-radius: var(--r-md);
+}
+.drop-strip .grow {
+  min-width: 0;
+}
+.xfer-actions .btn-icon {
+  flex: none;
+}
+.timers-side .timer-list {
+  grid-template-columns: 1fr;
+}
+.timer-main .small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.health-page > .sec-body > .sec-checks {
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 20px), transparent);
+  padding-bottom: var(--s-6);
+}
+
+/* --- Device page tabs: every feature visible at once ---------------------------
+   A tab's cards sit in a two-column grid (one column on narrow windows). The
+   first card is the main feature (full width); the others are compact cards
+   side by side. `dense` lets a short card fill the space beside another. */
+.device-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  gap: var(--s-4);
+  align-items: start;
+}
+.device-tiles > .icon-slot.slot-wide { grid-column: 1 / -1; }
+@media (max-width: 1000px) {
+  .device-tiles { grid-template-columns: minmax(0, 1fr); }
+  .device-tiles > .icon-slot { grid-column: 1 / -1; }
+}
+/* A card asked for from elsewhere (a link to "Texts") is lit a moment. */
+.icon-slot.slot-lit > .tile { box-shadow: 0 0 0 2px var(--accent), var(--shadow-1); transition: box-shadow .3s; }
+
+/* Merged cards (a stack): each part keeps its own icon and title. */
+.stack-item { position: relative; display: grid; min-width: 0; }
+.tile-stack > .tile:first-child > h2:first-child,
+.tile-stack > .tile:first-child > .tile-head:first-child,
+.stack-item > .tile > h2:first-child,
+.stack-item > .tile > .tile-head:first-child,
+.stack-item > .compact > .compact-body > .tile > h2:first-child,
+.stack-item > .compact > .compact-body > .tile > .tile-head:first-child { padding-left: 28px; }
+.icon-slot > .tile-stack > .tile-wide,
+.stack-item .tile-wide { grid-column: auto; }
+
+/* A heavy part of a card (a history list): its first rows, then "Show all". */
+.compact { display: grid; gap: var(--s-2); min-width: 0; }
+.compact-body { display: grid; min-width: 0; }
+.compact-body > .tile { max-height: 300px; overflow: hidden; }
+.compact-cut .compact-body > .tile {
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 56px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 56px), transparent);
+}
+.compact-open .compact-body > .tile { max-height: none; }
+/* The list inside doesn't scroll on its own while cut (the card is cut and
+   says "Show all"); opened, it scrolls past a fixed height. */
+.compact-body .clip-log { max-height: none; overflow: visible; }
+.compact-open .compact-body .clip-log { max-height: 520px; overflow-y: auto; }
+.compact-toggle { justify-self: center; }
+
+
+/* Chat: the conversation is the big card on the left; Notifications and
+   Send & apps are compact cards in a column beside it. */
+@media (min-width: 1001px) {
+  .device-tiles[data-tab="messages"]:has(> [data-tile="chat"]) { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); }
+  .device-tiles[data-tab="messages"] > .icon-slot[data-tile="chat"] { grid-column: 1; grid-row: 1 / span 4; position: sticky; top: 0; z-index: 2; }
+  .device-tiles[data-tab="messages"]:has(> [data-tile="chat"]) > .icon-slot:not([data-tile="chat"]) { grid-column: 2; }
+}
+
+
+.device-tiles { container-type: inline-size; }
+/* Control groups: the last card of each column grows so both columns end on
+   one line (no hole under the shorter column). */
+.ctl-cols > .ctl-col > .control-group:last-child { flex: 1 1 auto; }
+
+/* The device row in the top bar keeps its size whatever the state (offline,
+   connecting, waking, online): the status never wraps under the name (it's
+   cut with "…"), and Connect / Waking… / Wake share one width. */
+.topbar-slot .device-hero-slim .hero-main { flex-wrap: nowrap; }
+.topbar-slot .device-hero-slim .label-title { flex: none; max-width: 45%; }
+.topbar-slot .device-hero-slim .hero-status { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.topbar-slot .device-hero-slim .hero-status > * { flex: none; white-space: nowrap; }
+.topbar-slot .device-hero-slim .hero-status > .hero-presence { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.topbar-slot .device-hero-slim .wake-btn { min-width: 136px; justify-content: center; }
+
+/* Screen view: tool labels, banners and lost/waiting states. */
+.screen-tool-label { font-size: .8rem; font-weight: 600; }
+@media (max-width: 640px) { .screen-tools .screen-tool-label { display: none; } }
+.screen-keys .btn { gap: .35rem; }
+.screen-warn {
+  display: flex; align-items: center; gap: .45rem; margin: .25rem 0;
+  color: var(--warning); font-weight: 500;
+}
+.screen-warn svg { flex: none; }
+.screen-wait { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.screen-lost {
+  padding: .4rem .6rem; border-radius: var(--radius-sm, 8px);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+.screen-view.screen-stale { opacity: .4; filter: grayscale(.6); }
+.screen-banner {
+  position: absolute; left: 50%; bottom: 1.25rem; transform: translateX(-50%); z-index: 6;
+  display: inline-flex; align-items: center; gap: .5rem;
+  padding: .55rem .9rem; border-radius: 999px; font-size: .85rem; font-weight: 600;
+  background: var(--surface-2, rgba(20, 22, 40, .92)); color: var(--text-1, #fff);
+  border: 1px solid var(--border, rgba(255, 255, 255, .2)); box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
+  pointer-events: none;
+}
+
+.screen-full-keys {
+  display: inline-flex; margin: 0; align-items: center; gap: .35rem; font-size: .75rem; opacity: .75;
+}
+
+/* Files: the drop strip's buttons drop under its text in a narrow window. */
+.drop-strip {
+  flex-wrap: wrap;
+}
+.drop-strip .grow {
+  flex: 1 1 14rem;
+}
+
+/* Files page tabs: scroll sideways in a narrow window, with a fade at the edge. */
+.page-fit > .tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+@media (max-width: 760px) {
+  .page-fit > .tabs {
+    mask-image: linear-gradient(90deg, #000 92%, transparent);
+  }
+}
+
+/* Photos not arrived yet: a soft shimmer instead of a flat square. */
+.photo-blank {
+  background: linear-gradient(90deg, var(--surface-2, rgba(128, 128, 128, 0.12)), rgba(128, 128, 128, 0.22), var(--surface-2, rgba(128, 128, 128, 0.12)));
+  background-size: 200% 100%;
+  animation: photo-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes photo-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .photo-blank {
+    animation: none;
+  }
+}
+
+/* --- Chat: failed marks, retry/copy actions, long messages, hints --- */
+.bubble-failmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+  color: var(--danger);
+}
+.bubble-out .bubble-failmark {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+}
+.bubble-actions {
+  clear: both;
+  display: flex;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.bubble-act {
+  font: inherit;
+  font-size: var(--text-xs);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: 0.85;
+}
+.bubble-act:hover,
+.bubble-act:focus-visible {
+  opacity: 1;
+}
+.bubble-copy {
+  opacity: 0;
+  border-color: transparent;
+}
+.bubble:hover .bubble-copy,
+.bubble:focus-within .bubble-copy,
+.bubble:focus .bubble-copy {
+  opacity: 0.85;
+}
+.bubble-retry {
+  font-weight: 600;
+}
+.bubble-more {
+  clear: both;
+  margin-top: 4px;
+  border-color: transparent;
+}
+.bubble-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 12;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.flip-v {
+  transform: rotate(180deg);
+}
+.chat-hint {
+  margin: 2px 0 0;
+  text-align: center;
+}
+.chat-offline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px 0;
+  color: var(--text-2);
+}
+.chat-empty p {
+  margin: 0 0 var(--s-2);
+}
+.msg-preview-note {
+  font-style: italic;
+}
+.msg-preview-fail {
+  color: var(--danger);
+  font-weight: 600;
+}
+.msg-preview .icon {
+  vertical-align: -2px;
+  margin-right: 3px;
+}
+.msg-empty {
+  display: grid;
+  gap: var(--s-2);
+  justify-items: start;
+  padding: var(--s-2);
+}
+@media (max-width: 1000px) {
+  /* The device list becomes a row of chips above the chat, so the chat and
+     its box stay on screen. */
+  .msg-body {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .msg-list {
+    display: flex;
+    gap: var(--s-2);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .msg-list > li {
+    flex: 0 0 auto;
+  }
+  .msg-item {
+    width: auto;
+    min-width: 170px;
+    max-width: 240px;
+  }
+}
+/* The copy button floats over the bubble's corner (no space of its own). */
+.bubble-actions {
+  margin-top: 0;
+  display: block;
+}
+.bubble-copy {
+  position: absolute;
+  top: -12px;
+  right: 6px;
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm, 0 1px 4px rgb(0 0 0 / 0.25));
+}
+.bubble-in .bubble-copy {
+  right: auto;
+  left: 6px;
+}
+.bubble-retry {
+  margin-top: 4px;
+}
+.bubble:hover .bubble-copy,
+.bubble:focus-within .bubble-copy {
+  opacity: 1;
+}
+@media (max-width: 1000px) {
+  .msg-list > li {
+    flex: 0 0 210px;
+    min-width: 0;
+  }
+  .msg-item {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+}
+@media (max-width: 1000px) {
+  .msg-list > li {
+    flex-basis: 250px;
+  }
+  .msg-item {
+    overflow: hidden;
+    gap: var(--s-2);
+  }
+  .msg-art {
+    flex: none;
+  }
+}
+
+/* --- Phone tab: calls filter, split call rows, composer hint, narrow layout --- */
+.phone-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-bottom: var(--s-2);
+}
+.phone-chip {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.phone-chip:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.phone-chip.on {
+  color: var(--text);
+  font-weight: 700;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+/* A call row: one button for the main part (use the number), the Text and
+   Call buttons beside it, not inside it. */
+.phone-row.phone-row-split {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-2);
+  cursor: default;
+}
+.phone-row-use {
+  appearance: none;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--r-md);
+}
+.phone-row-use:disabled { cursor: default; }
+/* The dial pad's Call button says its word. */
+.phone-dial-btn {
+  width: auto;
+  min-width: 132px;
+  height: 48px;
+  padding: 0 var(--s-5);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  font: inherit;
+  font-weight: 700;
+}
+.phone-compose-box {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.phone-compose-box textarea { flex: none; width: 100%; }
+.phone-compose-hint { padding-left: var(--s-3); }
+.phone-earlier { display: flex; justify-content: center; }
+/* A short chat sits at the bottom, by the reply box. */
+.phone-bubbles > :first-child { margin-top: auto; }
+.phone-bubbles .phone-empty { padding: var(--s-3); }
+.phone-thread-back { display: none; }
+/* A narrow page: the panes stack and take the height they need (the
+   fixed Phone-tab heights above come later and would squeeze them). */
+@container (max-width: 760px) {
+  .device-tiles[data-tab="phone"] .phone-calls,
+  .device-tiles[data-tab="phone"] .phone-sms { height: auto; }
+  .device-tiles[data-tab="phone"] .phone-recents,
+  .device-tiles[data-tab="phone"] .phone-sms-list { max-height: 420px; }
+  .device-tiles[data-tab="phone"] .phone-sms-thread { min-height: 420px; max-height: 560px; }
+  .device-tiles[data-tab="phone"] .phone-thread-back { display: inline-flex; }
+  /* An open chat takes the list's place; Back brings the list again. */
+  .device-tiles[data-tab="phone"] .phone-sms:has(.phone-thread-head) .phone-sms-list { display: none; }
+  .device-tiles[data-tab="phone"] .phone-sms:not(:has(.phone-thread-head)) .phone-sms-thread { display: none; }
+}
+
+/* --- clipboard tile: one list, readable rows ----------------------------------- */
+.clip-log-text {
+  cursor: pointer;
+}
+.clip-log-text.clip-log-open {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+.clip-log-dir {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5em;
+  height: 1.5em;
+}
+.clip-log {
+  max-height: none;
+  overflow-y: visible;
+}
+.clip-pic-thumb span,
+.clip-pic-thumb svg {
+  color: var(--text-3);
+}
+/* A narrow window: the buttons go on their own line under the text. */
+@media (max-width: 720px) {
+  .clip-log-row {
+    flex-wrap: wrap;
+  }
+  .clip-log-body {
+    flex: 1 1 calc(100% - 3em);
+  }
+  .clip-log-actions,
+  .clip-pic-actions {
+    flex-basis: 100%;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
+/* Audio tiles: Stop beside the status, quality line, errors, volume readout. */
+.phone-audio-top { align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.phone-audio-quality { display: flex; align-items: center; gap: 0.4rem; }
+.phone-audio-quality.q-smooth { color: var(--success); }
+.phone-audio-quality.q-gaps, .phone-audio-quality.q-choppy { color: var(--warning); }
+.phone-audio-error { display: flex; align-items: center; gap: 0.4rem; color: var(--warning); }
+.phone-audio-vol { min-width: 3ch; text-align: right; }
+.ctl-ctrl select { max-width: 100%; }
+
+/* Now playing: roomier buttons, a level beside the volume bar, small notes. */
+.np-buttons .np-skip {
+  width: 40px;
+  height: 40px;
+}
+.np-volume .btn {
+  width: 40px;
+  height: 40px;
+}
+.np-vol-text {
+  min-width: 5.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.np-note {
+  gap: var(--s-1);
+  align-items: center;
+}
+.np-volume .btn {
+  flex: none;
+}
+.np-vol-text {
+  min-width: 3.2em;
+  white-space: nowrap;
+}
+
+/* A position older than an hour reads as "last seen", in the warning colour. */
+.ctl-stale { color: var(--warn, var(--c-amber, currentColor)); }
+
+/* --- Synced folders: short badge with an icon, the problem on its own line --- */
+.sync-pair-head {
+  flex-wrap: wrap;
+}
+.sync-pair-name {
+  min-width: 0;
+  flex: 1 1 8em;
+}
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 60%;
+  min-width: 0;
+}
+.sync-badge-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sync-badge .icon {
+  flex-shrink: 0;
+}
+.sync-badge-in_sync .icon {
+  color: var(--success);
+}
+.sync-badge-paused .icon,
+.sync-badge-pending .icon,
+.sync-badge-invited .icon,
+.sync-badge-waiting .icon {
+  color: var(--warning);
+}
+.sync-badge-error .icon {
+  color: var(--danger);
+}
+.sync-pair-error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.sync-pair-invited {
+  border-color: var(--accent);
+}
+.sync-note {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.sync-mode-hint {
+  display: block;
+  color: var(--text-2);
+}
+.sync-warn {
+  color: var(--warning);
+}
+.sync-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sync-tile-head h2 {
+  margin: 0;
+}
+.btn.btn-ghost.sync-remove {
+  color: var(--danger);
+}
+
+/* Commands, schedules, automations, webhooks (cycle 12) */
+.automation-row.schedule-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
+.automation-row .row { align-items: center; }
+.automation-preview {
+  display: flex; align-items: flex-start; gap: var(--s-2);
+  margin: 0; padding: var(--s-2) var(--s-3);
+  font-size: var(--text-sm); color: var(--text);
+  background: var(--surface-2); border-radius: var(--r-md);
+}
+.automation-preview svg { flex: none; margin-top: 2px; }
+.auto-page .page-head { flex-wrap: wrap; }
+.auto-page .page-head > .grow { min-width: 14rem; }
+.cmd-line { display: grid; gap: 4px; }
+.cmd-line > .small { font-weight: 600; }
+.hook-status { display: inline-flex; align-items: center; gap: var(--s-2); }
+.hook-status.ok { color: var(--success); }
+.hook-status.bad { color: var(--danger); }
+.hook-adv > summary { cursor: pointer; font-size: var(--text-sm); font-weight: 600; padding: var(--s-2) 0; }
+@media (max-width: 560px) {
+  .schedule-row:not(.automation-row) { grid-template-columns: 20px minmax(0, 1fr); }
+  .schedule-row:not(.automation-row) .schedule-ctrl { grid-column: 2; flex-wrap: wrap; margin-top: var(--s-2); }
+}
+
+/* Notes, timers, read later: item remove button, empty-state body, hints. */
+.note-check { display: flex; align-items: flex-start; gap: var(--s-2); }
+.note-check label { flex: 1; min-width: 0; }
+.note-check-remove { flex: none; opacity: 0.6; }
+.note-check:hover .note-check-remove, .note-check-remove:focus-visible { opacity: 1; }
+.note-list-tools { gap: var(--s-2); flex-wrap: wrap; }
+.empty-state-body { margin: 0; max-width: 36ch; text-align: center; font-size: var(--text-sm); }
+.timer-tap-hint { margin: 0; }
+.note-pin { display: inline-flex; align-items: center; }
+
+/* --- Activity, search, quick panel fixes ------------------------------------ */
+
+/* Feed rows: two lines, the full text on hover; the list panel fills the page. */
+.activity-main .activity-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.activity-page > .page-scroll,
+.search-page > .search-results {
+  flex: 1 1 auto;
+}
+.dash-feed .tone-error .dash-feed-text {
+  color: var(--danger);
+}
+.palette-icon {
+  flex: none;
+  color: var(--text-2);
+}
+.qp-said {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  color: var(--text-2);
+  border-top: 1px solid var(--border);
+}
+.qp-arm {
+  color: var(--danger);
+}
+.qp-act.qp-act-armed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* Download / print questions: the buttons wrap to full width when a device name is long. */
+.download-ask-actions {
+  flex-wrap: wrap;
+}
+.download-ask-actions .btn {
+  flex: 1 1 100%;
+  white-space: normal;
+}
+
+/* Chat fills the open tab's whole height on a wide window: the tab panel has
+   a fixed height there (it scrolls inside), so size the conversation to it
+   rather than to a guess at the window minus the header. */
+@media (min-width: 1001px) and (min-height: 640px) {
+  .content > .device-page > .tab-panel:not([hidden]):has([data-tile="chat"]) {
+    container-type: size;
+  }
+  .device-tiles[data-tab="messages"] > .icon-slot[data-tile="chat"] .chat-tile {
+    height: calc(100cqh - 4px);
+    max-height: none;
+  }
+}
+
+/* Phone: one card, Calls / Texts / Contacts as tabs inside it (a pill
+   switch, so it doesn't read as a second row of page tabs). The tab inside
+   is the old card without its own frame and title. */
+.phone-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  height: 640px;
+}
+.phone-card-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  flex: none;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+  border: 1px solid var(--control-border);
+}
+.phone-card-tab {
+  font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 32px;
+  padding: 0 var(--s-4);
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.phone-card-tab:hover:not([aria-selected="true"]) { color: var(--text); }
+.phone-card-tab[aria-selected="true"] {
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.phone-card-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.phone-card-pane {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.phone-card-pane[hidden] { display: none; }
+.phone-card-pane > .tile {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.phone-card-pane > .tile > h2 { display: none; }
+.device-tiles[data-tab="phone"] .phone-card .phone-calls,
+.device-tiles[data-tab="phone"] .phone-card .phone-sms,
+.device-tiles[data-tab="phone"] .phone-card .phone-contacts {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+}
+/* A wide window: the card fills the open tab's height, like the chat. */
+@media (min-width: 1001px) and (min-height: 640px) {
+  .content > .device-page > .tab-panel:not([hidden]):has([data-tile="phone"]) {
+    container-type: size;
+  }
+  .device-tiles[data-tab="phone"] > .icon-slot[data-tile="phone"] .phone-card {
+    height: calc(100cqh - 4px);
+    min-height: 460px;
+  }
+}
+/* A narrow page: the panes take the height they need (see the Phone rules). */
+@container (max-width: 760px) {
+  .device-tiles[data-tab="phone"] .phone-card { height: auto; }
+  .device-tiles[data-tab="phone"] .phone-card .phone-calls,
+  .device-tiles[data-tab="phone"] .phone-card .phone-sms { flex: none; }
+}
+.device-tiles > .icon-slot[data-tile="phone"] > .slot-icon { display: none; }
+
+/* The screen enlarged (full height or full screen) covers the page: a
+   size container around it (the card grid, an open tab) would contain it
+   like `contain` does, so the cards after it drew over the picture. */
+*:has(.screen-stage-tall, .screen-stage-full) {
+  container-type: normal !important;
+}
+.device-tiles > .icon-slot:has(.screen-stage-tall, .screen-stage-full) {
+  z-index: 20;
+}
+
+/* No rubber-band bounce at the ends of a scroll, anywhere (the page or a
+   list inside it); `none` also keeps a list's scroll from moving the page. */
+html, body, * {
+  overscroll-behavior: none !important;
+}
+
+/* A stacked card that starts with text (no title): clear of its icon. */
+.stack-item > .tile > p:first-child { padding-left: 28px; min-height: 20px; }
+
+/* "Use the full height": the device's tabs (and anything else on the page
+   outside the open tab) stayed drawn over the picture and its toolbar. */
+.device-page:has(.screen-stage-tall) > :not(.tab-panel) {
+  visibility: hidden;
+}
+.content:has(.screen-stage-tall) > .device-page > .tab-panel:has(.screen-stage-tall) {
+  position: relative;
+  z-index: 30;
+}
+
+/* ==========================================================================
+   Device page layout, one place (the three-reviewer plan). The main feature
+   of each tab gets the space; the rest are compact cards around it.
+     Chat     chat (fills the height) | notifications, send & apps
+     Calls    the Phone card fills the tab
+     Files    Send, Synced folders, Clipboard | Browse (as tall as them)
+              Photos across, scrolling inside its card; Insert under them
+     Screen   screen across at window height; camera across (slim when
+              off); commands below
+     Find     cards flowing in two columns (no holes)
+     Media    Now playing | Phone audio (one height); Computer audio across
+     Settings Phone settings (cards in columns), Open a link, Schedules,
+              permissions, connection, at a readable width
+   ========================================================================== */
+.device-tiles { container-type: inline-size; }
+.device-tiles .tile p.muted { max-width: 75ch; }
+
+/* Files */
+.device-tiles[data-tab="files"] .tile-stack { gap: var(--s-4); }
+.device-tiles[data-tab="files"] > .icon-slot:is([data-tile="photos"], [data-tile="insert"]) { grid-column: 1 / -1; }
+.device-tiles[data-tab="files"] .photos-grid {
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  max-height: max(420px, calc(100dvh - 300px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+@media (min-width: 1001px) {
+  /* The left cards sit one under the other; Browse spans them, and its
+     extra height goes to the last (flexible) row. */
+  .device-tiles[data-tab="files"] { grid-template-rows: auto auto auto 1fr; grid-auto-flow: row; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="files"] { grid-column: 1; grid-row: 1; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="sync"] { grid-column: 1; grid-row: 2; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="clipboard"] { grid-column: 1; grid-row: 3; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] { grid-column: 2; grid-row: 1 / span 4; align-self: stretch; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] > .tile { height: 100%; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="photos"] { grid-row: 5; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="insert"] { grid-row: 6; }
+}
+
+/* A photo's Download: a small button on the picture, shown on hover or
+   keyboard focus (always on a touch screen). */
+.photo { position: relative; }
+.photo-dl {
+  position: absolute; right: 6px; bottom: 6px;
+  display: grid; place-items: center;
+  width: 30px; height: 30px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #fff 30%, transparent);
+  background: color-mix(in srgb, #000 55%, transparent);
+  color: #fff; cursor: pointer;
+  opacity: 0; transition: opacity .15s;
+}
+.photo:hover .photo-dl, .photo:focus-within .photo-dl, .photo-picked .photo-dl { opacity: 1; }
+@media (hover: none) { .photo-dl { opacity: 1; } }
+.photo-dl:hover { background: var(--accent); }
+
+/* Screen */
+.device-tiles[data-tab="remote"] > .icon-slot:is([data-tile="screen"], [data-tile="camera"]) { grid-column: 1 / -1; }
+.device-tiles[data-tab="remote"] .screen-stage:not(.screen-stage-tall, .screen-stage-full) .screen-view {
+  max-height: max(360px, calc(100dvh - 320px));
+}
+
+/* Find & lock and Phone settings: cards flow into columns, each its own
+   height, so no card leaves a hole beside a taller one. */
+.control-groups.ctl-cols.ctl-flow {
+  display: block;
+  columns: 2 340px;
+  column-gap: var(--s-4);
+}
+.control-groups.ctl-flow > * {
+  break-inside: avoid;
+  margin: 0 0 var(--s-4);
+  display: flex;
+}
+.control-groups.ctl-flow > .tile { display: flex; flex-direction: column; }
+.device-tiles > .icon-slot:has(> .control-groups.ctl-flow) { grid-column: 1 / -1; }
+.open-link-tile { display: flex; flex-direction: column; gap: var(--s-2); }
+.open-link-tile .composer { display: flex; gap: var(--s-2); width: 100%; }
+.open-link-tile .composer > input { flex: 1; min-width: 0; max-width: none; }
+
+/* Media: the two phone cards side by side at one height; Computer audio
+   across under them. */
+@media (min-width: 1001px) {
+  .device-tiles[data-tab="media"] > .icon-slot:is([data-tile="now-playing"], [data-tile="phone-audio"]) { align-self: stretch; }
+  .device-tiles[data-tab="media"] > .icon-slot:is([data-tile="now-playing"], [data-tile="phone-audio"]) > .tile { height: 100%; }
+  .device-tiles[data-tab="media"] > .icon-slot[data-tile="computer-audio"] { grid-column: 1 / -1; }
+}
+
+/* Settings: a readable width, not stretched across a wide window. */
+.device-tiles[data-tab="settings"] { max-width: 1040px; }
+
+/* Chat: the scrollbar runs in its own lane beside the bubbles, never over
+   them (macOS draws its overlay bar on top of the content). */
+.chat-tile .thread {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  padding-right: 14px;
+  margin-right: -6px;
+}
+
+/* The header's lock: amber when locked (a click unlocks it), muted when it
+   can't be unlocked from here, plain when unlocked. */
+.lock-badge[aria-disabled="true"] { cursor: default; }
+.lock-badge-locked { color: var(--warning); }
+.lock-badge-locked:not(.lock-badge-off) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent); }
+.lock-badge-off { opacity: .6; }
+.unlock-dialog { max-width: 440px; width: min(440px, calc(100vw - 32px)); }
+.unlock-dialog .unlock-panel { border: 0; padding: 0; background: none; }
+.unlock-dialog-foot { justify-content: flex-end; }
+.unlock-bio { gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+.unlock-remember { gap: var(--s-2); align-items: center; cursor: pointer; }
+.unlock-remember { display: flex; flex-direction: row; flex-wrap: nowrap; }
+.unlock-remember > input { width: auto; flex: none; margin: 0; }
+
+/* --- Overview: pinned actions, All features, About it -------------------------- */
+.devov-alert {
+  display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
+  padding: var(--s-2) var(--s-4); border-radius: var(--r-md);
+  background: var(--amber-bg);
+}
+.devov-alert.tone-red { background: var(--red-bg); }
+.devov-alert > .link { margin-left: auto; }
+.pin-slot { position: relative; display: grid; min-width: 0; }
+.pin-slot > .quick-tile { width: 100%; }
+.pin-editing > .quick-tile { opacity: .75; }
+.pin-tools {
+  position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%);
+  display: flex; gap: 2px; padding: 2px; border-radius: 999px;
+  background: var(--surface, var(--bg-elev, #fff)); box-shadow: var(--shadow-1);
+}
+.pin-editing { margin-bottom: 14px; }
+.quick-tile { position: relative; }
+.quick-tile > .feat-pill { position: absolute; top: 6px; right: 6px; }
+.quick-tile-offline > svg, .quick-tile-locked > svg, .quick-tile-permission > svg { opacity: .55; }
+
+.feat-pill {
+  display: inline-flex; align-items: center; gap: 3px; flex: none;
+  padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 18px;
+  background: color-mix(in srgb, var(--muted-fg, #8a96a8) 16%, transparent); color: var(--muted-fg, inherit);
+}
+.feat-pill-locked { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.feat-pill-permission { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+
+.feat-dir .dash-head { flex-wrap: wrap; }
+.feat-search {
+  display: flex; align-items: center; gap: 6px; margin-left: auto;
+  width: min(260px, 100%); padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--rule); background: var(--input-bg, transparent);
+}
+.feat-search > input { border: 0; background: transparent; outline: 0; padding: 2px 0; min-width: 0; width: 100%; font: inherit; font-size: var(--text-sm); color: inherit; box-shadow: none; }
+.feat-groups { columns: 3 230px; column-gap: var(--s-5); }
+.feat-group { break-inside: avoid; margin: 0 0 var(--s-4); }
+.feat-group-title {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 4px;
+  font-size: var(--text-sm); font-weight: 700; color: var(--muted-fg, inherit);
+}
+.feat-group ul { list-style: none; margin: 0; padding: 0; }
+.feat-row { display: flex; align-items: center; border-top: 1px solid var(--rule); }
+.feat-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-2);
+  padding: 7px 4px; border: 0; background: none; color: inherit; font: inherit; font-size: var(--text-sm);
+  text-align: left; cursor: pointer; border-radius: 6px;
+}
+.feat-open:hover { color: var(--accent); }
+.feat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feat-go { opacity: .45; }
+.feat-pin {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px;
+  border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; opacity: .3;
+}
+.feat-row:hover .feat-pin, .feat-pin:focus-visible { opacity: .7; }
+.feat-pin.on { opacity: 1; color: var(--accent); }
+
+.devov-about-list {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2) var(--s-3);
+  margin: 0; align-items: baseline;
+}
+.devov-about-list dt { display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: 600; }
+.devov-about-list dd { margin: 0; display: flex; flex-wrap: wrap; gap: 2px var(--s-2); align-items: baseline; }
+.devov-about .dash-info { margin-top: var(--s-2); padding-top: var(--s-2); border-top: 1px solid var(--rule); }
+.devov-quick .quick-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.quick-tile > .feat-pill { position: static; margin-left: auto; }
+.quick-tile > .feat-pill svg, .feat-pill svg { width: 12px !important; height: 12px !important; }
+.devov-quick .quick-grid { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.devov-quick .quick-tile { min-width: 0; }
+.devov-quick .quick-tile > span:not(.feat-pill) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* On a tile only the state's icon (its words are the tooltip). */
+.quick-tile > .feat-pill { font-size: 0; gap: 0; padding: 3px 5px; }
+/* A feature under way: its icon spins, the button waits. */
+.feat-spin { animation: wake-spin 1s linear infinite; color: var(--accent); }
+.quick-tile[aria-busy="true"], .feat-open[aria-busy="true"] { cursor: progress; opacity: 1; }
+.feat-open:disabled { cursor: progress; }
+
+/* All features: scrolls inside its card (the page doesn't), as tall as the
+   window leaves; maximised it fills the window. */
+.devov-main > .feat-dir { flex: none; display: flex; flex-direction: column; min-height: 0; }
+.feat-dir .feat-groups {
+  max-height: max(300px, calc(100dvh - 560px));
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  padding-right: 8px;
+}
+.feat-max { margin-left: 0 !important; }
+.feat-search { margin-left: auto; }
+.feat-max-backdrop {
+  position: fixed; inset: 0; z-index: 200;
+  display: grid; place-items: stretch; padding: 28px;
+  background: color-mix(in srgb, #000 45%, transparent);
+  backdrop-filter: blur(3px);
+  animation: md-fade .15s ease-out;
+}
+.feat-dir.feat-dir-max {
+  display: flex; flex-direction: column; min-height: 0; max-width: 1400px; width: 100%; justify-self: center;
+  padding: var(--s-5) var(--s-6); gap: var(--s-4); box-shadow: var(--shadow-3, 0 20px 60px rgba(0,0,0,.35));
+}
+.feat-dir-max .dash-head h2 { font-size: var(--text-lg, 1.15rem); }
+.feat-dir-max .feat-groups { max-height: none; flex: 1; min-height: 0; columns: 4 240px; }
+.feat-max-backdrop { place-items: start center; background: color-mix(in srgb, #000 55%, transparent); backdrop-filter: blur(6px); }
+.feat-dir.feat-dir-max {
+  max-height: 100%; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
+  animation: rise var(--normal) var(--ease);
+}
+.feat-dir-max .feat-groups { overflow-y: auto; }
+/* On a pinned tile the state is a round badge with its icon centred. */
+.quick-tile > .feat-pill {
+  display: grid; place-items: center; flex: none;
+  width: 22px; height: 22px; padding: 0; gap: 0;
+  border-radius: 50%; font-size: 0; line-height: 0;
+}
+.quick-tile > .feat-pill > svg { display: block; margin: 0; }
+/* Every column starts on one line: a group is a whole block (no margins
+   carried over a column break) and its title has no top margin. */
+.feat-groups > .feat-group { display: inline-block; width: 100%; vertical-align: top; margin: 0 0 var(--s-4); }
+.feat-groups .feat-group > .feat-group-title { margin: 0 0 4px; padding-top: 0; }
+/* The box scrolls; the columns inside it balance as tall as they need. */
+.feat-dir .feat-groups { max-height: none; overflow: visible; padding-right: 0; }
+.feat-dir .feat-scroll {
+  max-height: max(300px, calc(100dvh - 560px));
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 8px;
+}
+.feat-dir-max .feat-scroll { max-height: none; flex: 1; min-height: 0; }
+
+/* Overview fills the open tab exactly (no page scroll): the columns are the
+   panel's height; All features takes what's left in the left one and
+   scrolls inside; the right one scrolls inside if it ever runs over. */
+@media (min-width: 1001px) and (min-height: 640px) {
+  .content > .device-page > .tab-panel:not([hidden]):has(> .devov) { container-type: size; }
+  .tab-panel > .devov { height: max(520px, calc(100cqh - 4px)); }
+  .devov > .devov-main, .devov > .devov-side { min-height: 0; }
+  .devov-main > .feat-dir { flex: 1 1 0; min-height: 220px; }
+  .devov-main > .feat-dir .feat-scroll { max-height: none; flex: 1 1 0; min-height: 0; }
+  .devov-side { overflow-y: auto; scrollbar-width: thin; }
+}
+/* About it: icon · title over its value · a small button on the right. */
+.about-rows { display: grid; gap: var(--s-3); }
+.about-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: var(--s-3); align-items: start; }
+.about-row > svg { margin-top: 2px; }
+.about-text { display: grid; gap: 2px; min-width: 0; }
+.about-label { font-size: var(--text-sm); font-weight: 600; }
+.about-value { font-size: var(--text-sm); color: var(--muted-fg, var(--text-2)); line-height: 1.4; }
+.about-act { align-self: center; white-space: nowrap; }
+.devov-about .dash-info { margin-top: var(--s-3); padding-top: var(--s-3); }
+
+/* --- Graphite: layout, tabs, chips (design guide) ------------------------------- */
+.tabs { border-bottom: 1px solid var(--divider); gap: var(--s-1); padding: 0; }
+.tab {
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  border-bottom: 2px solid transparent;
+}
+.tab:hover { background: var(--surface-hover); color: var(--text); }
+.tab[aria-selected="true"] {
+  background: transparent;
+  color: var(--text);
+  border-bottom: 2px solid var(--accent);
+}
+.tab[aria-selected="true"] .icon { color: var(--accent); }
+.tab[aria-selected="true"] .tab-count { background: var(--accent-bg); color: var(--accent); }
+.lock-badge-locked {
+  color: var(--amber);
+  background: var(--amber-bg);
+}
+.sidebar .nav-item { min-height: var(--row-min); }
+.card, .device-card, .tile, .activity { border-radius: var(--r-lg); border: var(--border-w) solid var(--border); }

@@ -105,14 +105,34 @@ pub fn on_command(app: &AppHandle, from: &str, action: &str, value: Option<i64>)
 
 #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(cmd)
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let mut child = Command::new(cmd)
         .args(args)
         .env("LC_ALL", "C")
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
         .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    // A macOS permission prompt can leave osascript waiting for ever: give it
+    // a few seconds, then stop it, so reading and commands keep going.
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait().ok()? {
+            Some(s) => break s,
+            None if start.elapsed() > Duration::from_secs(5) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            None => std::thread::sleep(Duration::from_millis(25)),
+        }
+    };
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    status.success().then(|| out.trim().to_string())
 }
 
 /// One line of `state<TAB>title<TAB>artist<TAB>album` and, when the player
@@ -314,12 +334,38 @@ pub fn now_playing() -> Option<Value> {
         } else {
             "((duration of current track) * 1000)"
         };
+        // The name and state are needed; every other field is read on its
+        // own, so a stream with no length or a track with no album still shows.
         let script = format!(
             "if application \"{app}\" is running then\n\
              tell application \"{app}\"\n\
              try\n\
-             return (player state as string) & tab & (name of current track) & tab & (artist of current track) & tab & (album of current track) & tab & (((player position) * 1000) as integer) & tab & ({length} as integer) & tab & (sound volume)\n\
+             set st to (player state as string)\n\
+             set nm to (name of current track)\n\
+             on error\n\
+             return \"\"\n\
              end try\n\
+             set ar to \"\"\n\
+             try\n\
+             set ar to (artist of current track)\n\
+             end try\n\
+             set al to \"\"\n\
+             try\n\
+             set al to (album of current track)\n\
+             end try\n\
+             set ps to \"\"\n\
+             try\n\
+             set ps to (((player position) * 1000) as integer)\n\
+             end try\n\
+             set ln to \"\"\n\
+             try\n\
+             set ln to ({length} as integer)\n\
+             end try\n\
+             set vl to \"\"\n\
+             try\n\
+             set vl to (sound volume)\n\
+             end try\n\
+             return st & tab & nm & tab & ar & tab & al & tab & ps & tab & ln & tab & vl\n\
              end tell\n\
              end if\n\
              return \"\""

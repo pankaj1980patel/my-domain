@@ -11,6 +11,7 @@ import { Icon, IconChip } from "../components/Icon";
 import { Tabs, panelProps } from "../components/Tabs";
 import { MenuButton, type MenuItem } from "../components/Menu";
 import { quickSendFile, quickSendFolder } from "../lib/quickActions";
+import { AddDialog } from "./Home";
 import BrowseTile from "./device/BrowseTile";
 import PhotosTile from "./device/PhotosTile";
 import { SyncSetting } from "../components/SyncSetting";
@@ -20,11 +21,11 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { commands, type TransferEntry_Serialize as Entry } from "../bindings";
 import { cancelFile, pauseTransfer, peerName, retryTransfer, sendFile, state, unwrap } from "../lib/core";
 import { fileFailReason, friendlyError, humanSize, timeAgo } from "../lib/words";
-import { Empty, toast } from "../components/ui";
+import { toast } from "../components/ui";
+import { EmptyState } from "../components/EmptyState";
 import { foundId, isFound } from "../lib/search";
 import { t, tn } from "../i18n";
 import { downloads } from "../lib/remoteDownload";
-import { PageHelp } from "../help/HelpLink";
 
 const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
 /** Speed older than this (no bytes moved) isn't shown. */
@@ -92,10 +93,18 @@ export default function Transfers() {
     const p = picked();
     return p && list.includes(p) ? p : list[0] ?? null;
   };
-  const sendMenu = (): MenuItem[] =>
-    state.peers.map((p) => ({ icon: "devices" as const, label: peerName(p.node_id), onSelect: () => quickSendFile(p.node_id) }));
-  const folderMenu = (): MenuItem[] =>
-    state.peers.map((p) => ({ icon: "devices" as const, label: peerName(p.node_id), onSelect: () => quickSendFolder(p.node_id) }));
+  // A device that's asleep still takes a send: it waits and goes when it wakes.
+  const deviceItems = (run: (node: string) => void): MenuItem[] =>
+    state.peers.length === 0
+      ? [{ icon: "plus" as const, label: t("files.addFirst"), onSelect: () => setAdding(true) }]
+      : state.peers.map((p) => ({
+          icon: "devices" as const,
+          label: state.links[p.node_id] ? peerName(p.node_id) : `${peerName(p.node_id)} · ${t("files.asleepSends")}`,
+          onSelect: () => run(p.node_id),
+        }));
+  const sendMenu = (): MenuItem[] => deviceItems(quickSendFile);
+  const folderMenu = (): MenuItem[] => deviceItems(quickSendFolder);
+  const [adding, setAdding] = createSignal(false);
 
   const clear = () =>
     commands
@@ -118,7 +127,6 @@ export default function Transfers() {
           {t("files.sendTo")}
           <Icon name="chevron-down" size={16} />
         </MenuButton>
-        <PageHelp topic="files" />
       </header>
       <Tabs
         label={t("files.pageTitle")}
@@ -137,24 +145,30 @@ export default function Transfers() {
       <div class="page-scroll" {...panelProps("files", tab())}>
       <Show when={tab() === "transfers"}>
       {/* Drop files anywhere in the window (or choose them) to send. */}
-      <div class="drop-zone">
-        <Icon name="send-file" size={28} tone="blue" />
-        <span>{t("files.dropHint")}</span>
-        <div class="row">
-          <MenuButton label={t("files.chooseFiles")} labelled triggerClass="btn btn-soft btn-sm" items={sendMenu()}>
-            {t("files.chooseFiles")}
-          </MenuButton>
-          <MenuButton label={t("files.chooseFolder")} labelled triggerClass="btn btn-soft btn-sm" items={folderMenu()}>
-            {t("files.chooseFolder")}
-          </MenuButton>
-        </div>
+      <div class="drop-zone drop-strip">
+        <Icon name="send-file" size={20} tone="blue" />
+        <span class="grow">{t("files.dropHint")}</span>
+        <MenuButton label={t("files.chooseFiles")} labelled triggerClass="btn btn-soft btn-sm" items={sendMenu()}>
+          <Icon name="files" size={16} />
+          {t("files.chooseFiles")}
+        </MenuButton>
+        <MenuButton label={t("files.chooseFolder")} labelled triggerClass="btn btn-soft btn-sm" items={folderMenu()}>
+          <Icon name="folder-open" size={16} />
+          {t("files.chooseFolder")}
+        </MenuButton>
       </div>
       <Show
         when={top().length > 0}
         fallback={
-          <Empty icon="transfers" title={t("transfers.emptyTitle")}>
-            {t("transfers.emptyBody")}
-          </Empty>
+          <EmptyState icon="transfers" title={t("transfers.emptyTitle")}>
+            <Show when={state.peers.length > 0}>
+              <MenuButton label={t("files.sendTo")} labelled triggerClass="btn btn-primary" items={sendMenu()}>
+                <Icon name="send-file" />
+                {t("files.sendTo")}
+                <Icon name="chevron-down" size={16} />
+              </MenuButton>
+            </Show>
+          </EmptyState>
         }
       >
         <Show when={active().length > 0}>
@@ -168,14 +182,13 @@ export default function Transfers() {
           <div class="xfer-section-head">
             <h2 class="xfer-section">{t("transfers.recent")}</h2>
             <button
-              class="btn btn-ghost btn-sm btn-icon btn-danger-ghost"
-              aria-label={t("transfers.clear")}
-              title={t("transfers.clear")}
+              class="btn btn-ghost btn-sm btn-danger-ghost"
               onClick={async () => {
                 if (await askConfirm({ title: t("transfers.clearTitle"), body: t("transfers.clearBody"), action: t("transfers.clear") })) clear();
               }}
             >
               <Icon name="remove" size={16} />
+              {t("transfers.clear")}
             </button>
           </div>
           <ul class="xfer-list">
@@ -186,7 +199,7 @@ export default function Transfers() {
       </Show>
       {/* What came in, newest first, each with its own Show / Open. */}
       <Show when={tab() === "mine"}>
-        <Show when={received().length} fallback={<p class="muted small">{t("files.noneReceived")}</p>}>
+        <Show when={received().length} fallback={<EmptyState icon="download" title={t("files.noneReceived")} />}>
           <ul class="xfer-list">
             <For each={received()}>{(e) => <FinishedRow e={e} clock={clock()} files={filesOf(e.id)} onChange={refresh} />}</For>
           </ul>
@@ -207,6 +220,9 @@ export default function Transfers() {
         <SyncSetting />
       </Show>
       </div>
+      <Show when={adding()}>
+        <AddDialog onClose={() => setAdding(false)} />
+      </Show>
     </section>
   );
 }
@@ -338,17 +354,23 @@ function ActiveRow(props: { e: Entry; clock: number; files: Entry[] }) {
         <Head e={props.e} />
         <div class="row xfer-actions">
           <Show when={isBatch() && props.files.length > 0}>
-            <button class="btn btn-ghost btn-sm" aria-expanded={open()} onClick={() => setOpen(!open())}>
-              {open() ? t("transfers.hideFiles") : t("transfers.showFiles")}
+            <button
+              class="btn btn-ghost btn-sm btn-icon"
+              aria-expanded={open()}
+              aria-label={open() ? t("transfers.hideFiles") : t("transfers.showFiles")}
+              onClick={() => setOpen(!open())}
+            >
+              <Icon name="chevron-down" size={16} class={open() ? "flip-v" : ""} />
             </button>
           </Show>
           <Show when={!props.e.link}>
             <button
-              class="btn btn-ghost btn-sm"
+              class="btn btn-ghost btn-sm btn-icon"
               onClick={togglePause}
               aria-label={paused() ? t("transfers.resumeLabel", { name: props.e.name }) : t("transfers.pauseLabel", { name: props.e.name })}
+              title={paused() ? t("transfers.resume") : t("transfers.pause")}
             >
-              {paused() ? t("transfers.resume") : t("transfers.pause")}
+              <Icon name={paused() ? "play" : "pause"} size={16} />
             </button>
           </Show>
           {/* Cancel: an x apart from Pause, in the danger tone on hover. */}
@@ -425,13 +447,18 @@ function FinishedRow(props: { e: Entry; clock: number; files: Entry[]; onChange:
   };
   /** A failed one sent (or asked for) from here: send it again. */
   const canRetry = () => props.e.state === "failed" && !props.e.incoming;
+  const [retrying, setRetrying] = createSignal(false);
   const retry = async () => {
+    if (retrying()) return;
+    setRetrying(true);
     try {
       await retryTransfer(props.e.id);
       toast(t("transfers.retrying", { name: props.e.name }), "ok");
       props.onChange();
     } catch (err) {
       toast(friendlyError(err), "error");
+    } finally {
+      setRetrying(false);
     }
   };
   return (
@@ -440,23 +467,40 @@ function FinishedRow(props: { e: Entry; clock: number; files: Entry[]; onChange:
         <Head e={props.e} />
         <div class="row xfer-actions">
           <Show when={props.e.kind && props.files.length > 0}>
-            <button class="btn btn-ghost btn-sm" aria-expanded={open()} onClick={() => setOpen(!open())}>
-              {open() ? t("transfers.hideFiles") : t("transfers.showFiles")}
+            <button
+              class="btn btn-ghost btn-sm btn-icon"
+              aria-expanded={open()}
+              aria-label={open() ? t("transfers.hideFiles") : t("transfers.showFiles")}
+              onClick={() => setOpen(!open())}
+            >
+              <Icon name="chevron-down" size={16} class={open() ? "flip-v" : ""} />
             </button>
           </Show>
           <Show when={props.e.path && props.e.exists}>
-            <button class="btn btn-ghost btn-sm" onClick={reveal}>
+            <button
+              class="btn btn-ghost btn-sm"
+              onClick={reveal}
+              title={isMac ? t("transfers.showMac") : t("transfers.show")}
+            >
               <Icon name="folder-open" size={16} />
               {isMac ? t("transfers.showMac") : t("transfers.show")}
             </button>
           </Show>
           <Show when={canRetry()}>
-            <button class="btn btn-soft btn-sm" onClick={retry} aria-label={t("transfers.retryLabel", { name: props.e.name })}>
+            <button
+              class="btn btn-soft btn-sm"
+              onClick={retry}
+              disabled={retrying()}
+              aria-label={t("transfers.retryLabel", { name: props.e.name })}
+              title={t("transfers.retry")}
+            >
+              <Icon name="refresh" size={16} />
               {t("transfers.retry")}
             </button>
           </Show>
           <Show when={!canRetry() && !props.e.kind && !props.e.incoming && props.e.path && props.e.exists}>
-            <button class="btn btn-soft btn-sm" onClick={again}>
+            <button class="btn btn-soft btn-sm" onClick={again} title={t("transfers.sendAgain")}>
+              <Icon name="send-file" size={16} />
               {t("transfers.sendAgain")}
             </button>
           </Show>
@@ -475,7 +519,7 @@ function FinishedRow(props: { e: Entry; clock: number; files: Entry[]; onChange:
 /** Which device: one chip each (with its picture). */
 function DevicePicker(props: { devices: string[]; chosen: string | null; onPick: (n: string) => void; empty: string }) {
   return (
-    <Show when={props.devices.length} fallback={<p class="muted small">{props.empty}</p>}>
+    <Show when={props.devices.length} fallback={<EmptyState icon="folder-open" title={props.empty} />}>
       <div class="home-filters" role="group">
         <For each={props.devices}>
           {(n) => (

@@ -9,10 +9,22 @@ import { friendlyError } from "../../lib/words";
 import { toast } from "../../components/ui";
 import { modeLabel, SyncPairRow } from "../../components/SyncPairRow";
 import { HelpLink } from "../../help/HelpLink";
-import { t } from "../../i18n";
+import { t, type Key } from "../../i18n";
 import { Icon } from "../../components/Icon";
 
 const MODES = ["both", "send", "receive"] as const;
+const MODE_ICON = { both: "reconnect", send: "arrow-up-right", receive: "arrow-down-left" } as const;
+
+/** A home folder or a drive root: too much to keep in sync. */
+function tooBig(path: string): boolean {
+  const p = path.replace(/[\\/]+$/, "");
+  return (
+    p === "" ||
+    /^[A-Za-z]:$/.test(p) ||
+    /^\/(Users|home)\/[^/]+$/.test(p) ||
+    /^[A-Za-z]:\\Users\\[^\\]+$/.test(p)
+  );
+}
 
 export default function SyncTile(props: { node: string }) {
   const [path, setPath] = createSignal<string | null>(null);
@@ -21,6 +33,8 @@ export default function SyncTile(props: { node: string }) {
   const name = () => peerName(props.node);
   const pairs = () => state.syncPairs.filter((p) => p.peer === props.node);
   const supported = () => state.status[props.node]?.sync === true;
+  // No status yet (just started, or it hasn't answered): not "too old".
+  const tooOld = () => !!state.status[props.node] && !supported();
 
   const choose = async () => {
     const picked = await pickFolder().catch(() => null);
@@ -44,30 +58,41 @@ export default function SyncTile(props: { node: string }) {
 
   return (
     <article class="tile">
-      <h2>{t("sync.title")}</h2>
-      <p class="muted small">
-        {t("sync.hint", { name: name() })} <HelpLink topic="synced-folders" />
-      </p>
+      <div class="tile-head sync-tile-head">
+        <h2>{t("sync.title")}</h2>
+        <Show when={supported() && !path()}>
+          <button class="btn btn-soft btn-sm" onClick={choose}>
+            <Icon name="plus" />
+            {t("sync.add")}
+          </button>
+        </Show>
+      </div>
+      <Show when={tooOld()}>
+        <p class="muted small">{t("sync.needsUpdate", { name: name() })}</p>
+      </Show>
+      <Show when={pairs().length === 0}>
+        <p class="muted small">
+          {t("sync.hint", { name: name() })} <HelpLink topic="synced-folders" />
+        </p>
+      </Show>
       <Show when={pairs().length}>
         <ul class="sync-pairs">
           <For each={pairs()}>{(p) => <SyncPairRow pair={p} />}</For>
         </ul>
       </Show>
-      <Show when={supported()} fallback={<p class="muted small">{t("sync.needsUpdate", { name: name() })}</p>}>
-        <Show
-          when={path()}
-          fallback={
-            <button class="btn btn-soft" onClick={choose}>
-              <Icon name="plus" />
-              {t("sync.add")}
-            </button>
-          }
-        >
+      <Show when={supported()}>
+        <Show when={path()}>
           {(chosen) => (
             <div class="stack sync-new">
+              <strong>{t("sync.newTitle", { name: name() })}</strong>
               <p class="small sync-pair-path" title={chosen()}>
                 {t("sync.chosen", { path: chosen() })}
               </p>
+              <Show when={tooBig(chosen())}>
+                <p class="small sync-warn">
+                  <Icon name="alert" /> {t("sync.bigFolder")}
+                </p>
+              </Show>
               <fieldset class="sync-modes">
                 <legend class="small muted">{t("sync.modeLabel")}</legend>
                 <For each={MODES}>
@@ -80,7 +105,11 @@ export default function SyncTile(props: { node: string }) {
                         checked={mode() === m}
                         onChange={() => setMode(m)}
                       />
-                      <span>{modeLabel(m)}</span>
+                      <Icon name={MODE_ICON[m]} />
+                      <span>
+                        {modeLabel(m)}
+                        <span class="sync-mode-hint small">{t(`sync.mode.${m}.hint` as Key, { name: name() })}</span>
+                      </span>
                     </label>
                   )}
                 </For>

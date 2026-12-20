@@ -15,10 +15,12 @@ export function OtpSetting() {
   };
   return (
     <>
-      <label class="switch-row">
-        <span>
-          {t("otp.autoCopy")}
-          <HelpLink topic="notifications" />
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">
+            {t("otp.autoCopy")}
+            <HelpLink topic="notifications" />
+          </span>
         </span>
         <input type="checkbox" role="switch" checked={on()} onChange={(e) => toggle(e.currentTarget.checked)} />
       </label>

@@ -69,6 +69,10 @@ pub(crate) fn on_network_change<P: Platform>(
         for node in &was_live {
             reconnect::closing(ctx, node, "network_change");
         }
+        // The relay socket is on the old network too, and may be half-open:
+        // close it (a fresh one is opened when a link needs it). Its peers
+        // are in `was_live` and dropped below.
+        transport::relay::reset_relay(ctx);
         let survives = ctx.quic.close_accepted();
         for node in &survives {
             reconnect::closing(ctx, node, "");

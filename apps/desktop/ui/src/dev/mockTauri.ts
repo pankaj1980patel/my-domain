@@ -91,7 +91,7 @@ const STATUS: Record<string, Record<string, unknown>> = {
     platform: "android",
     battery: 76,
     charging: false,
-    actions: ["flashlight", "volume", "media", "ringer", "launch", "search", "dial", "keep_awake", "radio", "wifi", "locate", "key", "screen", "gallery", "screen_settings", "lost"],
+    actions: ["flashlight", "volume", "media", "ringer", "launch", "search", "dial", "keep_awake", "radio", "wifi", "locate", "key", "screen", "gallery", "screen_settings", "lost", "unlock"],
     torch: false,
     phone_data: true,
     volume: 40,
@@ -111,6 +111,8 @@ const STATUS: Record<string, Record<string, unknown>> = {
     location_sharing: true,
     location: { lat: 18.5204, lon: 73.8567, acc: 12, at: secs(NOW - 6 * MIN) },
     helper: true,
+    // ?locked=1 shows the phone locked (the header's lock, the Unlock window).
+    locked: new URLSearchParams(location.search).get("locked") === "1",
     screen_send: true,
     screen_control: false,
     audio_source: true,
@@ -1004,8 +1006,11 @@ const FIXTURES: Record<string, Handler> = {
   ],
   webhook_settings: () => ({ enabled: true, port: 47321, token: "sample-token-0000-1111", running: true, error: null }),
   sync_pairs: () => [
-    { id: "sp1", peer: MACBOOK, name: "Documents", path: "~/Documents", mode: "both", paused: false, state: "idle", syncing: 0, files: 1284, conflicts: 0, skipped: 0, renamed: 0, last_synced: secs(NOW - 4 * MIN), error: null },
+    { id: "sp1", peer: MACBOOK, name: "Documents", path: "~/Documents", mode: "both", paused: false, state: "in_sync", syncing: 0, files: 1284, conflicts: 0, skipped: 0, renamed: 0, last_synced: secs(NOW - 4 * MIN), error: null },
     { id: "sp2", peer: PIXEL, name: "Camera", path: "~/Pictures/Phone camera", mode: "receive", paused: false, state: "syncing", syncing: 3, files: 5210, conflicts: 1, skipped: 0, renamed: 0, last_synced: secs(NOW - 30 * MIN), error: null },
+    { id: "sp3", peer: PIXEL, name: "Holiday photos 2026 with a really long folder name", path: "~/Pictures/Holiday", mode: "send", paused: false, state: "error", syncing: 0, files: 12, conflicts: 2, skipped: 3, renamed: 0, last_synced: 0, error: "can't update report.docx: it may be open in another app, read-only, or the disk is full" },
+    { id: "sp4", peer: PIXEL, name: "Notes", path: "~/Notes", mode: "both", paused: true, state: "paused", syncing: 0, files: 40, conflicts: 0, skipped: 0, renamed: 0, last_synced: secs(NOW - 3 * HOUR), error: null },
+    { id: "sp5", peer: PIXEL, name: "Music", path: "", mode: "both", paused: false, state: "invited", syncing: 0, files: 0, conflicts: 0, skipped: 0, renamed: 0, last_synced: 0, error: null },
   ],
   sync_max_size_mb: () => 2048,
   removed_devices: () => [
@@ -1107,9 +1112,40 @@ const FIXTURES: Record<string, Handler> = {
     verdict: "ok",
   }),
   list_gallery: () => "req-gallery",
-  list_folder: () => "req-folder",
+  list_folder: (a) => {
+    const root = String(a.root ?? "");
+    const path = String(a.path ?? "");
+    const req = `req-folder-${Math.random().toString(36).slice(2)}`;
+    const d = (name: string, m = 1) => ({ name, dir: true, size: 0, modified: 1_765_000_000 - m * 86_400 });
+    const f = (name: string, size: number, m = 1) => ({ name, dir: false, size, modified: 1_765_000_000 - m * 86_400 });
+    const entries = !root
+      ? [d("Pictures"), d("Download"), d("Documents")]
+      : path
+        ? [d("Trip"), f("IMG_2041.jpg", 3.2 * MB, 2), f("Holiday video.mp4", 84 * MB, 5), f("notes.txt", 2_100, 9), f("backup.zip", 1.4 * 1024 * MB, 20)]
+        : [d("Camera"), d("Screenshots", 3), f("report.pdf", 420_000, 4), f("song.mp3", 5.5 * MB, 12)];
+    later(() => emit("folder-listing", { from: a.nodeId, req, root, path, entries, next: null, error: null }), 40);
+    return req;
+  },
+  files_supported: () => true,
+  unlock_saved: () => ({ biometrics: true, saved: new URLSearchParams(location.search).get("kept") === "1", kind: "pin" }),
+  unlock_save: () => true,
+  unlock_with_saved: () => true,
+  unlock_forget: () => null,
+  remote_delete: (a) => mockOp(a, "delete"),
+  remote_rename: (a) => mockOp(a, "rename"),
+  remote_mkdir: (a) => mockOp(a, "mkdir"),
+  remote_paste: (a) => mockOp(a, a.copy ? "copy" : "move"),
+  remote_open: (a) => mockOp(a, "open"),
+  upload_file: () => "up-1",
   take_send_request: () => (dialog() === "sendTo" ? { paths: ["/Users/sample/Desktop/Holiday photos.zip"], names: ["Holiday photos.zip"], size: 82 * MB } : null),
 };
+
+/** A change on a device that allows it: answered done a moment later. */
+function mockOp(a: Args, op: string): string {
+  const req = `req-op-${Math.random().toString(36).slice(2)}`;
+  later(() => emit("folder-op-done", { from: a.nodeId, req, op, ok: true, error: null }), 60);
+  return req;
+}
 
 // --- events ------------------------------------------------------------------
 
@@ -1235,6 +1271,10 @@ export function installMock(params: URLSearchParams) {
     const lang = params.get("lang");
     if (lang) localStorage.setItem("md.language", lang);
     else localStorage.removeItem("md.language");
+    // A device page's tab (`&device=macbook&tab=media`).
+    const tab = params.get("tab");
+    const dev = params.get("device");
+    if (tab && dev) localStorage.setItem("md.deviceTab." + dev, tab);
   } catch {
     /* no storage: defaults */
   }

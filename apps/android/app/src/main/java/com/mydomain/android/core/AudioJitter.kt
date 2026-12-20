@@ -17,8 +17,10 @@ package com.mydomain.android.core
  *    over [XFADE_MS] (no click). Only then does it wait for the target.
  *  - **Drift.** The computer's clock and this phone's never quite agree:
  *    instead of dropping or inserting frames, it plays up to [DRIFT_MAX]
- *    (±0.5 %) faster or slower, by linear interpolation, to keep the fill
- *    at the target. Only a pile-up past [CEIL_MS] + target is trimmed.
+ *    (±2 %) faster or slower, by linear interpolation, to keep the fill
+ *    at the target. A fill more than [TRIM_OVER_MS] over the target for
+ *    [TRIM_AFTER_MS] is trimmed to the target, as is a pile-up past
+ *    [CEIL_MS] + target at once.
  *
  * Holds stereo 16-bit samples at the computer's rate (mono is doubled);
  * the player opens its output at [rate], so the only resampling is the
@@ -42,6 +44,8 @@ class AudioJitter {
         private set
     private var floorMs = FLOOR_MS
     private var fillMs = 0.0
+    /** How long the fill has been over target + [TRIM_OVER_MS], ms. */
+    private var overMs = 0.0
     private var ratio = 1.0
     /** Output frames played since the last trouble. */
     private var calm = 0L
@@ -125,6 +129,7 @@ class AudioJitter {
         nextSeq = null
         priming = true
         pos = 0.0
+        overMs = 0.0
         histCount = 0
         histNext = 0
         concealing = -1
@@ -198,7 +203,22 @@ class AudioJitter {
             return
         }
         val nowMs = frames().toDouble() * 1000.0 / rate
-        fillMs += (nowMs - fillMs) * FILL_SMOOTH
+        val dt = n.toDouble() / rate
+        fillMs += (nowMs - fillMs) * (dt / (dt + FILL_TAU_S))
+        if (!priming && fillMs > targetMs + TRIM_OVER_MS) {
+            overMs += dt * 1000.0
+            if (overMs >= TRIM_AFTER_MS) {
+                val excess = maxOf(frames() - framesFor(targetMs), 0)
+                start += excess * 2
+                len -= excess * 2
+                pos = 0.0
+                fillMs = targetMs.toDouble()
+                overMs = 0.0
+                trimmed++
+            }
+        } else {
+            overMs = 0.0
+        }
         ratio = if (priming) 1.0 else driftRatio(fillMs, targetMs.toDouble())
         val concealMax = rate.toLong() * CONCEAL_MS / 1000
         val xfadeFrames = maxOf(rate * XFADE_MS / 1000, 1)
@@ -342,9 +362,12 @@ class AudioJitter {
         const val CONCEAL_MS = 60
         const val HISTORY_MS = 10
         const val XFADE_MS = 5
-        const val DRIFT_MAX = 0.005
-        const val DRIFT_GAIN = 0.01
-        const val FILL_SMOOTH = 0.02
+        const val DRIFT_MAX = 0.02
+        const val DRIFT_GAIN = 0.04
+        /** The fill estimate's time constant, seconds. */
+        const val FILL_TAU_S = 0.5
+        const val TRIM_OVER_MS = 60.0
+        const val TRIM_AFTER_MS = 1_000.0
 
         /** The adaptive target after [e]. */
         fun adapt(targetMs: Int, floorMs: Int, e: Event): Int = maxOf(

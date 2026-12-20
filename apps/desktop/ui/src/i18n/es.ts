@@ -2607,7 +2607,7 @@ export const es: Partial<Messages> = {
   "setup.short.permissions": "Permisos",
   "setup.short.connection": "Conexión",
   "nav.thisComputer": "Este ordenador",
-  "calls.dialMoved": "Para llamar a un número, usa el teclado en la página del teléfono: Control remoto → Buscar y llamar.",
+  "calls.dialMoved": "Para llamar a un número, abre la página de tu teléfono y ve a Teléfono → Llamadas.",
   "locate.when": "Localizado {ago} · ±{acc} m",
   "nav.expand": "Mostrar los nombres del menú",
   "nav.collapse": "Ocultar los nombres del menú",

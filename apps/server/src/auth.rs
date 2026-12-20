@@ -24,45 +24,56 @@ use crate::state::AppState;
 
 pub use crate::session::AuthUser;
 
-/// Wrong passwords allowed per username in `GUESS_WINDOW` (login and
-/// verify together), so a password can't be guessed online.
-const GUESSES_PER_USER: u32 = 10;
+/// Wrong passwords allowed per (client address, username) in `GUESS_WINDOW`
+/// (login, verify and password change together).
+const GUESSES_PER_PAIR: u32 = 10;
+/// Wrong passwords allowed per username from all addresses together. Looser
+/// than the pair limit so a stranger can't lock the owner out with 10 tries,
+/// but still caps a distributed guesser.
+const GUESSES_PER_USER: u32 = 60;
+/// Wrong passwords allowed per client address across all usernames (spraying).
+const GUESSES_PER_IP: u32 = 40;
 const GUESS_WINDOW: std::time::Duration = std::time::Duration::from_secs(5 * 60);
-/// Most usernames tracked at once (older windows are dropped first).
+/// Most entries tracked per map (idle ones are dropped first, then the oldest half).
 const MAX_TRACKED: usize = 50_000;
+/// Password checks / hashes running at once (each Argon2id needs ~19 MiB).
+const HASH_PERMITS: usize = 3;
+/// How long a request waits for a free permit before a quick 503.
+const HASH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Longest username / password looked at (Argon2 over megabytes is a CPU sink).
 const MAX_USERNAME: usize = 64;
 const MAX_PASSWORD: usize = 256;
 /// Shortest password accepted for a new account or a new password.
 const MIN_PASSWORD: usize = 6;
 
-/// Wrong-password counts per username: (window start, count).
+/// A fixed-window counter per key that drops expired entries when full,
+/// then the oldest half (never everything at once).
 #[derive(Default)]
-pub(crate) struct Guesses {
-    map: std::collections::HashMap<String, (std::time::Instant, u32)>,
+struct Counter {
+    map: std::collections::HashMap<String, (Instant, u32)>,
 }
 
-impl Guesses {
-    /// Whether `user` may try a password now.
-    pub(crate) fn allowed(&mut self, user: &str, now: std::time::Instant) -> bool {
-        match self.map.get(user) {
-            Some((since, n)) if now.saturating_duration_since(*since) < GUESS_WINDOW => {
-                *n < GUESSES_PER_USER
+impl Counter {
+    /// `Some(wait)` when `key` has used up `limit` in its window.
+    fn blocked(&self, key: &str, limit: u32, now: Instant) -> Option<std::time::Duration> {
+        match self.map.get(key) {
+            Some((since, n)) if *n >= limit => {
+                let end = *since + GUESS_WINDOW;
+                (end > now).then(|| end - now)
             }
-            _ => true,
+            _ => None,
         }
     }
 
-    /// Count a wrong password for `user`.
-    pub(crate) fn failed(&mut self, user: &str, now: std::time::Instant) {
+    fn add(&mut self, key: &str, now: Instant) {
         if self.map.len() >= MAX_TRACKED {
             self.map
                 .retain(|_, (since, _)| now.saturating_duration_since(*since) < GUESS_WINDOW);
             if self.map.len() >= MAX_TRACKED {
-                self.map.clear();
+                crate::limits::evict_oldest(&mut self.map, |(since, _)| *since);
             }
         }
-        let e = self.map.entry(user.to_string()).or_insert((now, 0));
+        let e = self.map.entry(key.to_string()).or_insert((now, 0));
         if now.saturating_duration_since(e.0) >= GUESS_WINDOW {
             *e = (now, 0);
         }
@@ -70,25 +81,141 @@ impl Guesses {
     }
 }
 
-fn guesses() -> &'static std::sync::Mutex<Guesses> {
-    static G: std::sync::OnceLock<std::sync::Mutex<Guesses>> = std::sync::OnceLock::new();
-    G.get_or_init(Default::default)
+/// Wrong-password counts: per (address, username), per username, per address.
+#[derive(Default)]
+pub(crate) struct Guesses {
+    pair: Counter,
+    user: Counter,
+    ip: Counter,
 }
 
-/// Check `pw` against `user`'s stored hash, limited per username, with the
-/// Argon2 work off the async workers. A missing user costs the same work.
-async fn check_password(username: &str, pw: &str, hash: Option<String>) -> Result<(), AppError> {
-    let now = std::time::Instant::now();
-    if !guesses().lock().unwrap().allowed(username, now) {
-        return Err(AppError::TooMany);
+impl Guesses {
+    fn pair_key(ip: &str, user: &str) -> String {
+        format!("{ip}|{user}")
     }
+
+    /// `Ok` if `user` may try a password from `ip` now, else how long to wait.
+    pub(crate) fn allowed(
+        &self,
+        ip: &str,
+        user: &str,
+        now: Instant,
+    ) -> Result<(), std::time::Duration> {
+        [
+            self.pair.blocked(&Self::pair_key(ip, user), GUESSES_PER_PAIR, now),
+            self.user.blocked(user, GUESSES_PER_USER, now),
+            self.ip.blocked(ip, GUESSES_PER_IP, now),
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .map_or(Ok(()), Err)
+    }
+
+    /// Count a wrong password.
+    pub(crate) fn failed(&mut self, ip: &str, user: &str, now: Instant) {
+        self.pair.add(&Self::pair_key(ip, user), now);
+        self.user.add(user, now);
+        self.ip.add(ip, now);
+    }
+}
+
+/// Everything in front of Argon2: guess limits, a per-address request rate,
+/// and a cap on how many hashes run at once.
+pub(crate) struct Guard {
+    guesses: std::sync::Mutex<Guesses>,
+    rate: std::sync::Mutex<crate::limits::Buckets<String>>,
+    permits: std::sync::Arc<tokio::sync::Semaphore>,
+}
+
+impl Guard {
+    pub(crate) fn new(per_min: f64, burst: f64, permits: usize) -> Self {
+        Guard {
+            guesses: Default::default(),
+            rate: std::sync::Mutex::new(crate::limits::Buckets::per_minute(
+                per_min, burst, MAX_TRACKED,
+            )),
+            permits: std::sync::Arc::new(tokio::sync::Semaphore::new(permits)),
+        }
+    }
+
+    /// Per-address request rate for the password endpoints, before any work.
+    pub(crate) fn admit(&self, ip: &str, now: Instant) -> Result<(), AppError> {
+        self.rate
+            .lock()
+            .unwrap()
+            .try_take(&ip.to_string(), now)
+            .map_err(|wait| AppError::RateLimited(wait, "too many tries, slow down".into()))
+    }
+
+    /// A permit to run one Argon2 job; a quick 503 when none frees up.
+    pub(crate) async fn permit(&self) -> Result<tokio::sync::OwnedSemaphorePermit, AppError> {
+        match tokio::time::timeout(HASH_WAIT, self.permits.clone().acquire_owned()).await {
+            Ok(Ok(p)) => Ok(p),
+            _ => Err(AppError::Unavailable(
+                "the server is busy, try again in a moment".into(),
+            )),
+        }
+    }
+}
+
+fn guard() -> &'static Guard {
+    static G: std::sync::OnceLock<Guard> = std::sync::OnceLock::new();
+    G.get_or_init(|| {
+        let per_min = crate::limits::env_or("AUTH_PER_MIN_PER_CLIENT", 20.0_f64);
+        Guard::new(per_min, 10.0, HASH_PERMITS)
+    })
+}
+
+/// "too many tries, try again in N minutes" with the real wait as `Retry-After`.
+fn locked_out(wait: std::time::Duration) -> AppError {
+    let mins = wait.as_secs().div_ceil(60).max(1);
+    let unit = if mins == 1 { "minute" } else { "minutes" };
+    AppError::RateLimited(wait, format!("too many tries, try again in {mins} {unit}"))
+}
+
+/// The caller's address as a limiter key (Caddy's `X-Forwarded-For` only
+/// when the peer is loopback).
+fn ip_key(peer: SocketAddr, headers: &HeaderMap) -> String {
+    crate::limits::client_key(crate::devices::client_ip(peer, headers))
+}
+
+/// Check `pw` against `user`'s stored hash, limited per address and username,
+/// with the Argon2 work off the async workers and at most `HASH_PERMITS` at
+/// once. A missing user costs the same work.
+async fn check_password(
+    ip: &str,
+    username: &str,
+    pw: &str,
+    hash: Option<String>,
+) -> Result<(), AppError> {
+    check_with(guard(), ip, username, pw, hash).await
+}
+
+async fn check_with(
+    g: &Guard,
+    ip: &str,
+    username: &str,
+    pw: &str,
+    hash: Option<String>,
+) -> Result<(), AppError> {
+    let now = Instant::now();
+    g.guesses
+        .lock()
+        .unwrap()
+        .allowed(ip, username, now)
+        .map_err(locked_out)?;
+    let permit = g.permit().await?;
     let pw = pw.to_string();
-    let ok = tokio::task::spawn_blocking(move || match hash {
-        Some(h) => verify_password(&pw, &h),
-        None => {
-            // Same cost as a real check, so timing doesn't say who exists.
-            let _ = hash_password(&pw);
-            false
+    let ok = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        match hash {
+            Some(h) => verify_password(&pw, &h),
+            None => {
+                // Same cost as a real check, so timing doesn't say who exists.
+                let _ = hash_password(&pw);
+                false
+            }
         }
     })
     .await
@@ -96,7 +223,7 @@ async fn check_password(username: &str, pw: &str, hash: Option<String>) -> Resul
     if ok {
         Ok(())
     } else {
-        guesses().lock().unwrap().failed(username, now);
+        g.guesses.lock().unwrap().failed(ip, username, now);
         Err(AppError::Unauthorized)
     }
 }
@@ -113,12 +240,16 @@ fn hash_password(pw: &str) -> Result<String, AppError> {
         .map_err(|e| AppError::Internal(e.to_string()))
 }
 
-/// `hash_password` off the async workers.
+/// `hash_password` off the async workers, under the same permit cap.
 async fn hash_password_blocking(pw: &str) -> Result<String, AppError> {
+    let permit = guard().permit().await?;
     let pw = pw.to_string();
-    tokio::task::spawn_blocking(move || hash_password(&pw))
-        .await
-        .map_err(|e| AppError::Internal(e.to_string()))?
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        hash_password(&pw)
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))?
 }
 
 fn verify_password(pw: &str, hash: &str) -> bool {
@@ -262,8 +393,12 @@ async fn create_user(s: &AppState, username: &str, password: &str) -> Result<Str
 
 pub async fn login(
     State(s): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(req): Json<AuthReq>,
 ) -> Result<Json<TokenResp>, AppError> {
+    let ip = ip_key(peer, &headers);
+    guard().admit(&ip, Instant::now())?;
     let username = req.username.trim().to_lowercase();
     if too_long(&username, &req.password) {
         return Err(AppError::Unauthorized);
@@ -271,6 +406,7 @@ pub async fn login(
     let users = s.db.collection::<User>(crate::models::USERS_COLL);
     let found = users.find_one(doc! { "username": &username }).await?;
     check_password(
+        &ip,
         &username,
         &req.password,
         found.as_ref().map(|u| u.password_hash.clone()),
@@ -288,15 +424,19 @@ pub async fn login(
 /// Confirm a password without issuing a token (used to gate settings changes).
 pub async fn verify(
     State(s): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(req): Json<AuthReq>,
 ) -> Result<StatusCode, AppError> {
+    let ip = ip_key(peer, &headers);
+    guard().admit(&ip, Instant::now())?;
     let username = req.username.trim().to_lowercase();
     if too_long(&username, &req.password) {
         return Err(AppError::Unauthorized);
     }
     let users = s.db.collection::<User>(crate::models::USERS_COLL);
     let found = users.find_one(doc! { "username": &username }).await?;
-    check_password(&username, &req.password, found.map(|u| u.password_hash)).await?;
+    check_password(&ip, &username, &req.password, found.map(|u| u.password_hash)).await?;
     Ok(StatusCode::OK)
 }
 
@@ -365,8 +505,12 @@ pub struct PasswordReq {
 pub async fn change_password(
     State(s): State<AppState>,
     user: AuthUser,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(req): Json<PasswordReq>,
 ) -> Result<Json<TokenResp>, AppError> {
+    let ip = ip_key(peer, &headers);
+    guard().admit(&ip, Instant::now())?;
     if req.new_password.len() < MIN_PASSWORD || too_long(&user.username, &req.new_password) {
         return Err(AppError::BadRequest(
             "new_password must be 6-256 characters".into(),
@@ -380,6 +524,7 @@ pub async fn change_password(
     let users = s.db.collection::<User>(crate::models::USERS_COLL);
     let found = users.find_one(doc! { "_id": oid }).await?;
     check_password(
+        &ip,
         &user.username,
         &req.password,
         found.map(|u| u.password_hash),
@@ -414,16 +559,100 @@ mod guess_tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn wrong_passwords_are_limited_per_username_and_the_limit_lifts() {
+    fn wrong_passwords_are_limited_per_address_and_username_and_the_limit_lifts() {
         let mut g = Guesses::default();
         let t0 = Instant::now();
-        for _ in 0..GUESSES_PER_USER {
-            assert!(g.allowed("ann", t0));
-            g.failed("ann", t0);
+        for _ in 0..GUESSES_PER_PAIR {
+            assert!(g.allowed("1.1.1.1", "ann", t0).is_ok());
+            g.failed("1.1.1.1", "ann", t0);
         }
-        assert!(!g.allowed("ann", t0));
-        assert!(g.allowed("bob", t0), "other accounts are not affected");
-        assert!(g.allowed("ann", t0 + GUESS_WINDOW + Duration::from_secs(1)));
+        let wait = g.allowed("1.1.1.1", "ann", t0).unwrap_err();
+        assert_eq!(wait, GUESS_WINDOW, "the real wait, not a minute");
+        assert!(g.allowed("1.1.1.1", "bob", t0).is_ok());
+        assert!(
+            g.allowed("2.2.2.2", "ann", t0).is_ok(),
+            "a stranger's tries must not lock the owner out"
+        );
+        assert!(g
+            .allowed("1.1.1.1", "ann", t0 + GUESS_WINDOW + Duration::from_secs(1))
+            .is_ok());
+    }
+
+    #[test]
+    fn spraying_usernames_from_one_address_is_stopped_per_address() {
+        let mut g = Guesses::default();
+        let t0 = Instant::now();
+        for i in 0..GUESSES_PER_IP {
+            g.failed("9.9.9.9", &format!("u{i}"), t0);
+        }
+        assert!(g.allowed("9.9.9.9", "fresh", t0).is_err());
+        assert!(g.allowed("8.8.8.8", "fresh", t0).is_ok());
+    }
+
+    #[test]
+    fn a_distributed_guesser_hits_the_per_username_cap() {
+        let mut g = Guesses::default();
+        let t0 = Instant::now();
+        for i in 0..GUESSES_PER_USER {
+            g.failed(&format!("10.0.0.{i}"), "ann", t0);
+        }
+        assert!(g.allowed("10.9.9.9", "ann", t0).is_err());
+    }
+
+    #[test]
+    fn a_full_map_evicts_expired_then_oldest_not_everything() {
+        let mut c = Counter::default();
+        let t0 = Instant::now();
+        for i in 0..MAX_TRACKED {
+            c.add(&format!("k{i}"), t0 + Duration::from_millis(i as u64));
+        }
+        let live = t0 + Duration::from_secs(10);
+        for _ in 0..GUESSES_PER_PAIR {
+            c.add("victim", live);
+        }
+        // Still full of live entries: another key must not wipe the victim.
+        c.add("spray", live);
+        assert!(c.blocked("victim", GUESSES_PER_PAIR, live).is_some());
+        assert!(c.map.len() < MAX_TRACKED);
+    }
+
+    #[test]
+    fn lockout_message_names_the_real_wait_and_retry_after() {
+        use axum::response::IntoResponse;
+        let r = locked_out(Duration::from_secs(290)).into_response();
+        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(r.headers()["retry-after"], "290");
+        assert!(format!("{:?}", locked_out(GUESS_WINDOW)).contains("5 minutes"));
+        assert!(format!("{:?}", locked_out(Duration::from_secs(20))).contains("1 minute"));
+        // Clients match on "too many tries".
+        assert!(format!("{:?}", locked_out(GUESS_WINDOW)).contains("too many tries"));
+    }
+
+    #[test]
+    fn requests_per_address_are_rate_limited_before_hashing() {
+        let g = Guard::new(20.0, 3.0, 2);
+        let t0 = Instant::now();
+        for _ in 0..3 {
+            assert!(g.admit("1.1.1.1", t0).is_ok());
+        }
+        assert!(matches!(
+            g.admit("1.1.1.1", t0),
+            Err(AppError::RateLimited(..))
+        ));
+        assert!(g.admit("2.2.2.2", t0).is_ok());
+    }
+
+    #[tokio::test]
+    async fn hashing_is_capped_and_saturation_answers_503_quickly() {
+        let g = Guard::new(20.0, 3.0, 1);
+        let held = g.permit().await.unwrap();
+        let t = Instant::now();
+        let r = check_with(&g, "1.1.1.1", "ann", "pw", None).await;
+        assert!(matches!(r, Err(AppError::Unavailable(_))));
+        assert!(t.elapsed() < HASH_WAIT + Duration::from_secs(1));
+        drop(held);
+        let r = check_with(&g, "1.1.1.1", "ann", "pw", None).await;
+        assert!(matches!(r, Err(AppError::Unauthorized)));
     }
 
     #[test]

@@ -58,7 +58,14 @@ fn spawn_peer_cache<P: Platform>(ctx: NetCtx<P>) {
         };
         let mut saved = ctx.platform.kv_get(PEER_CACHE_KEY).unwrap_or_default();
         loop {
-            let alive = tick(&ctx, Duration::from_secs(2));
+            // Less often while the app is in the background (it saves the
+            // radio's and the CPU's wake-ups): a changed peer list waits.
+            let every = if ctx.background.load(Ordering::Relaxed) {
+                10
+            } else {
+                2
+            };
+            let alive = tick(&ctx, Duration::from_secs(every));
             let now = snapshot(&ctx);
             if now != saved {
                 ctx.platform.kv_set(PEER_CACHE_KEY, &now);
@@ -84,7 +91,15 @@ pub(super) fn spawn_all<P: Platform>(ctx: &NetCtx<P>) {
     {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            while tick(&ctx, Duration::from_secs(2)) {
+            // Every 2 s; every 5 s while the app is in the background.
+            while tick(
+                &ctx,
+                Duration::from_secs(if ctx.background.load(Ordering::Relaxed) {
+                    5
+                } else {
+                    2
+                }),
+            ) {
                 transport::outbox::retry_due(&ctx);
                 crate::features::files::resume_paused(&ctx);
                 crate::features::remote_download::on_timer(&ctx);
@@ -238,8 +253,14 @@ fn clipboard_watcher<P: Platform>(ctx: NetCtx<P>) {
         // A password (or a copy from an excluded app) stays here: not
         // synced, not kept. `clip_last` already holds it, so it isn't
         // looked at again until the clipboard changes.
+        // Asked only when it changed (it looks at the app in front, which
+        // is the app copied from only just after the copy).
+        if !changed {
+            continue;
+        }
         let private = ctx.platform.clipboard().is_some_and(|c| c.keep_private());
-        if changed && !private {
+        *ctx.clip_private.lock() = Some((cur.clone(), private));
+        if !private {
             crate::features::clipboard::remember(&ctx, &cur, None);
             let me = ctx.identity.lock().node_id.clone();
             let msg =

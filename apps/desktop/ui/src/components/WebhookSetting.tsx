@@ -4,8 +4,9 @@
 // and a curl example to copy.
 
 import { createSignal, onMount, Show } from "solid-js";
+import { Icon } from "./Icon";
 import { commands, type WebhookSettings_Serialize as WebhookSettings } from "../bindings";
-import { unwrap } from "../lib/core";
+import { state, unwrap, peerName } from "../lib/core";
 import { friendlyError } from "../lib/words";
 import { toast } from "./ui";
 import { t } from "../i18n";
@@ -26,15 +27,22 @@ export function WebhookSetting() {
     setBusy(true);
     try {
       take(await commands.setWebhooksEnabled(on));
+    } catch (err) {
+      toast(friendlyError(err), "error");
     } finally {
       setBusy(false);
     }
   };
   const savePort = async (e: Event) => {
     e.preventDefault();
+    const n = Number(port());
+    if (!port().trim() || !Number.isInteger(n) || n < 1024 || n > 65535) {
+      toast(t("webhooks.badPort"), "error");
+      return;
+    }
     setBusy(true);
     try {
-      const next = await unwrap(commands.setWebhookPort(Number(port())));
+      const next = await unwrap(commands.setWebhookPort(n));
       take(next);
       if (next.running) toast(t("webhooks.portSaved", { port: next.port }), "ok");
     } catch (err) {
@@ -59,20 +67,28 @@ export function WebhookSetting() {
     );
 
   const base = () => `http://127.0.0.1:${s()?.port ?? 0}`;
-  const example = () =>
+  // A paired device's real name, so the example works as it is.
+  const sample = () => {
+    const p = state.peers[0];
+    return (p ? peerName(p.node_id) : t("webhooks.sampleDevice")).replace(/["\\]/g, "");
+  };
+  // The token shows only when it is shown above; Copy always has the real one.
+  const example = (real: boolean) =>
     [
       `curl -X POST ${base()}/v1/action \\`,
-      `  -H "Authorization: Bearer ${s()?.token ?? ""}" \\`,
+      `  -H "Authorization: Bearer ${real || showToken() ? (s()?.token ?? "") : "••••••••"}" \\`,
       `  -H "Content-Type: application/json" \\`,
-      `  -d '{"device": "My phone", "action": "ring"}'`,
+      `  -d '{"device": "${sample()}", "action": "ring"}'`,
     ].join("\n");
 
   return (
     <article class="tile" id="settings-webhooks">
       <h2>{t("webhooks.title")}</h2>
       <p class="muted small">{t("webhooks.hint")}</p>
-      <label class="switch-row">
-        <span>{t("webhooks.switch")}</span>
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">{t("webhooks.switch")}</span>
+        </span>
         <input
           type="checkbox"
           role="switch"
@@ -86,11 +102,27 @@ export function WebhookSetting() {
           <div class="stack">
             <Show
               when={w().running}
-              fallback={<p class="webhook-error small">{w().error ?? t("webhooks.notListening")}</p>}
+              fallback={
+                <div class="row">
+                  <p class="webhook-error small hook-status bad grow">
+                    <Icon name="alert" size={16} />
+                    {w().error ?? t("webhooks.notListening")}
+                  </p>
+                  <button class="btn btn-ghost btn-sm" disabled={busy()} onClick={() => toggle(true)}>
+                    <Icon name="refresh" size={16} />
+                    {t("webhooks.retry")}
+                  </button>
+                </div>
+              }
             >
-              <p class="muted small">{t("webhooks.listening", { port: w().port })}</p>
+              <p class="small hook-status ok">
+                <Icon name="check" size={16} />
+                {t("webhooks.listening", { port: w().port })}
+              </p>
             </Show>
 
+            <details class="hook-adv">
+              <summary>{t("webhooks.advanced")}</summary>
             <form class="row webhook-port" onSubmit={savePort}>
               <label class="muted small" for="webhook-port">
                 {t("webhooks.port")}
@@ -108,6 +140,7 @@ export function WebhookSetting() {
               </button>
             </form>
             <p class="muted small">{t("webhooks.portHint", { port: w().port })}</p>
+            </details>
 
             <strong class="small">{t("webhooks.token")}</strong>
             <code class="webhook-token small">
@@ -125,13 +158,15 @@ export function WebhookSetting() {
             </code>
             <div class="row">
               <button class="btn btn-ghost btn-sm" aria-pressed={showToken()} onClick={() => setShowToken(!showToken())}>
-
+                <Icon name={showToken() ? "eye-off" : "eye"} size={16} />
                 {showToken() ? t("webhooks.hide") : t("webhooks.show")}
               </button>
               <button class="btn btn-ghost btn-sm" disabled={!w().token} onClick={() => copy(w().token)}>
+                <Icon name="copy" size={16} />
                 {t("webhooks.copy")}
               </button>
               <button class="btn btn-ghost btn-sm" onClick={() => setConfirming(true)}>
+                <Icon name="refresh" size={16} />
                 {t("webhooks.newToken")}
               </button>
             </div>
@@ -150,10 +185,13 @@ export function WebhookSetting() {
             </Show>
             <p class="muted small">{t("webhooks.tokenHint")}</p>
 
+            <details class="hook-adv">
+              <summary>{t("webhooks.forTools")}</summary>
             <strong class="small">{t("webhooks.example")}</strong>
-            <pre class="webhook-code">{example()}</pre>
+            <pre class="webhook-code">{example(false)}</pre>
             <div class="row">
-              <button class="btn btn-ghost btn-sm" onClick={() => copy(example())}>
+              <button class="btn btn-ghost btn-sm" onClick={() => copy(example(true))}>
+                <Icon name="copy" size={16} />
                 {t("webhooks.copyExample")}
               </button>
             </div>
@@ -175,6 +213,7 @@ export function WebhookSetting() {
               </li>
             </ul>
             <p class="muted small">{t("webhooks.apiReply")}</p>
+            </details>
           </div>
         )}
       </Show>

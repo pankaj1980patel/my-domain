@@ -139,6 +139,8 @@ function relayLine(d: Diagnosis): string {
 
 export default function ConnectionTile(props: { node: string }) {
   const [busy, setBusy] = createSignal(false);
+  // The details behind the one-line verdict, shown on request.
+  const [more, setMore] = createSignal(false);
   const name = () => peerName(props.node);
   const report = () => diag.reports[props.node];
   const run = () => diag.speed[props.node];
@@ -202,6 +204,16 @@ export default function ConnectionTile(props: { node: string }) {
               {verdictLine(d(), name())}
             </p>
             <For each={tips(d(), name())}>{(tip) => <p class="muted small">{tip}</p>}</For>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm conn-more"
+              aria-expanded={more()}
+              onClick={() => setMore(!more())}
+            >
+              <Icon name="chevron-down" size={16} class={more() ? "conn-chev open" : "conn-chev"} />
+              {more() ? t("conn.hideDetails") : t("conn.showDetails")}
+            </button>
+            <Show when={more()}>
             <dl class="kv">
               <Show when={d().link}>
                 {(l) => (
@@ -326,7 +338,8 @@ export default function ConnectionTile(props: { node: string }) {
                 </dd>
               </Show>
             </dl>
-            <Show when={d().attempts.length > 0}>
+            </Show>
+            <Show when={more() && d().attempts.length > 0}>
               <h3 class="conn-sub">{t("conn.attempts")}</h3>
               <ul class="conn-attempts">
                 <For each={d().attempts.slice(-6).reverse()}>

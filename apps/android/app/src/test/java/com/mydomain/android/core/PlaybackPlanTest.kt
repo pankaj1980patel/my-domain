@@ -8,8 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackPlanTest {
-    @Test fun theBufferIsThreeTimesTheMinimum() {
-        assertEquals(3 * 7680, PlaybackPlan.bufferBytes(7680, 48_000))
+    @Test fun theBufferIsTwoTimesTheMinimum() {
+        assertEquals(2 * 7680, PlaybackPlan.bufferBytes(7680, 48_000))
         // A tiny minimum still holds four periods.
         assertEquals(480 * 4 * 4, PlaybackPlan.bufferBytes(100, 48_000))
         // The device said nothing: eight periods.
@@ -25,7 +25,7 @@ class PlaybackPlanTest {
 
     @Test fun lowLatencyOnlyNearbyAndWhereAndroidHasIt() {
         assertEquals(Track(48_000, true), PlaybackPlan.trackFor(48_000, true, 33))
-        assertEquals(Track(48_000, false), PlaybackPlan.trackFor(48_000, false, 33))
+        assertEquals(Track(48_000, true), PlaybackPlan.trackFor(48_000, false, 33))
         assertEquals(Track(48_000, false), PlaybackPlan.trackFor(48_000, true, 25))
     }
 

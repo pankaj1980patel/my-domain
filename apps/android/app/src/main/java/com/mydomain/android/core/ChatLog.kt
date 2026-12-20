@@ -71,7 +71,17 @@ class ChatLog(list: List<ChatEntry> = emptyList()) {
     fun add(entry: ChatEntry): Boolean {
         if (entry.text.isBlank() || entry.node.isEmpty()) return false
         val list = byNode.getOrPut(entry.node) { ArrayList() }
-        if (list.any { it.id == entry.id }) return false
+        val dup = list.indexOfLast { it.id == entry.id }
+        if (dup >= 0) {
+            // A failed send tried again (same id): it takes the new place and
+            // time, instead of leaving a failed copy beside the new one.
+            if (list[dup].status == ChatStatus.Failed && entry.status == ChatStatus.Queued) {
+                list.removeAt(dup)
+                total--
+            } else {
+                return false
+            }
+        }
         val (text, cut) = ClipBook.capText(entry.text, MAX_TEXT)
         val e = entry.copy(text = text, truncated = entry.truncated || cut)
         // Mostly in order; one stamped earlier (a clock change) goes in its place.

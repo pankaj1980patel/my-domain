@@ -50,7 +50,8 @@ object ChatNotifs {
         val lines = synchronized(shown) {
             if (!stillShown) shown.remove(node)
             val q = shown.getOrPut(node) { ArrayDeque() }
-            q.addLast(text to System.currentTimeMillis())
+            // A glance, not the whole text: cut a long message.
+            q.addLast((if (text.length > 300) text.take(300) + "…" else text) to System.currentTimeMillis())
             while (q.size > KEEP) q.removeFirst()
             q.toList()
         }
@@ -70,8 +71,17 @@ object ChatNotifs {
         val n = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(name)
-            .setContentText(text)
+            .setContentText(if (text.length > 300) text.take(300) + "…" else text)
             .setStyle(style)
+            // On the lock screen only that a message came, not what it says.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(app, CHANNEL)
+                    .setSmallIcon(android.R.drawable.stat_notify_chat)
+                    .setContentTitle(name)
+                    .setContentText(app.getString(R.string.chat_title))
+                    .build(),
+            )
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)

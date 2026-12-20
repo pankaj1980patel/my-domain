@@ -1,6 +1,12 @@
 package com.mydomain.android.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
@@ -81,11 +87,25 @@ fun saveBatteryLine(plan: PowerPolicy.Plan, s: PowerPolicy.Settings): String {
     return stringResource(R.string.save_battery_status, what.joinToString(", "), why.joinToString(", "))
 }
 
-/** On the Home screen while saving battery; a tap opens the settings. */
+/** On the Home screen while saving battery: a one-line chip; a tap opens the settings. */
 @Composable
 fun SavingBatteryBanner(onOpen: () -> Unit) {
     if (!PowerSaver.plan.saving) return
-    Tile(title = stringResource(R.string.save_battery_title), onClick = onOpen) {
-        Muted(stringResource(R.string.home_saving_battery), Modifier.announce())
+    Row(
+        Modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+            .background(T.surface2)
+            .clickable(onClick = onOpen)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 14.dp)
+            .announce(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        LIcon(R.drawable.ic_lucide_battery, T.text2, 18.dp)
+        androidx.compose.material3.Text(
+            stringResource(R.string.home_saving_battery_chip), color = T.text2, fontSize = 14.sp,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }

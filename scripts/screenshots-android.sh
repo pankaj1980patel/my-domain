@@ -57,6 +57,12 @@ NIGHT_WAS="$(adb shell cmd uimode night | tr -d '\r' | awk '{print $NF}')"
 ZEN_WAS="$(adb shell settings get global zen_mode | tr -d '\r')"
 DEMO_WAS="$(adb shell settings get global sysui_demo_allowed | tr -d '\r')"
 restore() {
+  # The phone may have dropped off (Wi-Fi adb): wait for it (up to a minute),
+  # else the real status bar, dark mode and Do Not Disturb stay changed.
+  if ! timeout 60 adb wait-for-device 2>/dev/null; then
+    echo "The phone is offline: its status bar stays in demo mode. Once it's back run:" >&2
+    echo "  adb shell am broadcast -a com.android.systemui.demo -e command exit; adb shell cmd notification set_dnd off" >&2
+  fi
   [ -n "${NIGHT_WAS:-}" ] && adb shell cmd uimode night "$NIGHT_WAS" >/dev/null 2>&1 || true
   adb shell am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true
   case "${DEMO_WAS:-}" in

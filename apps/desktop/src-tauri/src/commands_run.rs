@@ -230,11 +230,7 @@ impl ShellCommands {
             .app_config_dir()
             .ok()
             .map(|dir| FileKv::new(dir.join("commands.json")));
-        let list = kv
-            .as_ref()
-            .and_then(|kv| kv.get(KEY))
-            .and_then(|json| serde_json::from_str(&json).ok())
-            .unwrap_or_default();
+        let list = crate::commands_run::load_list(kv.as_ref(), KEY);
         ShellCommands {
             kv,
             list: Mutex::new(list),
@@ -311,6 +307,38 @@ impl ShellCommands {
     }
 }
 
+/// A saved list, read item by item. If the file can't be read whole (a
+/// newer build's fields, a damaged file) it is copied to `<name>.bad-<time>`
+/// first, so the next save can't wipe it, and the items that do read stay.
+pub fn load_list<T: serde::de::DeserializeOwned>(kv: Option<&FileKv>, key: &str) -> Vec<T> {
+    let Some(kv) = kv else {
+        return Vec::new();
+    };
+    let Some(json) = kv.get(key) else {
+        return Vec::new();
+    };
+    let items: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
+    let ok: Vec<T> = items
+        .iter()
+        .filter_map(|v| serde_json::from_value(v.clone()).ok())
+        .collect();
+    if ok.len() != items.len() || (items.is_empty() && json.trim().len() > 2) {
+        let mut name = kv.path().as_os_str().to_owned();
+        name.push(format!(".bad-{}", now_secs()));
+        let _ = std::fs::copy(kv.path(), std::path::PathBuf::from(name));
+    }
+    ok
+}
+
+/// Whether command `id` can run here now (it exists and is switched on).
+pub fn check_runnable(app: &AppHandle, id: &str) -> Result<(), CoreError> {
+    let state = app.try_state::<ShellCommands>().ok_or_else(busy)?;
+    state
+        .runnable(id)
+        .map(|_| ())
+        .map_err(CoreError::InvalidInput)
+}
+
 fn busy() -> CoreError {
     CoreError::Other("commands unavailable".into())
 }
@@ -379,6 +407,11 @@ pub fn on_run(
         .unwrap_or(false);
     if !fresh {
         eprintln!("[commands] {:?} is still running", c.name);
+        state.set_last(serde_json::json!({
+            "id": c.id, "name": c.name, "code": null, "output": "",
+            "error": "It is still running. Wait for it to finish.", "at": now_secs(),
+        }));
+        done(app);
         return;
     }
     let device = who(app, from);
@@ -466,9 +499,26 @@ pub async fn test_shell_command(id: String, app: AppHandle) -> Result<RunOutcome
         .try_state::<ShellCommands>()
         .and_then(|s| s.get(&id))
         .ok_or_else(gone)?;
-    tauri::async_runtime::spawn_blocking(move || exec(&c.command, TIMEOUT))
+    // One run of a command at a time, a test included.
+    let state = app.try_state::<ShellCommands>().ok_or_else(busy)?;
+    let fresh = state
+        .running
+        .lock()
+        .map(|mut r| r.insert(c.id.clone()))
+        .unwrap_or(false);
+    if !fresh {
+        return Err(CoreError::InvalidInput(
+            "It is still running. Wait for it to finish.".into(),
+        ));
+    }
+    let id = c.id.clone();
+    let out = tauri::async_runtime::spawn_blocking(move || exec(&c.command, TIMEOUT))
         .await
-        .map_err(|e| CoreError::Other(e.to_string()))
+        .map_err(|e| CoreError::Other(e.to_string()));
+    if let Ok(mut r) = state.running.lock() {
+        r.remove(&id);
+    }
+    out
 }
 
 /// The list changed: tell the core, off the UI's thread.

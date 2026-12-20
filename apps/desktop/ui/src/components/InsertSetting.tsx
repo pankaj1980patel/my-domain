@@ -37,8 +37,10 @@ export function InsertSetting() {
         <HelpLink topic="screen" />
       </h2>
       <p class="muted small">{t("insert.settingsHint")}</p>
-      <label class="switch-row">
-        <span>{t("insert.pasteSwitch")}</span>
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">{t("insert.pasteSwitch")}</span>
+        </span>
         <input
           type="checkbox"
           role="switch"

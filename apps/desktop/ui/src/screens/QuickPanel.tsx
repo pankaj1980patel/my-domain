@@ -20,12 +20,14 @@ import { DeviceAvatar } from "../components/DeviceLabel";
 import { logoSrc, Wordmark } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { trapTab } from "../lib/a11y";
-import { t } from "../i18n";
+import { t, type Key } from "../i18n";
 
 const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
 /** How many clips and transfers "Recent" shows. */
 const RECENT = 3;
 
+/** A picture clip keeps a label as its text (clip_history::picture_text). */
+const isPicture = (c: Clip) => c.text.startsWith("Picture (image),");
 const hide = () => commands.quickPanelHide();
 /** A transfer's latest moment: when it ended, else when it started. */
 const when = (e: Entry) => e.ended ?? e.started ?? 0;
@@ -117,11 +119,32 @@ export default function QuickPanel() {
     }),
   );
 
-  const act = (node: string, action: string) => commands.quickPanelAction(node, action).catch(() => {});
+  // A line in the panel says what was started (the result comes as a notification).
+  const [said, setSaid] = createSignal("");
+  let saidTimer: number | undefined;
+  const say = (msg: string) => {
+    setSaid(msg);
+    window.clearTimeout(saidTimer);
+    saidTimer = window.setTimeout(() => setSaid(""), 4000);
+  };
+  onCleanup(() => window.clearTimeout(saidTimer));
+  const act = (node: string, action: string) => {
+    const name = peerName(node);
+    const key = { ring: "panel.didRing", clipboard: "panel.didClip", locate: "panel.didLocate", lock: "panel.didLock", send_file: "" }[action];
+    commands.quickPanelAction(node, action).then(
+      (r) => {
+        if (r.status === "error") say(t("panel.actFailed", { name }));
+        else if (key) say(t(key as Key, { name }));
+      },
+      () => say(t("panel.actFailed", { name })),
+    );
+  };
 
   const copyClip = async (c: Clip) => {
     try {
-      await copyText(c.text);
+      // A picture goes back as the picture (its text is only a label).
+      if (isPicture(c)) commands.quickPanelCopyClip(c.id);
+      else await copyText(c.text);
       setCopied(c.id);
       setTimeout(hide, 600);
     } catch {
@@ -260,7 +283,12 @@ export default function QuickPanel() {
                           aria-label={t("panel.clipCopy", { text: preview().slice(0, 80) })}
                           onClick={() => copyClip(c)}
                         >
-                          <span class="qp-item-text">{preview()}</span>
+                          <span class="qp-item-text">
+                            <Show when={isPicture(c)}>
+                              <Icon name="image" size={14} />{" "}
+                            </Show>
+                            {preview()}
+                          </span>
                           <span class="qp-item-meta muted small">{copied() === c.id ? t("panel.copied") : who()}</span>
                         </button>
                       </li>
@@ -305,6 +333,11 @@ export default function QuickPanel() {
         </Show>
       </div>
 
+      <Show when={said()}>
+        <p class="qp-said small" role="status">
+          {said()}
+        </p>
+      </Show>
       <footer class="qp-foot">
         <form
           class="qp-search"
@@ -327,6 +360,10 @@ export default function QuickPanel() {
         <div class="qp-foot-row" data-qp-row>
           <button type="button" class="btn btn-primary btn-sm" onClick={() => openMain("home")}>
             {t("panel.openApp")}
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" onClick={() => openMain("activity")}>
+            <Icon name="activity" size={14} />
+            {t("nav.activity")}
           </button>
           <button type="button" class="btn btn-ghost btn-sm" onClick={() => openMain("timers")}>
             {t("nav.timers")}
@@ -355,6 +392,22 @@ function DeviceRow(props: { node: string; act: (node: string, action: string) =>
   // A phone that said location sharing is off; a computer that can't lock.
   const locateOff = () => phone() && st()?.locationSharing === false;
   const lockOff = () => computer() && !st()?.actions.includes("lock");
+  // Clipboard and files need a link; with none they would only fail.
+  const away = () => link() === "offline" || link() === "failed";
+  // Lock asks twice: one slip of the finger shouldn't lock a computer.
+  const [armed, setArmed] = createSignal(false);
+  let armTimer: number | undefined;
+  onCleanup(() => window.clearTimeout(armTimer));
+  const lock = () => {
+    if (!armed()) {
+      setArmed(true);
+      armTimer = window.setTimeout(() => setArmed(false), 3000);
+      return;
+    }
+    window.clearTimeout(armTimer);
+    setArmed(false);
+    props.act(props.node, "lock");
+  };
   return (
     <li class="qp-device" data-qp-row>
       <DeviceAvatar node={props.node} />
@@ -367,15 +420,21 @@ function DeviceRow(props: { node: string; act: (node: string, action: string) =>
           </span>
           <Show when={battery()}>{(b) => <span class="muted">{b()}</span>}</Show>
         </span>
+        <Show when={away()}>
+          <span class="small muted">{t("panel.awayHint")}</span>
+        </Show>
+        <Show when={armed()}>
+          <span class="small qp-arm">{t("panel.lockAgain", { name: name() })}</span>
+        </Show>
       </div>
       <div class="qp-actions" role="group" aria-label={t("panel.deviceActions", { name: name() })}>
         <button type="button" class="qp-act" aria-label={t("panel.ringLabel", { name: name() })} title={t("panel.ringLabel", { name: name() })} onClick={() => props.act(props.node, "ring")}>
           <Icon name="ring" size={16} />
         </button>
-        <button type="button" class="qp-act" aria-label={t("panel.clipLabel", { name: name() })} title={t("panel.clipLabel", { name: name() })} onClick={() => props.act(props.node, "clipboard")}>
+        <button type="button" class="qp-act" disabled={away()} aria-label={t("panel.clipLabel", { name: name() })} title={t("panel.clipLabel", { name: name() })} onClick={() => props.act(props.node, "clipboard")}>
           <Icon name="send-clip" size={16} />
         </button>
-        <button type="button" class="qp-act" aria-label={t("panel.fileLabel", { name: name() })} title={t("panel.fileLabel", { name: name() })} onClick={() => props.act(props.node, "send_file")}>
+        <button type="button" class="qp-act" disabled={away()} aria-label={t("panel.fileLabel", { name: name() })} title={t("panel.fileLabel", { name: name() })} onClick={() => props.act(props.node, "send_file")}>
           <Icon name="send-file" size={16} />
         </button>
         <Show when={phone()}>
@@ -394,10 +453,11 @@ function DeviceRow(props: { node: string; act: (node: string, action: string) =>
           <button
             type="button"
             class="qp-act"
+            classList={{ "qp-act-armed": armed() }}
             disabled={lockOff()}
             aria-label={lockOff() ? t("panel.lockOff", { name: name() }) : t("panel.lockLabel", { name: name() })}
             title={lockOff() ? t("panel.lockOff", { name: name() }) : t("panel.lockLabel", { name: name() })}
-            onClick={() => props.act(props.node, "lock")}
+            onClick={lock}
           >
             <Icon name="lock" size={16} />
           </button>

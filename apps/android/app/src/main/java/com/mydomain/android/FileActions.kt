@@ -1,5 +1,6 @@
 package com.mydomain.android
 
+import com.mydomain.android.core.TransferLog
 import com.mydomain.android.core.AppScope
 import com.mydomain.android.core.ffi
 import com.mydomain.android.core.NotificationIds
@@ -206,6 +207,8 @@ object FileActions {
     /** `file_progress`: a progress notification while receiving (with Cancel). */
     fun onProgress(ctx: Context, o: JSONObject) {
         if (!o.optBoolean("incoming")) return
+        // A folder's or batch's files are one notice, said when they're all in.
+        if (!o.isNull("batch") && o.optString("batch").isNotEmpty()) return
         val id = o.optString("id")
         val link = com.mydomain.android.core.RemoteDownloadPlan.isDownloadId(id)
         if (link && o.optLong("done") == 0L) return
@@ -256,6 +259,8 @@ object FileActions {
         val saved = save(ctx, File(o.optString("path")), name) ?: return
         val (uri, mime) = saved
         Core.fileSaved(id, uri, mime)
+        // One of a batch (a folder, files sent together): the batch says it.
+        if (TransferLog.inBatch(id)) return
         // A picture copied on the other device: on this clipboard too.
         if (o.optBoolean("clipboard")) {
             runCatching {
@@ -284,10 +289,24 @@ object FileActions {
         end(ctx, id)
         val reason = o.optString("reason")
         if (reason == "cancelled") return
+        // A batch shows its failed files in its own row.
+        if (TransferLog.inBatch(id)) return
         val n = NotificationCompat.Builder(ctx, CH_FILES)
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle(ctx.getString(R.string.file_failed_title, o.optString("name")))
             .setContentText(reason)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(ctx))
+            .build()
+        runCatching { nm(ctx)?.notify(notifId(id), n) }
+    }
+
+    /** A folder or batch is all in: one notice instead of one per file. */
+    fun onBatchSaved(ctx: Context, id: String, text: String) {
+        val n = NotificationCompat.Builder(ctx, CH_FILES)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(text)
+            .setContentText(ctx.getString(R.string.file_batch_saved_body))
             .setAutoCancel(true)
             .setContentIntent(openApp(ctx))
             .build()

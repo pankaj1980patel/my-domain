@@ -788,3 +788,99 @@ fn a_synced_folder_takes_only_the_files_it_asked_for() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+// --- data-loss guards -----------------------------------------------------------------
+
+/// Two devices syncing `n` files `f0.txt`... in `da`, all arrived in `db`.
+fn synced_files(test: &str, n: usize) -> (TestNode, TestNode, PathBuf, PathBuf, String) {
+    let (a, b) = linked(test);
+    let (da, db) = (temp_dir(&format!("{test}-a")), temp_dir(&format!("{test}-b")));
+    for i in 0..n {
+        std::fs::write(da.join(format!("f{i}.txt")), format!("file {i}")).unwrap();
+    }
+    let id = start_pair(&a, &b, &da, &db, "both");
+    let last = format!("f{}.txt", n - 1);
+    wait_content(&db.join(&last), format!("file {}", n - 1).as_bytes());
+    wait_in_sync(&a, &id);
+    wait_in_sync(&b, &id);
+    assert_eq!(tree(&db).len(), n);
+    (a, b, da, db, id)
+}
+
+/// A few rounds on both sides (the sync interval is 700 ms in tests).
+fn some_rounds() {
+    std::thread::sleep(Duration::from_millis(2500));
+}
+
+fn error_of(n: &TestNode, id: &str) -> String {
+    pair_of(n, id).and_then(|p| p.error).unwrap_or_default()
+}
+
+#[test]
+fn a_folder_that_comes_back_empty_deletes_nothing_on_the_other_side() {
+    let (a, b, da, db, id) = synced_files("unmounted", 30);
+    // The drive is gone: an empty directory is left at the mount point.
+    for e in std::fs::read_dir(&da).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            std::fs::remove_dir_all(&p).unwrap();
+        } else {
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+    assert!(
+        poll(WAIT, || error_of(&a, &id)
+            .contains("isn't available")
+            .then_some(()))
+        .is_some(),
+        "no warning: {:#?}",
+        pair_of(&a, &id)
+    );
+    assert_eq!(pair_of(&a, &id).unwrap().state, "error");
+    some_rounds();
+    assert_eq!(tree(&db).len(), 30, "files were deleted on the other side");
+    assert!(!trashed(&db, "f0.txt"));
+    assert_eq!(pair_of(&b, &id).unwrap().state, "in_sync");
+    for d in [&da, &db] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+fn a_few_deletes_sync_but_a_mass_delete_is_held() {
+    let (a, b, da, db, id) = synced_files("mass", 40);
+    // A few files: followed at once.
+    for i in 0..3 {
+        std::fs::remove_file(da.join(format!("f{i}.txt"))).unwrap();
+    }
+    wait_gone(&db.join("f0.txt"));
+    wait_gone(&db.join("f2.txt"));
+    assert!(trashed(&db, "f1.txt"));
+    wait_in_sync(&a, &id);
+    wait_in_sync(&b, &id);
+    // Most of the folder: held, nothing reaches the other side.
+    for i in 3..35 {
+        std::fs::remove_file(da.join(format!("f{i}.txt"))).unwrap();
+    }
+    assert!(
+        poll(WAIT, || error_of(&a, &id)
+            .contains("a lot of files")
+            .then_some(()))
+        .is_some(),
+        "not held: {:#?}",
+        pair_of(&a, &id)
+    );
+    some_rounds();
+    assert_eq!(tree(&db).len(), 37, "the mass delete went through");
+    assert!(!trashed(&db, "f10.txt"));
+    // Put back: the hold lifts and everything is in sync again.
+    for i in 3..35 {
+        std::fs::write(da.join(format!("f{i}.txt")), format!("file {i}")).unwrap();
+        set_mtime(&da.join(format!("f{i}.txt")), 1_600_000_000);
+    }
+    assert!(poll(WAIT, || error_of(&a, &id).is_empty().then_some(())).is_some());
+    assert_eq!(tree(&db).len(), 37);
+    for d in [&da, &db] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

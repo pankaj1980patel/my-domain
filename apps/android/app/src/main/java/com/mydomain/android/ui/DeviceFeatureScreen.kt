@@ -52,8 +52,9 @@ fun DeviceFeatureScreen(node: String, spec: String?, onBack: () -> Unit, onLeave
 
     Column(Modifier.fillMaxSize()) {
         BackBar(
-            if (feature == null || peer == null) stringResource(R.string.dev_card_info) else "$name · ${stringResource(featureTitle(feature))}",
+            if (feature == null || peer == null) stringResource(R.string.dev_card_info) else stringResource(featureTitle(feature)),
             onBack,
+            subtitle = if (feature == null || peer == null) null else name,
         )
         if (feature == null || peer == null) {
             EmptyState(stringResource(R.string.device_not_found_title), stringResource(R.string.device_not_found_body))

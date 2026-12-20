@@ -1,6 +1,15 @@
 package com.mydomain.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -49,16 +58,41 @@ fun NearbyPill(modifier: Modifier = Modifier) {
     )
 }
 
-/** The computer's sound playing here: the buffer, what was made up or
- *  recovered, and the output's own underruns (for "it stutters"). */
+/** The computer's sound playing here, in plain words: smooth, a few small
+ *  gaps, or choppy (from the dropouts of the last ~10 seconds), with the
+ *  numbers behind a tap on "Details". */
 @Composable
 fun ComputerAudioDetails() {
     val s = ComputerAudio.stats ?: return
-    Muted(stringResource(R.string.caudio_stats_buffer, s.bufferedMs, s.targetMs))
+    val trouble = s.underruns + s.late + s.outputUnderruns
+    val trail = remember { ArrayDeque<Int>() }
+    var recent by remember { mutableIntStateOf(0) }
+    LaunchedEffect(s) {
+        trail.addLast(trouble)
+        if (trail.size > 20) trail.removeFirst()
+        recent = trouble - (trail.firstOrNull() ?: trouble)
+    }
+    var open by remember { mutableStateOf(false) }
+    val (icon, text) = when {
+        recent <= 0 -> R.drawable.ic_lucide_check to R.string.caudio_quality_smooth
+        recent <= 3 -> R.drawable.ic_lucide_triangle_alert to R.string.caudio_quality_gaps
+        else -> R.drawable.ic_lucide_triangle_alert to R.string.caudio_quality_choppy
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LIcon(icon, if (recent <= 0) T.success else T.warning, 16.dp)
+        Muted(stringResource(text), Modifier.announce())
+    }
     Muted(
-        stringResource(
-            R.string.caudio_stats_loss,
-            s.underruns, s.concealedMs, s.recovered.toInt(), s.outputUnderruns, s.plc.toInt(),
-        ),
+        stringResource(if (open) R.string.caudio_details_hide else R.string.caudio_details_show),
+        Modifier.clickable(role = Role.Button) { open = !open }.minimumInteractiveComponentSize(),
     )
+    if (open) {
+        Muted(stringResource(R.string.caudio_stats_buffer, s.bufferedMs, s.targetMs))
+        Muted(
+            stringResource(
+                R.string.caudio_stats_loss,
+                s.underruns, s.concealedMs, s.recovered.toInt(), s.outputUnderruns, s.plc.toInt(),
+            ),
+        )
+    }
 }

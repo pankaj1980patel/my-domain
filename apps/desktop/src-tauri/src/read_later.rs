@@ -11,7 +11,7 @@
 //
 // Times go to the UI as f64 (TypeScript has no u64).
 
-use mdcore::features::read_later::find_url;
+use mdcore::features::read_later::{find_url, typed_link};
 use mdcore::model::ReadLaterItem;
 use mdcore::CoreError;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -82,7 +82,7 @@ pub fn link_from_clipboard(text: Option<&str>, concealed: bool) -> Result<String
 
 /// The link in `text` (a typed or pasted link, perhaps with words around).
 pub fn link_in(text: &str) -> Result<String, CoreError> {
-    find_url(text).ok_or_else(|| CoreError::InvalidInput("That isn't a web link.".into()))
+    typed_link(text).ok_or_else(|| CoreError::InvalidInput("That doesn't look like a web link.".into()))
 }
 
 /// Every saved link, the most recently saved first.
@@ -200,6 +200,8 @@ mod tests {
         );
         assert_eq!(link_from_clipboard(None, false), Err(NoLink::Nothing));
         assert!(link_in("file:///etc/hosts").is_err());
+        assert_eq!(link_in("example.com/a").unwrap(), "https://example.com/a");
+        assert!(link_in("hello").is_err());
         assert_eq!(link_in(" HTTPS://x.io ").unwrap(), "https://x.io");
     }
 

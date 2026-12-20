@@ -198,11 +198,7 @@ impl Schedules {
             .app_config_dir()
             .ok()
             .map(|dir| FileKv::new(dir.join("schedules.json")));
-        let list = kv
-            .as_ref()
-            .and_then(|kv| kv.get(KEY))
-            .and_then(|json| serde_json::from_str(&json).ok())
-            .unwrap_or_default();
+        let list = crate::commands_run::load_list(kv.as_ref(), KEY);
         Schedules {
             kv,
             list: Mutex::new(list),
@@ -382,7 +378,12 @@ pub(crate) fn run_action(
                     "this computer can\u{2019}t do that right now".into(),
                 ));
             }
-            let args = serde_json::from_str(args).unwrap_or(serde_json::Value::Null);
+            let args: serde_json::Value =
+                serde_json::from_str(args).unwrap_or(serde_json::Value::Null);
+            // A command that is gone or switched off: say so now, not "Done".
+            if action == "run" {
+                crate::commands_run::check_runnable(app, args["id"].as_str().unwrap_or_default())?;
+            }
             // Off this thread, as a sibling's action is: "Run now" comes
             // from the UI, and locking can take a moment.
             let (app, action) = (app.clone(), action.to_string());
@@ -507,7 +508,16 @@ pub fn add_schedule(
 /// Change a schedule (its time, days, on/off…).
 #[tauri::command]
 #[specta::specta]
-pub fn update_schedule(schedule: Schedule, state: State<Schedules>) -> Result<Schedule, CoreError> {
+pub fn update_schedule(
+    schedule: Schedule,
+    app: AppHandle,
+    state: State<Schedules>,
+) -> Result<Schedule, CoreError> {
+    // Same rule as adding (a "wake" to a device that can't be woken); a
+    // row being switched off may stay as it is.
+    if schedule.enabled {
+        check_target(&app, &schedule.node, &schedule.action)?;
+    }
     state.update(schedule)
 }
 

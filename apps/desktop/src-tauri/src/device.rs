@@ -245,7 +245,11 @@ mod sound {
 
     #[cfg(target_os = "linux")]
     pub fn step(by: i32) {
-        let arg = format!("{by:+}%");
+        // Never past 100%: `+10%` alone keeps going (and distorts).
+        let arg = match read() {
+            Some((v, _)) => format!("{}%", (i32::from(v) + by).clamp(0, 100)),
+            None => format!("{by:+}%"),
+        };
         let _ = run("pactl", &["set-sink-volume", "@DEFAULT_SINK@", &arg]);
     }
 
@@ -477,7 +481,7 @@ mod nx {
 
 /// The actions here that need "control" (`Engine::guard_actions`): they
 /// press keys (media, brightness, slides, volume) or lock this computer.
-pub const GUARDED: &[&str] = &["lock", "slides", "media", "brightness", "volume", "mute"];
+pub const GUARDED: &[&str] = &["lock", "slides", "media", "brightness", "volume", "mute", "run"];
 
 /// Presentation remote: the keys a slide clicker sends, typed into whatever
 /// window is in front (PowerPoint, Keynote, Impress, Google Slides, a PDF

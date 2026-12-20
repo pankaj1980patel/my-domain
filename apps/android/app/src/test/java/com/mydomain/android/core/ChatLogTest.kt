@@ -88,6 +88,19 @@ class ChatLogTest {
     }
 
     @Test
+    fun aFailedSendTriedAgainReplacesTheFailedCopy() {
+        val log = ChatLog()
+        log.add(sent("a", "p", "hi", 1, ChatStatus.Failed))
+        assertTrue(log.add(sent("a", "p", "hi", 5, ChatStatus.Queued)))
+        val p = log.page("p", null, 10)
+        assertEquals(1, p.entries.size)
+        assertEquals(ChatStatus.Queued, p.entries[0].status)
+        assertEquals(5L, p.entries[0].at)
+        // Any other repeat is still refused.
+        assertFalse(log.add(sent("a", "p", "hi", 9, ChatStatus.Queued)))
+    }
+
+    @Test
     fun statusesChangeById() {
         val log = ChatLog()
         log.add(sent("a", "p", "hi", 1, ChatStatus.Queued))

@@ -1,6 +1,6 @@
 // One device: its status, then a tile per feature.
 
-import { masonry } from "../lib/masonry";
+import { markReadIfSeen } from "../lib/msgRead";
 import { hidOf, isModifier, mapped, MEDIA } from "../lib/hidKeys";
 
 /** This system's WebCodecs decodes H.264 (Baseline): checked once. */
@@ -28,6 +28,8 @@ import {
   chatTick,
   clearChat,
   clearClipHistory,
+  clipKept,
+  loadClipKept,
   connect,
   disconnect,
   copyText,
@@ -43,6 +45,7 @@ import {
   openUrlOn,
   peerModel,
   peerIcon,
+  lastSeenAgoS,
   peerName,
   pickAndSendFile,
   pickAndSendFolder,
@@ -69,7 +72,7 @@ import {
   type Transfer,
   unwrap,
 } from "../lib/core";
-import { fileFailReason, friendlyError, humanSize, presenceLabel, presenceTone, progressLabel, timeAgo, clockTime, shortDate } from "../lib/words";
+import { fileFailReason, friendlyError, isLive, humanSize, presenceLabel, presenceTone, progressLabel, timeAgo, clockTime, shortDate } from "../lib/words";
 import { Gate, linkStateOf, routeFor, RouteChip, toast } from "../components/ui";
 import { DeviceLabelForm } from "../components/DeviceLabel";
 import KeyChangeBanner from "../components/KeyChangeBanner";
@@ -79,7 +82,8 @@ import { t, tn, type Key } from "../i18n";
 import { MenuButton, type MenuItem } from "../components/Menu";
 import { Tabs, panelProps } from "../components/Tabs";
 import { Icon, type IconName, type Tone } from "../components/Icon";
-import { PhoneAdbInfo, PhoneUnlock } from "../components/PhoneUnlock";
+import { LockBadge, PhoneAdbInfo, PhoneUnlock } from "../components/PhoneUnlock";
+import { needUnlocked, phoneLocked } from "../lib/unlockGate";
 import { CtlRow, CtlSwitch } from "../components/CtlRow";
 import { quickGetClipboard, quickRing, quickSendClipboard, quickSendFile, quickSendFolder } from "../lib/quickActions";
 import Overview from "./device/Overview";
@@ -89,7 +93,6 @@ import PhotosTile from "./device/PhotosTile";
 import BrowseTile from "./device/BrowseTile";
 import SyncTile from "./device/SyncTile";
 import DropToSend from "./device/DropToSend";
-import InfoTile from "./device/InfoTile";
 import ScheduleTile from "./device/ScheduleTile";
 import CommandsTile from "./device/CommandsTile";
 import LostModeTile from "./device/LostModeTile";
@@ -102,6 +105,7 @@ import CameraTile from "./device/CameraTile";
 import InsertTile from "./device/InsertTile";
 import NowPlayingTile from "./device/NowPlayingTile";
 import { WakeButton } from "../components/WakeButton";
+import { agoText, minutesLeft, minutesSince, STALE_MINUTES } from "../lib/ago";
 import ConnectionTile from "./device/ConnectionTile";
 import { NearbyBadge } from "../components/NearbyBadge";
 import { moveOnto, moveStep, pageKind, type PageKind, type TileDef } from "../lib/pageLayout";
@@ -112,40 +116,71 @@ import { RemoveDeviceConfirm } from "../components/RemovedDevices";
 import { askConfirm } from "../components/Confirm";
 import { PermissionsTile } from "../components/PeerPermissions";
 import { CallDialPad } from "../components/CallsSetting";
-import { PhoneCallsTile, PhoneContactsTile, PhoneSmsTile } from "./device/PhoneTiles";
+import { PhoneTile, showPhonePane } from "./device/PhoneTiles";
+import { SwitchRow } from "../components/SettingRow";
 
 /** The page's tabs, in order. A tile lives in one (its `tab`); Overview is
  *  the device's dashboard (device/Overview.tsx). A tab with nothing this
  *  device offers isn't shown. */
-const TAB_IDS = ["overview", "messages", "phone", "files", "remote", "media", "tools", "settings"] as const;
+const TAB_IDS = ["overview", "talk", "files", "remote", "media", "find", "settings"] as const;
 type DeviceTab = (typeof TAB_IDS)[number];
+/** "settings" isn't in the tab bar: it is Device settings, opened from the
+ *  header's menu (with a way back to Overview). */
+const HIDDEN_TABS: DeviceTab[] = ["settings"];
+/** Tab ids from before the redesign (saved ones, links): Messages and Phone
+ *  are one Messages & calls tab now. */
+const TAB_ALIAS: Record<string, DeviceTab> = { messages: "talk", phone: "talk", tools: "find" };
+const normTab = (id: string | null | undefined): DeviceTab | null => {
+  const v = TAB_ALIAS[id ?? ""] ?? id ?? "";
+  return (TAB_IDS as readonly string[]).includes(v) ? (v as DeviceTab) : null;
+};
 const TAB_ICON: Record<DeviceTab, IconName> = {
   overview: "home",
-  messages: "chat",
-  phone: "phone",
+  talk: "chat",
   files: "files",
-  remote: "remote",
+  remote: "screen",
+  find: "locate",
   media: "media",
-  tools: "tools",
   settings: "settings",
 };
 const TAB_LABEL: Record<DeviceTab, Key> = {
   overview: "device.tab.overview",
-  messages: "device.tab.messages",
-  phone: "device.tab.phone",
-  files: "files.title",
-  remote: "device.tab.remote",
-  media: "device.tab.media",
-  tools: "device.tab.tools",
+  talk: "feat.group.talk",
+  files: "feat.group.files",
+  remote: "feat.group.screen",
+  find: "feat.group.find",
+  media: "feat.group.media",
   settings: "nav.settings",
 };
+/** Tabs whose features need the phone unlocked: opening one while it's
+ *  locked opens the Unlock window. */
+const NEEDS_UNLOCK: DeviceTab[] = ["files", "remote", "find", "settings"];
+
+/** The tabs a device's page had when its status last came: shown at once
+ *  next time, so Phone or Media don't pop in when its status arrives. */
+const TABS_STORE = "md.deviceTabs.";
+function savedTabs(node: string): DeviceTab[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(TABS_STORE + node) ?? "[]");
+    return Array.isArray(v) ? [...new Set(v.map((x) => normTab(x)).filter((x): x is DeviceTab => !!x && !HIDDEN_TABS.includes(x)))] : [];
+  } catch {
+    return [];
+  }
+}
+function saveTabs(node: string, tabs: DeviceTab[]) {
+  try {
+    localStorage.setItem(TABS_STORE + node, JSON.stringify(tabs));
+  } catch {
+    /* no storage: the tabs come with the status, as before */
+  }
+}
 
 /** The tab last open on each device's page (this computer only). */
 const TAB_STORE = "md.deviceTab.";
 function savedTab(node: string): DeviceTab | null {
   try {
-    const v = localStorage.getItem(TAB_STORE + node);
-    return (TAB_IDS as readonly string[]).includes(v ?? "") ? (v as DeviceTab) : null;
+    const v = normTab(localStorage.getItem(TAB_STORE + node));
+    return v && !HIDDEN_TABS.includes(v) ? v : null;
   } catch {
     return null;
   }
@@ -162,19 +197,26 @@ function saveTab(node: string, tab: DeviceTab) {
  *  entry here (its `id` is kept in saved layouts: never rename one); a saved
  *  layout that predates it shows it at this place. */
 const TILES: TileDef[] = [
-  { id: "chat", icon: "chat", tab: "messages", title: () => t("chat.title"), wide: true, render: (n) => <ChatTile node={n} /> },
-  { id: "notifications", icon: "notifications", tab: "messages", title: () => t("notifications.title"), wide: true, render: (n) => <NotificationsTile node={n} /> },
-  { id: "notification-history", icon: "history", tab: "messages", title: () => t("history.title"), wide: true, render: (n) => <NotificationHistory node={n} /> },
+  { id: "chat", icon: "chat", tab: "talk", title: () => t("chat.title"), wide: true, render: (n) => <ChatTile node={n} /> },
+  // Notifications and their history are one tab; sending one and the
+  // per-app settings are "More".
+  { id: "notifications", icon: "notifications", tab: "talk", title: () => t("notifications.title"), wide: true, render: (n) => <TileStack><NotificationsTile node={n} /><StackItem icon="history"><Compact><NotificationHistory node={n} /></Compact></StackItem></TileStack> },
   // A phone's Phone tab: call, texts, call history, contacts (status
   // `phone_data`; the phone asks its owner before it shows any).
-  { id: "phone-call", icon: "call", tab: "phone", title: () => t("phone.calls.title"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneCallsTile node={n} /> },
-  { id: "phone-sms", icon: "sms", tab: "phone", title: () => t("phone.sms.title"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneSmsTile node={n} /> },
-  { id: "phone-contacts", icon: "contact", tab: "phone", title: () => t("phone.contacts.title"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneContactsTile node={n} /> },
+  { id: "phone", icon: "call", tab: "talk", title: () => t("device.tab.phone"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneTile node={n} /> },
   { id: "files", icon: "files", tab: "files", title: () => t("files.title"), render: (n) => <FilesTile node={n} /> },
-  { id: "browse", icon: "folder-open", tab: "files", title: () => t("browse.title"), wide: true, render: (n) => <BrowseTile node={n} /> },
+  // Browse files; the phone's photos are their own card, across the page.
+  {
+    id: "browse",
+    icon: "folder-open",
+    tab: "files",
+    title: () => t("browse.title"),
+    wide: true,
+    render: (n) => <BrowseTile node={n} />,
+  },
   {
     id: "photos",
-    icon: "image",
+    icon: "media",
     tab: "files",
     title: () => t("photos.title"),
     wide: true,
@@ -183,8 +225,7 @@ const TILES: TileDef[] = [
   },
   { id: "sync", icon: "folder-sync", tab: "files", title: () => t("sync.title"), render: (n) => <SyncTile node={n} /> },
   // Clipboard last in Files (send files, browse, photos, synced folders first).
-  { id: "clipboard", icon: "clipboard", tab: "files", title: () => t("clipboard.title"), render: (n) => <ClipboardTile node={n} /> },
-  { id: "clipboard-history", icon: "history", tab: "files", title: () => t("clipHistory.title"), wide: true, render: (n) => <ClipHistoryTile node={n} /> },
+  { id: "clipboard", icon: "clipboard", tab: "files", title: () => t("clipboard.title"), wide: true, render: (n) => <TileStack><ClipboardTile node={n} /><StackItem icon="history"><Compact><ClipHistoryTile node={n} /></Compact></StackItem></TileStack> },
   {
     id: "screen",
     icon: "screen",
@@ -198,10 +239,20 @@ const TILES: TileDef[] = [
     available: (n) => !!state.status[n]?.actions.includes("screen"),
     render: (n) => <ScreenTile node={n} />,
   },
-  { id: "control", icon: "locate", tab: "remote", title: () => t("control.title"), render: (n) => <ControlTile node={n} /> },
-  { id: "info", icon: "info", tab: "tools", title: () => t("info.title"), render: (n) => <InfoTile node={n} /> },
-  { id: "connection", icon: "connect", tab: "settings", title: () => t("conn.title"), wide: true, render: (n) => <ConnectionTile node={n} /> },
-  { id: "schedules", icon: "calendar", tab: "tools", title: () => t("schedule.title"), wide: true, render: (n) => <ScheduleTile node={n} /> },
+  // Find & lock: ring, where it is, lost mode, calling, the phone's keys.
+  { id: "control", icon: "locate", tab: "find", title: () => t("control.title"), wide: true, render: (n) => <ControlTile node={n} /> },
+  // Its settings from here: radios, sound, screen and light, keep awake.
+  {
+    id: "phone-settings",
+    icon: "settings",
+    tab: "settings",
+    title: () => t("control.group.settings"),
+    wide: true,
+    available: (n) => SETTING_ACTIONS.some((a) => !!state.status[n]?.actions.includes(a)),
+    render: (n) => <DeviceSettingsTile node={n} />,
+  },
+  { id: "open-link", icon: "connect", tab: "settings", title: () => t("control.openLink"), render: (n) => <OpenLinkTile node={n} /> },
+  { id: "schedules", icon: "calendar", tab: "settings", title: () => t("schedule.title"), wide: true, render: (n) => <ScheduleTile node={n} /> },
   {
     id: "commands",
     icon: "terminal",
@@ -225,7 +276,7 @@ const TILES: TileDef[] = [
     // Downloads and the clipboard here (it says insert_capture).
     id: "insert",
     icon: "scan",
-    tab: "tools",
+    tab: "files",
     title: () => t("insert.title"),
     kinds: ["phone"],
     available: (n) => !!state.status[n]?.insertCapture && state.status[n]?.platform === "android",
@@ -260,13 +311,84 @@ const TILES: TileDef[] = [
     available: (n) => !!state.status[n]?.audioSink && state.status[n]?.platform === "android",
     render: (n) => <ComputerAudioTile node={n} />,
   },
-  { id: "lost-mode", icon: "lock", tab: "tools", title: () => t("lost.title"), render: (n) => <LostModeTile node={n} /> },
   // What this device may do here: control this computer, see its screen,
-  // take over its mouse and keyboard (all off until allowed).
-  { id: "permissions", icon: "shield", tab: "settings", title: () => t("perm.title"), render: (n) => <PermissionsTile node={n} /> },
-  { id: "notify", icon: "send", tab: "messages", title: () => t("notify.title"), render: (n) => <NotifyTile node={n} /> },
-  { id: "apps", icon: "apps", tab: "messages", title: () => t("apps.title"), wide: true, render: (n) => <AppsTile node={n} /> },
+  // take over its mouse and keyboard (all off until allowed). First in
+  // Settings; Connection (a one-line summary, details on request) after it.
+  { id: "permissions", icon: "shield", tab: "settings", title: () => t("perm.title"), wide: true, render: (n) => <PermissionsTile node={n} /> },
+  { id: "connection", icon: "connect", tab: "settings", title: () => t("conn.title"), wide: true, render: (n) => <ConnectionTile node={n} /> },
+  { id: "notify", icon: "send", tab: "talk", title: () => t("notify.more"), wide: true, render: (n) => <TileStack><NotifyTile node={n} /><StackItem icon="apps"><Compact><AppsTile node={n} /></Compact></StackItem></TileStack> },
 ];
+
+/** Tiles that were merged into another: a saved layout, a search result or
+ *  a link that names the old id lands on the one that holds it now. */
+const TILE_ALIAS: Record<string, string> = {
+  "notification-history": "notifications",
+  "clipboard-history": "clipboard",
+  apps: "notify",
+  "phone-call": "phone",
+  "phone-sms": "phone",
+  "phone-contacts": "phone",
+};
+const tileId = (id: string) => TILE_ALIAS[id] ?? id;
+/** The tab a tile is on now (a link from before a tile moved still lands). */
+const tabOfTile = (tile?: string): DeviceTab | undefined =>
+  tile ? (TILES.find((d) => d.id === tileId(tile))?.tab as DeviceTab | undefined) : undefined;
+/** What the Phone settings card can hold. */
+const SETTING_ACTIONS = ["radio", "wifi", "volume", "mute", "media", "ringer", "flashlight", "screen_settings", "keep_awake"];
+
+/** Merged tiles, one under the other. */
+function TileStack(props: { children: JSX.Element }) {
+  return <div class="tile-stack">{props.children}</div>;
+}
+
+/** One card of a stack, with its own icon before its title. */
+function StackItem(props: { icon: IconName; children: JSX.Element }) {
+  return (
+    <div class="stack-item">
+      <Icon name={props.icon} class="slot-icon" />
+      {props.children}
+    </div>
+  );
+}
+
+/** A heavy part of a card (a history list) cut to its first rows, with
+ *  "Show all" under it (opens it in place) only when there is more. */
+function Compact(props: { children: JSX.Element }) {
+  const [open, setOpen] = createSignal(false);
+  const [more, setMore] = createSignal(false);
+  let box: HTMLDivElement | undefined;
+  onMount(() => {
+    if (!box) return;
+    const el = box;
+    // The card inside is cut by the stylesheet; it is "more" when its
+    // content is taller than what shows.
+    const look = () => {
+      const card = el.firstElementChild as HTMLElement | null;
+      if (card && !open()) setMore(card.scrollHeight > card.clientHeight + 4);
+    };
+    const ro = new ResizeObserver(look);
+    ro.observe(el);
+    const mo = new MutationObserver(look);
+    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    onCleanup(() => {
+      ro.disconnect();
+      mo.disconnect();
+    });
+    look();
+  });
+  return (
+    <div class="compact" classList={{ "compact-open": open(), "compact-cut": more() && !open() }}>
+      <div class="compact-body" ref={box}>
+        {props.children}
+      </div>
+      <Show when={more() || open()}>
+        <button type="button" class="btn btn-ghost btn-sm compact-toggle" aria-expanded={open()} onClick={() => setOpen(!open())}>
+          {open() ? t("device.showLess") : t("device.showAll")}
+        </button>
+      </Show>
+    </div>
+  );
+}
 
 export default function Device(props: {
   node: string;
@@ -311,9 +433,18 @@ export default function Device(props: {
   // apply inside each). A tab with nothing the device offers is left out.
   const inTab = (d: TileDef, tab: DeviceTab) => d.tab === tab;
   const offered = (d: TileDef) => d.available?.(props.node) ?? true;
-  const tabs = createMemo(() =>
-    TAB_IDS.filter((tab) => tab === "overview" || shownTiles().some((d) => inTab(d, tab) && offered(d))),
-  );
+  const liveTabs = () =>
+    TAB_IDS.filter((tab) => tab === "overview" || shownTiles().some((d) => inTab(d, tab) && offered(d)));
+  // Until its status comes (just after starting), the tabs it had last time.
+  const tabs = createMemo(() => {
+    const live = liveTabs();
+    if (!state.status[props.node]) {
+      const before = savedTabs(props.node);
+      return before.length ? TAB_IDS.filter((x) => live.includes(x) || before.includes(x)) : live;
+    }
+    saveTabs(props.node, live);
+    return live;
+  });
   const [tab, setTab] = createSignal<DeviceTab>(savedTab(props.node) ?? "overview");
   createEffect(on(() => props.node, (node) => setTab(savedTab(node) ?? "overview"), { defer: true }));
   // Asked to open at a tab: that one (when the device has it).
@@ -321,9 +452,14 @@ export default function Device(props: {
     on(
       () => props.tab,
       (ask) => {
-        if (ask && (TAB_IDS as readonly string[]).includes(ask.id)) {
-          setTab(ask.id as DeviceTab);
-          if (ask.tile) setSub({ ...sub(), [ask.id]: ask.tile });
+        const id = (ask && tabOfTile(ask.tile)) ?? normTab(ask?.id);
+        if (ask && id) {
+          setTab(id);
+          if (ask.tile) {
+            showPhonePane(props.node, ask.tile);
+            setSub({ ...sub(), [id]: tileId(ask.tile) });
+            showTile(tileId(ask.tile));
+          }
         }
       },
     ),
@@ -337,19 +473,31 @@ export default function Device(props: {
       window.dispatchEvent(
         new CustomEvent("md-device-step", { detail: { node: props.node, tab: was, tile: sub()[was] } }),
       );
-    setTab(id as DeviceTab);
-    saveTab(props.node, id as DeviceTab);
+    const to = normTab(id) ?? "overview";
+    setTab(to);
+    saveTab(props.node, to);
   };
   const tabTiles = () => shownTiles().filter((d) => inTab(d, current()));
-  // A tab with more than two tiles shows one at a time, picked from a row
-  // of its tiles' names (Overview shows all of its few). Nothing is a long
-  // page.
+  // A tab whose features need the phone unlocked, while it's locked: the
+  // Unlock window (on opening the tab, and when the phone locks; closed,
+  // it stays closed until one of those happens again).
+  createEffect(
+    on([() => props.node, current, () => phoneLocked(props.node)], ([node, tab, locked]) => {
+      if (locked && NEEDS_UNLOCK.includes(tab)) needUnlocked(node);
+    }),
+  );
+  // Every tile of a tab is on the page at once (no row of sub-tabs). `sub`
+  // is the tile last asked for on each tab: it is scrolled to and lit
+  // briefly, and Back returns to it.
   const [sub, setSub] = createSignal<Partial<Record<string, string>>>({});
-  const offeredTiles = () => tabTiles().filter(offered);
-  const split = () => current() !== "overview" && offeredTiles().length > 2;
-  const subTile = () => {
-    const list = offeredTiles();
-    return list.find((d) => d.id === sub()[current()])?.id ?? list[0]?.id;
+  const showTile = (id: string) => {
+    setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(`.device-tiles [data-tile="${id}"]`);
+      if (!el) return;
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      el.classList.add("slot-lit");
+      setTimeout(() => el.classList.remove("slot-lit"), 1600);
+    }, 60);
   };
   const unread = () => state.messages.filter((m) => m.node === props.node && m.dir === "in").length;
   const moving = () =>
@@ -357,11 +505,11 @@ export default function Device(props: {
       (x) => x.node === props.node && (x.state === "waiting" || x.state === "sending" || x.state === "receiving"),
     ).length;
   const tabDefs = () =>
-    tabs().map((id) => ({
+    tabs().filter((id) => !HIDDEN_TABS.includes(id)).map((id) => ({
       id,
       label: t(TAB_LABEL[id]),
       icon: TAB_ICON[id],
-      count: id === "messages" ? unread() : id === "files" ? moving() : undefined,
+      count: id === "talk" ? unread() : id === "files" ? moving() : undefined,
     }));
 
   // The "⋯" menu: less-used actions. Verify and Remove open their dialogs.
@@ -378,6 +526,7 @@ export default function Device(props: {
       hint: t("layout.editHint"),
       onSelect: () => setArranging((v) => !v),
     },
+    { icon: "settings", label: t("dc.deviceSettings"), hint: t("dc.deviceSettingsHint"), onSelect: () => choose("settings") },
     { icon: "verify", label: t("verify.button"), hint: t("verify.buttonHint"), onSelect: verify.show },
     { icon: "remove", label: t("removeDevice.button"), hint: t("removeDevice.hint"), danger: true, onSelect: () => setRemoving(true) },
   ];
@@ -415,9 +564,14 @@ export default function Device(props: {
     ...(live() ? [{ icon: "get-clip" as const, label: t("quick.getClipboard"), onSelect: () => quickGetClipboard(props.node) }] : []),
     { icon: "ring", label: t("control.ring"), divider: true, onSelect: () => quickRing(props.node) },
   ];
-  const goTo = (tab: string, tile?: string) => {
+  const goTo = (asked: string, tile?: string) => {
+    const tab = tabOfTile(tile) ?? normTab(asked) ?? "overview";
     choose(tab);
-    if (tile) setSub({ ...sub(), [tab]: tile });
+    if (tile) {
+      showPhonePane(props.node, tile);
+      setSub({ ...sub(), [tab]: tileId(tile) });
+      showTile(tileId(tile));
+    }
   };
   // A tile asks for another tile of this page ("Text" on a call opens Texts).
   onMount(() => {
@@ -452,7 +606,7 @@ export default function Device(props: {
   // the route beside it when live.
   const statusTone = () => presenceTone(s());
   const route = () => routeFor(props.node);
-  const lastSeenS = () => state.presence[props.node]?.last_seen_ago_s ?? seen()?.ago ?? null;
+  const lastSeenS = () => lastSeenAgoS(props.node) ?? seen()?.ago ?? null;
   const lastSeen = () => (!live() && lastSeenS() != null ? t("map.lastSeen", { ago: timeAgo(Date.now() - lastSeenS()! * 1000) }) : "");
   // Asleep / not reached: what it means, behind a "?" (not a paragraph).
   const why = () => (s() === "asleep" ? t("progress.asleep") : s() === "failed" ? progressLabel("failed") : null);
@@ -508,15 +662,16 @@ export default function Device(props: {
               {/* Presence (the same word as the pill), then the route when
                   live, or when it was last seen. */}
               <p class="hero-status">
+                {/* Connecting or waking: one phrase (the step it's at, else
+                    "Connecting…"), no "last seen", so the line keeps its size. */}
                 <span class={`hero-presence tone-${statusTone()}`}>
                   <span class="hero-dot" aria-hidden="true" />
-                  {presenceLabel(s())}
+                  {(s() === "connecting" || s() === "waking") && progressLabel(state.progress[props.node])
+                    ? progressLabel(state.progress[props.node])
+                    : presenceLabel(s())}
                 </span>
                 <RouteChip route={route()} />
-                <Show when={s() === "connecting" || s() === "waking"}>
-                  <span class="muted small">{progressLabel(state.progress[props.node])}</span>
-                </Show>
-                <Show when={lastSeen()}>
+                <Show when={lastSeen() && s() !== "connecting" && s() !== "waking"}>
                   <span class="muted small">· {lastSeen()}</span>
                 </Show>
                 <Show when={why()}>
@@ -553,6 +708,10 @@ export default function Device(props: {
               </div>
             </div>
             <div class="hero-side">
+              {/* Locked or not; a click unlocks it (its helper on). */}
+              <Show when={kind() === "phone" && state.status[props.node]?.actions.includes("unlock")}>
+                <LockBadge node={props.node} />
+              </Show>
               {/* Not online: Wake leads. Online: the link's options behind
                   one icon (its state is the status line's). */}
               <Show when={live()} fallback={<WakeButton node={props.node} class="btn btn-primary wake-btn" />}>
@@ -634,6 +793,15 @@ export default function Device(props: {
             when={arranging()}
             fallback={
               <>
+                <Show when={current() === "settings"}>
+                  <div class="dc-settings-bar">
+                    <button class="btn btn-ghost btn-sm" onClick={() => choose("overview")}>
+                      <Icon name="arrow-left" size={14} />
+                      {t("dc.backOverview")}
+                    </button>
+                    <h2 class="dc-settings-title">{t("dc.deviceSettings")}</h2>
+                  </div>
+                </Show>
                 <Tabs
                   label={t("device.tabsLabel", { name: peerName(props.node) })}
                   idBase="device"
@@ -646,39 +814,19 @@ export default function Device(props: {
                     <Overview node={props.node} how={seen()?.how} onGo={goTo} onActivity={() => props.onActivity?.()} />
                   </div>
                 </Show>
-                <div class="tiles tab-panel" ref={masonry} data-tab={current()} classList={{ "tiles-split": split() }} hidden={current() === "overview"} {...panelProps("device", current())}>
-                  <Show when={split()}>
-                    <ul class="sub-nav tile-wide" aria-label={t("device.tilesOf", { tab: t(TAB_LABEL[current()]) })}>
-                      <For each={offeredTiles()}>
-                        {(d) => (
-                          <li>
-                            <button
-                              type="button"
-                              class="sub-nav-item"
-                              classList={{ active: subTile() === d.id }}
-                              aria-current={subTile() === d.id ? "true" : undefined}
-                              onClick={() => setSub({ ...sub(), [current()]: d.id })}
-                            >
-                              <Icon name={d.icon} />
-                              {d.title(props.node)}
-                            </button>
-                          </li>
-                        )}
-                      </For>
-                    </ul>
-                  </Show>
+                <div class="tiles tab-panel device-tiles" data-tab={current()} hidden={current() === "overview"} {...panelProps("device", current())}>
                   <For each={tabTiles()}>
                     {(d) => (
                       <Show when={offered(d)}>
                         {/* The tile with its icon before its title. */}
                         <div
                           class="icon-slot"
+                          data-tile={d.id}
                           classList={{
                             // A computer's screen takes the page's width.
                             "slot-wide":
-                              !!d.wide || split() || (d.id === "screen" && state.status[props.node]?.platform !== "android"),
+                              !!d.wide || (d.id === "screen" && state.status[props.node]?.platform !== "android"),
                           }}
-                          hidden={split() && subTile() !== d.id}
                         >
                           <Icon name={d.icon} class="slot-icon" />
                           {d.render(props.node)}
@@ -688,6 +836,9 @@ export default function Device(props: {
                   </For>
                   <Show when={layout() && shownTiles().length === 0}>
                     <p class="muted small">{t("layout.allHidden")}</p>
+                  </Show>
+                  <Show when={!state.status[props.node] && tabTiles().length > 0 && !tabTiles().some(offered)}>
+                    <p class="muted small tab-waiting">{t("device.tabWaiting", { name: peerName(props.node) })}</p>
                   </Show>
                 </div>
               </>
@@ -991,9 +1142,27 @@ function dayLabel(ts: number): string {
   return days === 0 ? t("activity.today") : days === 1 ? t("activity.yesterday") : shortDate(ts);
 }
 
+/** A bubble's text; a long one is cut to a few lines with "Show more". */
+function BubbleText(props: { text: string }) {
+  const long = () => props.text.length > 800 || props.text.split("\n").length > 14;
+  const [open, setOpen] = createSignal(false);
+  return (
+    <>
+      <span class="bubble-text" classList={{ "bubble-clamped": long() && !open() }}>
+        {props.text}
+      </span>
+      <Show when={long()}>
+        <button type="button" class="bubble-act bubble-more" onClick={() => setOpen(!open())}>
+          <Icon name="chevron-down" size={14} class={open() ? "flip-v" : undefined} />
+          {open() ? t("chat.showLess") : t("chat.showMore")}
+        </button>
+      </Show>
+    </>
+  );
+}
+
 export function ChatTile(props: { node: string }) {
   const [text, setText] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
   // Saved messages (chat_history.rs) from before this session's own,
   // oldest first; more of them as the chat is scrolled up.
   const [saved, setSaved] = createSignal<ChatMessage[]>([]);
@@ -1002,6 +1171,9 @@ export function ChatTile(props: { node: string }) {
   let asked = 0;
   let firstPage: Promise<void> = Promise.resolve();
   const live = () => state.messages.filter((m) => m.node === props.node);
+  // A chat on screen is read (Messages' unread count, the sidebar badge).
+  // Only while the window is in front: what arrives while it's hidden stays unread.
+  createEffect(() => markReadIfSeen(props.node));
   // This session's bubbles carry the live state; a saved copy of one is left out.
   const thread = createMemo(() => {
     const mine = live();
@@ -1113,21 +1285,36 @@ export function ChatTile(props: { node: string }) {
 
   const send = async (e: Event) => {
     e.preventDefault();
-    const t = text().trim();
-    if (!t) return;
-    setBusy(true);
+    const msg = text().trim();
+    if (!msg) return;
+    // The bubble holds the text from here on (and the "Try again" on it if
+    // the send fails), so the box is free for the next message.
+    setText("");
+    grow();
+    toBottom();
+    field?.focus();
     try {
-      await sendMessage(props.node, t);
-      setText("");
-      grow();
-      toBottom();
+      await sendMessage(props.node, msg);
     } catch (err) {
       toast(friendlyError(err), "error");
-    } finally {
-      setBusy(false);
     }
   };
-
+  /** Send a failed message again (same id, in a new place at the end). */
+  const retry = async (m: ChatMessage) => {
+    if (!m.mid) return;
+    toBottom();
+    try {
+      await sendMessage(props.node, m.text, m.mid);
+    } catch (err) {
+      toast(friendlyError(err), "error");
+    }
+  };
+  const copyBubble = (text: string) =>
+    copyText(text).then(
+      () => toast(t("chat.copied"), "ok"),
+      (e) => toast(friendlyError(e), "error"),
+    );
+  const offline = () => !isLive(linkStateOf(props.node));
   return (
     <article class="tile tile-wide chat-tile">
       <div class="tile-head">
@@ -1167,7 +1354,14 @@ export function ChatTile(props: { node: string }) {
             {loading() ? t("chat.loadingOlder") : t("chat.older")}
           </button>
         </Show>
-        <Show when={thread().length > 0} fallback={<p class="muted small center">{t("chat.empty")}</p>}>
+        <Show when={thread().length > 0} fallback={
+            <div class="chat-empty muted small center">
+              <p>{t("chat.empty")}</p>
+              <Show when={offline()}>
+                <p>{t("chat.emptyOffline")}</p>
+              </Show>
+            </div>
+          }>
           <For each={rows()}>
             {(r) => (
               <>
@@ -1187,27 +1381,58 @@ export function ChatTile(props: { node: string }) {
                     "found-target": isFound("messages", r.m.mid ?? r.m.id),
                   }}
                 >
-                  <span class="bubble-text">{r.m.text}</span>
+                  <BubbleText text={r.m.text} />
                   <span class="bubble-meta">
                     <time>{clockTime(r.m.ts)}</time>
                     <Show when={r.m.dir === "out"}>
                       <Ticks m={r.m} />
                     </Show>
+                    <Show when={r.m.failed}>
+                      <span class="bubble-failmark">
+                        <Icon name="alert" size={13} />
+                        {t("chat.failed")}
+                      </span>
+                    </Show>
                   </span>
+                  <Show when={r.m.cut}>
+                    <small class="bubble-note">{t("chat.cut")}</small>
+                  </Show>
                   <Show when={r.m.pending && r.m.via === "queued"}>
                     <small class="bubble-note">{t("chat.queued")}</small>
                   </Show>
-                  <Show when={r.m.failed}>
-                    <small class="bubble-note">{t("chat.failed")}</small>
-                  </Show>
+                  <span class="bubble-actions">
+                    <Show when={r.m.failed && !r.m.cut && r.m.dir === "out"}>
+                      <button type="button" class="bubble-act bubble-retry" onClick={() => retry(r.m)}>
+                        <Icon name="refresh" size={14} />
+                        {t("chat.retry")}
+                      </button>
+                    </Show>
+                    <button
+                      type="button"
+                      class="bubble-act bubble-copy"
+                      onClick={() => copyBubble(r.m.text)}
+                      aria-label={t("chat.copy")}
+                      title={t("chat.copy")}
+                    >
+                      <Icon name="copy" size={14} />
+                      {t("chat.copy")}
+                    </button>
+                  </span>
                 </div>
               </>
             )}
           </For>
         </Show>
       </div>
+      <Show when={offline() && thread().length > 0}>
+        <p class="chat-offline small">
+          <Icon name="clock" size={14} />
+          {t("chat.offlineNote")}
+        </p>
+      </Show>
       <form class="composer" onSubmit={send}>
         <textarea
+          maxLength={250000}
           ref={field}
           rows={1}
           placeholder={t("chat.placeholder")}
@@ -1219,10 +1444,11 @@ export function ChatTile(props: { node: string }) {
           onKeyDown={onKey}
           aria-label={t("chat.label")}
         />
-        <button class="composer-send" type="submit" disabled={busy() || !text().trim()} aria-label={t("chat.send")} title={t("chat.send")}>
+        <button class="composer-send" type="submit" disabled={!text().trim()} aria-label={t("chat.send")} title={t("chat.send")}>
           <Icon name="send" size={18} />
         </button>
       </form>
+      <p class="chat-hint muted small">{t("chat.hint")}</p>
     </article>
   );
 }
@@ -1250,6 +1476,7 @@ export function NotificationsTile(props: { node: string }) {
         </ul>
         <p class="muted small">{t("notifications.hint")}</p>
       </Show>
+      <p class="muted small">{t("notifications.allPhones")}</p>
       <label class="set-row switch-row">
         <span class="set-text">
           <span class="set-label">{t("notifications.privateMode")}</span>
@@ -1421,7 +1648,11 @@ function NotificationGroup(props: { g: NotifGroup }) {
 
 function ClipboardTile(props: { node: string }) {
   const [busy, setBusy] = createSignal(false);
-  onMount(() => loadClipHistory());
+  const [sendingPicture, setSendingPicture] = createSignal(false);
+  onMount(() => {
+    loadClipHistory();
+    loadClipKept();
+  });
   return (
     <article class="tile">
       <h2>{t("clipboard.title")}</h2>
@@ -1434,8 +1665,9 @@ function ClipboardTile(props: { node: string }) {
         onClick={async () => {
           setBusy(true);
           try {
-            await pullClipboard(props.node);
-            toast(t("clipboard.copied"), "ok");
+            const text = await pullClipboard(props.node);
+            if (text) toast(t("clipboard.copied"), "ok");
+            else toast(t("clipboard.nothing", { name: peerName(props.node) }), "info");
           } catch (e) {
             toast(friendlyError(e), "error");
           } finally {
@@ -1446,28 +1678,39 @@ function ClipboardTile(props: { node: string }) {
         <Icon name="get-clip" size={16} />
         {busy() ? t("clipboard.getting") : t("clipboard.get")}
       </button>
+      <button class="btn btn-soft btn-sm" onClick={() => quickSendClipboard(props.node)}>
+        <Icon name="send-clip" size={16} />
+        {t("clipboard.sendText")}
+      </button>
       <button
         class="btn btn-soft btn-sm"
+        disabled={sendingPicture()}
         onClick={async () => {
-          const r = await commands.sendClipboardImage(props.node);
-          if (r.status === "error") toast(friendlyError(r.error), "error");
-          else toast(t("clipboard.pictureSent", { name: peerName(props.node) }), "ok");
+          setSendingPicture(true);
+          try {
+            const r = await commands.sendClipboardImage(props.node);
+            if (r.status === "error") toast(friendlyError(r.error), "error");
+            else toast(t("clipboard.pictureSent", { name: peerName(props.node) }), "ok");
+          } catch (e) {
+            toast(friendlyError(e), "error");
+          } finally {
+            setSendingPicture(false);
+          }
         }}
       >
         <Icon name="image-up" size={16} />
-        {t("clipboard.sendPicture")}
+        {sendingPicture() ? t("clipboard.sending") : t("clipboard.sendPicture")}
       </button>
       </div>
-      <label class="switch-row">
-        <span>{t("clipboard.sync")}</span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={state.clipSync}
-          onChange={(e) => setClipSync(e.currentTarget.checked)}
-        />
-      </label>
-      <Show when={state.clipHistory.length}>
+      <SwitchRow
+        label={t("clipboard.sync")}
+        hint={t("clipboard.syncAll")}
+        checked={state.clipSync}
+        onChange={(on) => setClipSync(on)}
+      />
+      {/* One list: the kept history below has its own; this short one only
+          shows while that history is off. */}
+      <Show when={!clipKept() && state.clipHistory.length}>
         <div class="row">
           <span class="small grow">{t("clipboard.recent")}</span>
           <button
@@ -1537,6 +1780,22 @@ function avcCodec(b: Uint8Array): string | null {
 function ScreenTile(props: { node: string }) {
   const [watching, setWatching] = createSignal(false);
   const [hasFrame, setHasFrame] = createSignal(false);
+  // No picture for a while: "lost" once there was one, "no answer" before
+  // the first. [connecting]: the link is still coming up. [paused]: the
+  // window was hidden, so the watch was let go.
+  const [stale, setStale] = createSignal(false);
+  // The other side said it stopped sharing (not a lost link).
+  const [ended, setEnded] = createSignal(false);
+  const [noAnswer, setNoAnswer] = createSignal(false);
+  const [connecting, setConnecting] = createSignal(false);
+  const [paused, setPaused] = createSignal(false);
+  // The last picture's time, and when the watch began (both ms).
+  let lastFrame = 0;
+  let began = 0;
+  let watchdog: ReturnType<typeof setInterval> | undefined;
+  /** A hint for a few seconds on entering full screen with control. */
+  const [fullBanner, setFullBanner] = createSignal(false);
+  let bannerTimer: ReturnType<typeof setTimeout> | undefined;
   const [fullOn, setFullOn] = createSignal(false);
   const full = fullOn;
   // Full screen: the stage moves onto <body> meanwhile (a marker keeps its
@@ -1633,6 +1892,12 @@ function ScreenTile(props: { node: string }) {
     setFull(true);
     // Controlling: keys go on to the computer (Shift+Esc leaves).
     focusSoon(() => (controls() ? canvas : exitFullButton));
+    // Say once how to get the keyboard back and where the tools are.
+    if (controls()) {
+      setFullBanner(true);
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => setFullBanner(false), 5000);
+    }
   };
   const exitFull = () => {
     setFull(false);
@@ -1660,7 +1925,7 @@ function ScreenTile(props: { node: string }) {
     });
   const spot = (v: number, size: number) => Math.max(0, Math.min(10000, Math.round((v / Math.max(1, size)) * 10000)));
   const clickAt = (e: MouseEvent, button: "left" | "right") => {
-    if (!controls()) return;
+    if (!controls() || stale()) return;
     // The end of a drag that moved the picture, not a click.
     if (panned) {
       panned = false;
@@ -1755,6 +2020,8 @@ function ScreenTile(props: { node: string }) {
       });
   };
 
+  let scrollAcc = { dx: 0, dy: 0 };
+  let scrollTimer: ReturnType<typeof setTimeout> | undefined;
   const wheel = (e: WheelEvent) => {
     lone = undefined;
     // A trackpad pinch (or Ctrl + wheel) zooms the picture.
@@ -1793,7 +2060,16 @@ function ScreenTile(props: { node: string }) {
     }
     if (!controls()) return;
     e.preventDefault();
-    send([{ kind: "scroll", dx: Math.round(e.deltaX), dy: Math.round(e.deltaY) }]);
+    // Wheel events come faster than the other side needs: one message per 8 ms.
+    scrollAcc.dx += e.deltaX;
+    scrollAcc.dy += e.deltaY;
+    scrollTimer ??= setTimeout(() => {
+      scrollTimer = undefined;
+      const dx = Math.round(scrollAcc.dx);
+      const dy = Math.round(scrollAcc.dy);
+      scrollAcc = { dx: 0, dy: 0 };
+      if (dx || dy) send([{ kind: "scroll", dx, dy }]);
+    }, 8);
   };
   // This keyboard, all of it, on the other computer: every key as its HID
   // code, each press whole in one message (the modifiers held down, the key
@@ -1935,6 +2211,9 @@ function ScreenTile(props: { node: string }) {
     }
     canvas.getContext("2d")?.drawImage(pic, 0, 0);
     release(pic);
+    lastFrame = Date.now();
+    if (stale()) setStale(false);
+    if (ended()) setEnded(false);
     if (!hasFrame()) setHasFrame(true);
     placePointer();
   };
@@ -2005,10 +2284,15 @@ function ScreenTile(props: { node: string }) {
   let lastSeq = -1;
   let needKey = true;
   let askedKeyAt = 0;
+  let askStreak = 0;
   const askKey = () => {
     const now = Date.now();
-    if (now - askedKeyAt < 300) return;
+    // Asking again after 500 ms, then 1 s, then 2 s while key frames don't
+    // come: faster asking only makes the sender's frames bigger.
+    const wait = askStreak >= 4 ? 2000 : askStreak >= 2 ? 1000 : 500;
+    if (now - askedKeyAt < wait) return;
     askedKeyAt = now;
+    askStreak++;
     commands.screenAskKeyFrame(props.node).catch(() => {});
   };
   const closeDecoder = () => {
@@ -2017,8 +2301,13 @@ function ScreenTile(props: { node: string }) {
     decoderCodec = "";
     needKey = true;
     lastSeq = -1;
+    askStreak = 0;
   };
   const playVideo = (f: { seq: number; key: boolean; data: Uint8Array }) => {
+    // Late or repeated (seq counts mod 2^32): already past it. A key frame
+    // always goes through (a new share starts counting again).
+    if (!f.key && lastSeq >= 0 && (f.seq === lastSeq || ((f.seq - lastSeq) | 0) < 0)) return;
+    if (f.key) askStreak = 0;
     const gap = lastSeq >= 0 && f.seq !== ((lastSeq + 1) >>> 0);
     lastSeq = f.seq;
     if (gap) needKey = true;
@@ -2078,6 +2367,14 @@ function ScreenTile(props: { node: string }) {
     renew = undefined;
     if (poll) clearInterval(poll);
     poll = undefined;
+    if (watchdog) clearInterval(watchdog);
+    watchdog = undefined;
+    clearTimeout(bannerTimer);
+    setFullBanner(false);
+    setStale(false);
+    setNoAnswer(false);
+    setConnecting(false);
+    setPaused(false);
     unlisten.forEach((f) => f());
     unlisten = [];
     if (watching()) watch(false).catch(() => {});
@@ -2096,6 +2393,33 @@ function ScreenTile(props: { node: string }) {
     raf = 0;
     pointer = undefined;
     placePointer();
+  };
+  /** The picture as it is now, onto the clipboard (to paste anywhere). */
+  const copyPicture = () => {
+    if (!canvas) return;
+    canvas.toBlob(async (blob) => {
+      try {
+        if (!blob) throw new Error("no picture");
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        toast(t("screen.shotSaved"), "ok");
+      } catch {
+        toast(t("screen.shotFailed"), "error");
+      }
+    }, "image/png");
+  };
+  /** Why this computer can't be watched, in plain words (if it says so). */
+  const screenNeedsText = () => {
+    const why = !isPhone() ? st()?.screenNeeds : undefined;
+    if (!why) return undefined;
+    const key = `screen.needs.${["screen_recording", "gst_pipewire", "portal", "imagemagick"].includes(why) ? why : "unsupported"}`;
+    return t(key as "screen.needs.unsupported", { name: peerName(props.node) });
+  };
+  /** Why controlling it won't work yet (a computer being controlled). */
+  const inputNeedsText = () => {
+    const why = controls() ? st()?.inputNeeds : undefined;
+    if (!why) return undefined;
+    const key = `screen.inputNeeds.${["accessibility", "display", "wayland_input"].includes(why) ? why : "display"}`;
+    return t(key as "screen.inputNeeds.display", { name: peerName(props.node) });
   };
   const start = async () => {
     if (watching()) return;
@@ -2119,25 +2443,73 @@ function ScreenTile(props: { node: string }) {
         // The phone stopped sharing (its Stop, its screen went off, ...).
         await listen<{ from: string; on: boolean }>("screen-offer", (e) => {
           if (e.payload.from === props.node && !e.payload.on && watching()) {
+            const wasPaused = paused();
             stop();
-            toast(t("phoneScreen.stopped", { name: peerName(props.node) }), "info");
+            if (!wasPaused) toast(t("phoneScreen.stopped", { name: peerName(props.node) }), "info");
           }
         }),
       );
-      await watch(true);
+      // Shown as "waiting" at once; the first press after a quiet while
+      // finds no link yet (it's being made), so try again for a while.
+      began = Date.now();
+      lastFrame = 0;
       setWatching(true);
+      for (;;) {
+        try {
+          await watch(true);
+          break;
+        } catch (e) {
+          const msg = String((e as Error)?.message ?? e);
+          const linkComing = /not connected|connecting|no link/i.test(msg);
+          // Stopped meanwhile: nothing more to do.
+          if (!watching()) return;
+          if (!linkComing || Date.now() - began > 15_000) throw e;
+          setConnecting(true);
+          await new Promise((r) => setTimeout(r, 1500));
+          if (!watching()) return;
+        }
+      }
+      setConnecting(false);
+      if (!watching()) return;
       renew = setInterval(() => watch(true).catch(() => {}), 10_000);
+      // Pictures stopped (link lost, or the other side said no): say so.
+      watchdog = setInterval(() => {
+        if (paused()) return;
+        const now = Date.now();
+        if (hasFrame()) {
+          if (now - lastFrame > 8000 && !stale()) {
+            setStale(true);
+            // Ask again at once, and for a fresh key frame.
+            watch(true).catch(() => {});
+          }
+        } else if (now - began > 30_000 && !noAnswer()) {
+          setNoAnswer(true);
+        }
+      }, 2000);
       // A phone's status says whether its owner allows control now (it
       // isn't pushed): ask again every few seconds while it shows.
       if (isPhone()) {
         requestStatus(props.node).catch(() => {});
-        poll = setInterval(() => requestStatus(props.node).catch(() => {}), 4_000);
+        poll = setInterval(() => requestStatus(props.node).catch(() => {}), 10_000);
       }
     } catch (err) {
       stop();
       toast(friendlyError(err), "error");
     }
   };
+  // The phone stopped sharing (its screen went off, or Stop there): say
+  // that at once, instead of "lost the picture" 8 s later.
+  createEffect(
+    on(
+      () => state.screenEnds[props.node],
+      (at) => {
+        if (!at || !watching() || Date.now() - at > 10_000) return;
+        setEnded(true);
+        if (hasFrame()) setStale(true);
+      },
+      { defer: true },
+    ),
+  );
   // The phone offered its screen (now, or just before this page opened):
   // watch it, once per offer.
   createEffect(() => {
@@ -2150,6 +2522,26 @@ function ScreenTile(props: { node: string }) {
     if (e.key === "Escape" && full()) exitFull();
   };
   window.addEventListener("keydown", leaveFull);
+  // The window hidden (tray, minimized): the other device stops sending
+  // pictures nobody sees (battery, data); they come back when it shows.
+  const onVisibility = () => {
+    if (!watching()) return;
+    if (document.hidden && !paused()) {
+      setPaused(true);
+      if (renew) clearInterval(renew);
+      renew = undefined;
+      watch(false).catch(() => {});
+      closeDecoder();
+    } else if (!document.hidden && paused()) {
+      setPaused(false);
+      lastFrame = Date.now();
+      began = Date.now();
+      watch(true).catch(() => {});
+      renew = setInterval(() => watch(true).catch(() => {}), 10_000);
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  onCleanup(() => document.removeEventListener("visibilitychange", onVisibility));
   // Space held over a zoomed picture: drag to move it (not typed into the
   // device; a computer being controlled gets no space while it's held).
   const spaceDown = (e: KeyboardEvent) => {
@@ -2186,12 +2578,10 @@ function ScreenTile(props: { node: string }) {
   const toolbar = () => (
     <>
             <div class="row screen-tools">
-              <Show when={!isPhone()}>
-                <span class="screen-mode" classList={{ "screen-mode-on": controls() }}>
-                  <Icon name={controls() ? "remote" : "eye"} size={16} />
-                  {controls() ? t("screen.modeControl") : t("screen.modeView")}
-                </span>
-              </Show>
+              <span class="screen-mode" classList={{ "screen-mode-on": controls() || phoneControl() }}>
+                <Icon name={controls() || phoneControl() ? "remote" : "eye"} size={16} />
+                {controls() || phoneControl() ? t("screen.modeControl") : t("screen.modeView")}
+              </span>
               <button
                 class="btn btn-ghost btn-sm btn-icon"
                 aria-label={t("phoneScreen.zoomOut")}
@@ -2230,32 +2620,43 @@ function ScreenTile(props: { node: string }) {
                   <Icon name={tall() ? "fit-tile" : "fit-height"} size={18} />
                 </button>
                 <button
-                  class="btn btn-ghost btn-sm btn-icon"
+                  class="btn btn-ghost btn-sm"
                   aria-label={t("phoneScreen.full")}
                   title={t("phoneScreen.full")}
                   onClick={enterFull}
                 >
                   <Icon name="fullscreen" size={18} />
+                  <span class="screen-tool-label">{t("screen.fullLabel")}</span>
                 </button>
               </Show>
               <Show when={canRotate()}>
                 <button
-                  class="btn btn-ghost btn-sm btn-icon"
+                  class="btn btn-ghost btn-sm"
                   aria-label={t("phoneScreen.rotate")}
                   title={t("phoneScreen.rotateHint")}
                   onClick={rotate}
                 >
                   <Icon name="rotate" size={18} />
+                  <span class="screen-tool-label">{t("phoneScreen.rotateShort")}</span>
                 </button>
               </Show>
               <button
-                class="btn btn-ghost btn-sm btn-icon"
+                class="btn btn-ghost btn-sm"
                 aria-label={t("screen.picture")}
                 title={t("screen.picture")}
                 aria-expanded={showPicture()}
                 onClick={() => setShowPicture(!showPicture())}
               >
                 <Icon name="settings" size={18} />
+                <span class="screen-tool-label">{t("screen.pictureLabel")}</span>
+              </button>
+              <button
+                class="btn btn-ghost btn-sm btn-icon"
+                aria-label={t("screen.shot")}
+                title={t("screen.shot")}
+                onClick={copyPicture}
+              >
+                <Icon name="copy" size={18} />
               </button>
               <Show when={!full()}>
                 <span class="grow" />
@@ -2335,6 +2736,12 @@ function ScreenTile(props: { node: string }) {
           <Show when={full()}>
             <div class="screen-stage-bar" classList={{ pinned: barPinned() }}>
               <strong class="screen-bar-title">{peerName(props.node)}</strong>
+              <Show when={controls()}>
+                <span class="screen-full-keys">
+                  <Icon name="keyboard" size={14} />
+                  {t("screen.fullKeysHint")}
+                </span>
+              </Show>
               <Show when={hasFrame()}>{toolbar()}</Show>
               <button
                 class="btn btn-ghost btn-sm btn-icon"
@@ -2355,8 +2762,82 @@ function ScreenTile(props: { node: string }) {
               </button>
             </div>
           </Show>
+          <Show when={fullBanner() && full()}>
+            <div class="screen-banner" role="status">
+              <Icon name="keyboard" size={16} />
+              {t("screen.fullHint")}
+            </div>
+          </Show>
           <Show when={!hasFrame()}>
-            <p class="muted small">{isPhone() ? t("phoneScreen.waiting") : t("screen.waiting")}</p>
+            <div class="screen-wait" role="status">
+              <Show when={screenNeedsText()} fallback={
+                <Show
+                  when={noAnswer()}
+                  fallback={
+                    <p class="muted small">
+                      {paused()
+                        ? t("screen.paused")
+                        : connecting()
+                          ? t("screen.connecting", { name: peerName(props.node) })
+                          : isPhone()
+                            ? t("phoneScreen.waiting")
+                            : t("screen.waiting")}
+                    </p>
+                  }
+                >
+                  <p class="small screen-warn">
+                    <Icon name="alert" size={16} />
+                    {t("screen.noAnswer", { name: peerName(props.node) })}
+                  </p>
+                  <button
+                    class="btn btn-soft btn-sm"
+                    onClick={() => {
+                      began = Date.now();
+                      setNoAnswer(false);
+                      watch(true).catch(() => {});
+                    }}
+                  >
+                    <Icon name="refresh" />
+                    {t("screen.watchAgain")}
+                  </button>
+                </Show>
+              }>
+                {(why) => (
+                  <p class="small screen-warn">
+                    <Icon name="alert" size={16} />
+                    {why()}
+                  </p>
+                )}
+              </Show>
+            </div>
+          </Show>
+          <Show when={hasFrame() && stale()}>
+            <div class="screen-wait screen-lost" role="status">
+              <p class="small screen-warn">
+                <Icon name="alert" size={16} />
+                {ended() ? t("screen.endedThere", { name: peerName(props.node) }) : t("screen.lost")}
+              </p>
+              <button
+                class="btn btn-soft btn-sm"
+                onClick={() => {
+                  lastFrame = Date.now();
+                  setStale(false);
+                  setEnded(false);
+                  watch(true).catch(() => {});
+                }}
+              >
+                <Icon name="refresh" />
+                {t("screen.watchAgain")}
+              </button>
+            </div>
+          </Show>
+          <Show when={inputNeedsText()}>
+            {(why) => (
+              <p class="small screen-warn">
+                <Icon name="alert" size={16} />
+                {why()}
+              </p>
+            )}
           </Show>
           <Show when={hasFrame() && !full()}>{toolbar()}</Show>
           <div
@@ -2368,7 +2849,7 @@ function ScreenTile(props: { node: string }) {
             ref={setCanvas}
             class="screen-view"
             style={zoom() > 1 && fitWidth > 0 ? { width: `${Math.round(fitWidth * zoom())}px` } : undefined}
-            classList={{ "screen-control": controls() || phoneControl(), "screen-pan": zoom() > 1 && !controls() && !phoneControl() }}
+            classList={{ "screen-stale": stale(), "screen-control": controls() || phoneControl(), "screen-pan": zoom() > 1 && !controls() && !phoneControl() }}
             onMouseDown={(e) => {
               // The middle button pans here, not the browser's autoscroll.
               if (e.button === 1 && zoom() > 1) e.preventDefault();
@@ -2409,28 +2890,31 @@ function ScreenTile(props: { node: string }) {
           <Show when={phoneControl()}>
             <div class="row screen-keys">
               <button
-                class="btn btn-ghost btn-sm btn-icon"
+                class="btn btn-ghost btn-sm"
                 aria-label={t("phoneScreen.back")}
                 title={t("phoneScreen.back")}
                 onClick={() => phoneKey("back")}
               >
                 <Icon name="arrow-left" size={18} />
+                <span class="screen-tool-label">{t("phoneScreen.back")}</span>
               </button>
               <button
-                class="btn btn-ghost btn-sm btn-icon"
+                class="btn btn-ghost btn-sm"
                 aria-label={t("phoneScreen.home")}
                 title={t("phoneScreen.home")}
                 onClick={() => phoneKey("home")}
               >
                 <Icon name="circle-dot" size={18} />
+                <span class="screen-tool-label">{t("phoneScreen.home")}</span>
               </button>
               <button
-                class="btn btn-ghost btn-sm btn-icon"
+                class="btn btn-ghost btn-sm"
                 aria-label={t("phoneScreen.recents")}
                 title={t("phoneScreen.recents")}
                 onClick={() => phoneKey("recents")}
               >
                 <Icon name="square" size={18} />
+                <span class="screen-tool-label">{t("phoneScreen.recents")}</span>
               </button>
             </div>
           </Show>
@@ -2480,7 +2964,20 @@ function ScreenTile(props: { node: string }) {
           <span class="stage-empty-icon" aria-hidden="true">
             <Icon name="screen" size={28} />
           </span>
-          <button ref={toggleButton} class="btn btn-primary" onClick={start}>
+          <Show when={screenNeedsText()}>
+            {(why) => (
+              <p class="small screen-warn">
+                <Icon name="alert" size={16} />
+                {why()}
+              </p>
+            )}
+          </Show>
+          <button
+            ref={toggleButton}
+            class="btn btn-primary"
+            disabled={st()?.screenNeeds === "unsupported" && !isPhone()}
+            onClick={start}
+          >
             <Icon name="screen" />
             {isPhone() ? t("phoneScreen.ask") : controls() ? t("screen.showControl") : t("screen.show")}
           </button>
@@ -2491,10 +2988,11 @@ function ScreenTile(props: { node: string }) {
 }
 
 function ControlTile(props: { node: string }) {
-  const [url, setUrl] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const name = () => peerName(props.node);
-  const status = () => state.status[props.node];
+  const st = () => state.status[props.node];
+  const has = (x: string) => !!st()?.actions.includes(x);
+  const phone = () => pageKind(props.node) === "phone";
 
   const ring = async () => {
     setBusy(true);
@@ -2508,6 +3006,98 @@ function ControlTile(props: { node: string }) {
     }
   };
 
+  return (
+    // Find & lock: what's needed when the phone isn't in hand. Cards flow
+    // into columns (no holes); each keeps its own height.
+    <div class="control-groups ctl-cols ctl-flow tile-wide">
+      <Group icon="find" tone="violet" title={t("control.group.find")}>
+        <CtlRow icon="ring" label={t("control.ringRow")} hint={t("control.ringHint")}>
+          <button class="btn btn-soft btn-sm" disabled={busy()} onClick={ring}>
+            <Icon name="ring" />
+            {t("control.ring")}
+          </button>
+        </CtlRow>
+        {/* Where it is: a phone's, or a computer that has reported one. */}
+        <Show when={has("locate") && st()}>{(x) => <LocateRow node={props.node} st={x()} phone={phone()} />}</Show>
+      </Group>
+      <Show when={phone() && has("lost")}>
+        <LostModeTile node={props.node} />
+      </Show>
+      {/* Phone keys (back, home, recents, lock). */}
+      <Show when={has("key") && st()}>
+        {(x) => (
+          <Group icon="keyboard" tone="violet" title={t("control.group.keys")}>
+            <KeyRow node={props.node} st={x()} />
+          </Group>
+        )}
+      </Show>
+      {/* Calling lives on Calls & texts when the phone has it. */}
+      <Show when={(has("dial") || phone()) && !st()?.phoneData}>
+        <Group icon="call" tone="green" title={t("control.dial")}>
+          <CallDialPad
+            name={name()}
+            fallback={
+              <Show when={has("dial")} fallback={<p class="muted small">{t("calls.dialNeedsLink")}</p>}>
+                <DialRow node={props.node} />
+              </Show>
+            }
+          />
+        </Group>
+      </Show>
+    </div>
+  );
+}
+
+/** A device's settings from here: radios, sound, screen and light, keep awake. */
+function DeviceSettingsTile(props: { node: string }) {
+  const st = () => state.status[props.node];
+  const has = (x: string) => !!st()?.actions.includes(x);
+  return (
+    <div class="control-groups ctl-cols ctl-flow tile-wide">
+      <Show when={st() && (has("radio") || has("wifi"))}>
+        <Group icon="wifi" tone="blue" title={t("control.group.radios")}>
+          <Show when={has("radio")}>
+            <RadioRow node={props.node} st={st()!} />
+          </Show>
+          <Show when={has("wifi")}>
+            <WifiList node={props.node} st={st()!} />
+          </Show>
+        </Group>
+      </Show>
+      <Show when={st() && (has("volume") || has("mute") || has("media") || has("ringer"))}>
+        <Group icon="speaker" tone="green" title={t("control.group.sound")}>
+          <SoundControls node={props.node} st={st()!} />
+        </Group>
+      </Show>
+      <Show when={st() && (has("flashlight") || has("screen_settings"))}>
+        <Group icon="screen" tone="amber" title={t("control.group.display")}>
+          <Show when={has("flashlight")}>
+            <CtlSwitch
+              icon="flashlight"
+              label={t("control.torch")}
+              checked={!!st()!.torch}
+              onChange={(on) => runAction(props.node, "flashlight", { on }).catch((e) => toast(friendlyError(e), "error"))}
+            />
+          </Show>
+          <Show when={has("screen_settings")}>
+            <ScreenSettingsRow node={props.node} st={st()!} />
+          </Show>
+        </Group>
+      </Show>
+      <Show when={st() && has("keep_awake")}>
+        <Group icon="clock" tone="amber" title={t("keepAwake.label")}>
+          <KeepAwakeRow node={props.node} st={st()!} />
+        </Group>
+      </Show>
+    </div>
+  );
+}
+
+/** Open a link there (a web page, a map, a phone number). */
+function OpenLinkTile(props: { node: string }) {
+  const [url, setUrl] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const name = () => peerName(props.node);
   const send = async (e: Event) => {
     e.preventDefault();
     let link = url().trim();
@@ -2525,95 +3115,29 @@ function ControlTile(props: { node: string }) {
       setBusy(false);
     }
   };
-
-  const st = () => status();
-  const has = (x: string) => !!st()?.actions.includes(x);
-  const phone = () => pageKind(props.node) === "phone";
   return (
-    // Find & control: two columns of cards, every control on one kind of
-    // row (icon, what it is, its control on the right). The columns come
-    // out about as tall as each other; the panel scrolls, not the cards.
-    <div class="control-groups ctl-cols tile-wide">
-      <div class="ctl-col">
-        <Group icon="find" tone="violet" title={t("control.group.find")}>
-          <CtlRow icon="ring" label={t("control.ringRow")} hint={t("control.ringHint")}>
-            <button class="btn btn-soft btn-sm" disabled={busy()} onClick={ring}>
-              <Icon name="ring" />
-              {t("control.ring")}
-            </button>
-          </CtlRow>
-          <Show when={has("locate") && st()}>{(x) => <LocateRow node={props.node} st={x()} />}</Show>
-        </Group>
-        {/* Calling lives on the Phone tab when the phone has one. */}
-        <Show when={(has("dial") || phone()) && !st()?.phoneData}>
-          <Group icon="call" tone="green" title={t("control.dial")}>
-            <CallDialPad
-              name={name()}
-              fallback={
-                <Show when={has("dial")} fallback={<p class="muted small">{t("calls.dialNeedsLink")}</p>}>
-                  <DialRow node={props.node} />
-                </Show>
-              }
-            />
-          </Group>
-        </Show>
-        <Show when={st() && (has("radio") || has("wifi"))}>
-          <Group icon="wifi" tone="blue" title={t("control.group.radios")}>
-            <Show when={has("radio")}>
-              <RadioRow node={props.node} st={st()!} />
-            </Show>
-            <Show when={has("wifi")}>
-              <WifiList node={props.node} st={st()!} />
-            </Show>
-          </Group>
-        </Show>
+    <section class="tile control-group open-link-tile">
+      <div class="dash-head">
+        <Icon name="connect" tone="cyan" />
+        <h3>{t("control.openLink")}</h3>
       </div>
-      <div class="ctl-col">
-        <Show when={st() && (has("volume") || has("mute") || has("media") || has("ringer") || has("flashlight") || has("screen_settings"))}>
-          <Group icon="speaker" tone="green" title={t("control.part.sound")}>
-            <Show when={has("volume") || has("mute") || has("media") || has("ringer")}>
-              <SoundControls node={props.node} st={st()!} />
-            </Show>
-            <Show when={has("flashlight")}>
-              <CtlSwitch
-                icon="flashlight"
-                label={t("control.torch")}
-                checked={!!st()!.torch}
-                onChange={(on) => runAction(props.node, "flashlight", { on }).catch((e) => toast(friendlyError(e), "error"))}
-              />
-            </Show>
-            <Show when={has("screen_settings")}>
-              <ScreenSettingsRow node={props.node} st={st()!} />
-            </Show>
-          </Group>
-        </Show>
-        <Show when={has("key") && st()}>
-          {(x) => (
-            <Group icon="keyboard" tone="violet" title={t("control.group.keys")}>
-              <KeyRow node={props.node} st={x()} />
-            </Group>
-          )}
-        </Show>
-        <Group icon="connect" tone="cyan" title={t("control.openLink")}>
-          <form class="stack" onSubmit={send}>
-            <div class="composer">
-              <input
-                type="text"
-                inputMode="url"
-                placeholder={t("control.linkPlaceholder")}
-                value={url()}
-                onInput={(e) => setUrl(e.currentTarget.value)}
-                aria-label={t("control.linkLabel")}
-              />
-              <button class="btn btn-primary" type="submit" disabled={busy() || !url().trim()}>
-                <Icon name="send" />
-                {t("control.send")}
-              </button>
-            </div>
-          </form>
-        </Group>
-      </div>
-    </div>
+      <form class="stack" onSubmit={send}>
+        <div class="composer">
+          <input
+            type="text"
+            inputMode="url"
+            placeholder={t("control.linkPlaceholder")}
+            value={url()}
+            onInput={(e) => setUrl(e.currentTarget.value)}
+            aria-label={t("control.linkLabel")}
+          />
+          <button class="btn btn-primary" type="submit" disabled={busy() || !url().trim()}>
+            <Icon name="send" />
+            {t("control.send")}
+          </button>
+        </div>
+      </form>
+    </section>
   );
 }
 
@@ -2634,6 +3158,7 @@ function Group(props: { icon: IconName; tone: Tone; title: string; children: JSX
 function NotifyTile(props: { node: string }) {
   const [title, setTitle] = createSignal("");
   const [body, setBody] = createSignal("");
+  const [sending, setSending] = createSignal(false);
   const name = () => peerName(props.node);
   return (
     <article class="tile">
@@ -2642,17 +3167,24 @@ function NotifyTile(props: { node: string }) {
         class="stack"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!title().trim()) return;
-          await sendNotificationTo(props.node, title().trim(), body().trim());
-          setTitle("");
-          setBody("");
-          toast(t("notify.sentTo", { name: name() }), "ok");
+          if (!title().trim() || sending()) return;
+          setSending(true);
+          try {
+            await sendNotificationTo(props.node, title().trim(), body().trim());
+            setTitle("");
+            setBody("");
+            toast(t("notify.sentTo", { name: name() }), "ok");
+          } catch (err) {
+            toast(friendlyError(err), "error");
+          } finally {
+            setSending(false);
+          }
         }}
       >
         <input placeholder={t("notify.titleField")} value={title()} onInput={(e) => setTitle(e.currentTarget.value)} aria-label={t("notify.titleField")} />
         <input placeholder={t("notify.bodyField")} value={body()} onInput={(e) => setBody(e.currentTarget.value)} aria-label={t("notify.bodyLabel")} />
         <div class="row tile-actions">
-          <button class="btn btn-primary" type="submit" disabled={!title().trim()}>
+          <button class="btn btn-primary" type="submit" disabled={!title().trim() || sending()}>
             <Icon name="send" />
             {t("notify.sendTo", { name: name() })}
           </button>
@@ -2900,7 +3432,8 @@ function SoundControls(props: { node: string; st: DeviceStatus }) {
       <Show when={props.st.volumeFixed}>
         <CtlRow icon="speaker" label={t("control.volume")} hint={t("control.volumeFixed")} />
       </Show>
-      <Show when={has("media")}>
+      {/* Now playing has these keys (and more) when this device takes media controls. */}
+      <Show when={has("media") && !props.st.mediaCtl}>
         <CtlRow icon="music" label={t("control.media")}>
           <div class="seg" role="group" aria-label={t("control.media")}>
             <button class="seg-btn" aria-label={t("control.previous")} title={t("control.previous")} onClick={run("media", { key: "previous" })}>
@@ -2971,26 +3504,54 @@ function RadioRow(props: { node: string; st: DeviceStatus }) {
 
 /** Where the phone is (its owner allows it on the phone, and sees a
  *  notification each time). */
-function LocateRow(props: { node: string; st: DeviceStatus }) {
+function LocateRow(props: { node: string; st: DeviceStatus; phone: boolean }) {
   const loc = () => props.st.location;
   const name = () => peerName(props.node);
-  const off = () => (props.st.locationSharing ? undefined : t("locate.offOn", { name: name() }));
-  const ago = () => {
+  const off = () =>
+    props.st.locationSharing ? undefined : t(props.phone ? "locate.offOn" : "locate.offOnComputer", { name: name() });
+  // Waiting for a new position: until it changes, or 40 seconds pass.
+  const [waiting, setWaiting] = createSignal(false);
+  let before = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(timer));
+  createEffect(() => {
+    const at = loc()?.at ?? 0;
+    if (waiting() && at !== before) {
+      clearTimeout(timer);
+      setWaiting(false);
+    }
+  });
+  const stale = () => !!loc() && minutesSince(loc()!.at) >= STALE_MINUTES;
+  const hint = () => {
+    if (waiting()) return t("locate.waiting");
     const l = loc();
-    if (!l) return "";
-    const mins = Math.max(0, Math.round((Date.now() / 1000 - l.at) / 60));
-    return mins < 1 ? t("locate.justNow") : t("locate.minsAgo", { mins });
+    if (!l) return off();
+    return stale()
+      ? t("locate.stale", { ago: agoText(l.at) })
+      : t("locate.when", { ago: agoText(l.at), acc: Math.round(l.acc) });
   };
-  const locate = () =>
+  const locate = () => {
+    before = loc()?.at ?? 0;
     runAction(props.node, "locate", {})
-      .then(() => toast(t("locate.asking")))
+      .then((via) => {
+        if (via === "queued") {
+          toast(t("locate.queued", { name: name() }), "ok");
+          return;
+        }
+        toast(t("locate.asking"));
+        setWaiting(true);
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (waiting()) {
+            setWaiting(false);
+            toast(t("locate.noAnswer", { name: name() }), "error");
+          }
+        }, 40_000);
+      })
       .catch((e) => toast(friendlyError(e), "error"));
+  };
   return (
-    <CtlRow
-      icon="locate"
-      label={t("locate.title")}
-      hint={loc() ? t("locate.when", { ago: ago(), acc: Math.round(loc()!.acc) }) : off()}
-    >
+    <CtlRow icon="locate" label={t("locate.title")} hint={<span classList={{ "ctl-stale": stale() && !waiting() }}>{hint()}</span>}>
       <Show when={loc()}>
         {(l) => (
           <button
@@ -3007,11 +3568,50 @@ function LocateRow(props: { node: string; st: DeviceStatus }) {
         )}
       </Show>
       <Gate reason={off()}>
-        <button class="btn btn-soft btn-sm" disabled={!!off()} onClick={locate}>
+        <button class="btn btn-soft btn-sm" disabled={!!off() || waiting()} aria-busy={waiting()} onClick={locate}>
           <Icon name="locate" />
           {t("locate.locate")}
         </button>
       </Gate>
+    </CtlRow>
+  );
+}
+
+/** Keep a device awake for a while (a computer during a download, a phone
+ *  during a call): 30 min, 1 hour, or let it sleep. Shows how long is left. */
+function KeepAwakeRow(props: { node: string; st: DeviceStatus }) {
+  const name = () => peerName(props.node);
+  const left = () => (props.st.awakeUntil ? minutesLeft(props.st.awakeUntil) : 0);
+  const set = (minutes: number) =>
+    runAction(props.node, "keep_awake", { minutes })
+      .then((via) =>
+        toast(
+          via === "queued"
+            ? t("keepAwake.queued", { name: name() })
+            : minutes > 0
+              ? t("keepAwake.on", { name: name(), mins: minutes })
+              : t("keepAwake.stopped", { name: name() }),
+          "ok",
+        ),
+      )
+      .catch((e) => toast(friendlyError(e), "error"));
+  return (
+    <CtlRow
+      icon="clock"
+      label={t("keepAwake.label")}
+      hint={left() > 0 ? t("keepAwake.until", { mins: left() }) : t("keepAwake.hint")}
+    >
+      <div class="seg" role="group" aria-label={t("keepAwake.label")}>
+        <button class="seg-btn" onClick={() => set(30)}>
+          {t("keepAwake.min30")}
+        </button>
+        <button class="seg-btn" onClick={() => set(60)}>
+          {t("keepAwake.hour1")}
+        </button>
+        <button class="seg-btn" aria-pressed={false} onClick={() => set(0)}>
+          {t("keepAwake.off")}
+        </button>
+      </div>
     </CtlRow>
   );
 }

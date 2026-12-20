@@ -215,6 +215,13 @@ pub fn post_chat_if_away(app: &AppHandle, node: Option<&str>, title: &str, body:
     if !away(app) || !may_show(app, Kind::Everyday, title) {
         return;
     }
+    // A pop-up is a glance: cut a long message (a paste can be huge).
+    let short: String = if body.chars().count() > 200 {
+        body.chars().take(200).collect::<String>() + "…"
+    } else {
+        body.to_string()
+    };
+    let body = short.as_str();
     #[cfg(target_os = "macos")]
     if let Some(node) = node {
         let open = crate::mac_notify::Open::Chat(node.to_string());

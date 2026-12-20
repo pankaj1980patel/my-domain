@@ -22,15 +22,16 @@ import {
   type ActivityKind,
   type ActivityTarget,
 } from "../lib/activity";
-import { Empty, toast } from "../components/ui";
+import { toast } from "../components/ui";
+import { EmptyState } from "../components/EmptyState";
 import { askConfirm } from "../components/Confirm";
 import { MenuButton } from "../components/Menu";
 import { Icon, IconChip } from "../components/Icon";
 import { KIND_TONE } from "../components/RecentActivity";
 import { t } from "../i18n";
 import { dateAndTime } from "../lib/words";
-import { PageHelp } from "../help/HelpLink";
 
+const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
 const PAGE = 50;
 const SEARCH_DELAY = 200;
 /** Fresh rows on top while the screen is open. */
@@ -48,6 +49,7 @@ export default function Activity(props: { onOpen: (target: Exclude<ActivityTarge
   const [clearedAt, setClearedAt] = createSignal<number | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [choosing, setChoosing] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
   let generation = 0;
 
   const query = (extra: { before?: ActivityItem; limit?: number }) => ({
@@ -63,14 +65,25 @@ export default function Activity(props: { onOpen: (target: Exclude<ActivityTarge
   const reload = async (keep = false) => {
     const mine = ++generation;
     setLoading(true);
+    // A refresh takes the newest rows and keeps the older ones already loaded
+    // (the backend gives at most 200 at a time), so a long list isn't cut back.
     const limit = keep ? Math.min(200, Math.max(PAGE, items().length)) : PAGE;
     try {
       const page = await commands.activityFeed(query({ limit }));
       if (mine !== generation) return;
-      setItems(page.items);
-      setMore(page.more);
+      setFailed(false);
+      const edge = page.items[page.items.length - 1];
+      const older = keep && edge && page.more ? items().filter((i) => (i.ts ?? 0) < (edge.ts ?? 0)) : [];
+      setItems([...page.items, ...older]);
+      setMore(older.length > 0 ? more() : page.more);
       setHidden(page.hidden);
       setClearedAt(page.cleared_at);
+    } catch {
+      // A failed refresh keeps what is shown; a failed first load says so.
+      if (mine === generation && !keep) {
+        setItems([]);
+        setFailed(true);
+      }
     } finally {
       if (mine === generation) setLoading(false);
     }
@@ -86,6 +99,8 @@ export default function Activity(props: { onOpen: (target: Exclude<ActivityTarge
       if (mine !== generation) return;
       setItems([...items(), ...page.items]);
       setMore(page.more);
+    } catch {
+      toast(t("activity.loadFailed"), "error");
     } finally {
       if (mine === generation) setLoading(false);
     }
@@ -101,7 +116,7 @@ export default function Activity(props: { onOpen: (target: Exclude<ActivityTarge
   );
   onMount(() => {
     const off = listen("activity-changed", () => void reload(true));
-    const tick = window.setInterval(() => void reload(true), REFRESH_MS);
+    const tick = window.setInterval(() => !document.hidden && void reload(true), REFRESH_MS);
     onCleanup(() => {
       window.clearInterval(tick);
       window.clearTimeout(timer);
@@ -172,7 +187,6 @@ export default function Activity(props: { onOpen: (target: Exclude<ActivityTarge
             <Icon name="more" />
           </MenuButton>
         </div>
-        <PageHelp topic="activity" />
       </header>
 
       <Show when={choosing()}>
@@ -257,8 +271,21 @@ export default function Activity(props: { onOpen: (target: Exclude<ActivityTarge
         when={items().length > 0}
         fallback={
           <Show when={!loading()}>
-            <Show when={filtered()} fallback={<Empty icon="activity" title={t("activity.emptyTitle")}>{t("activity.emptyBody")}</Empty>}>
-              <p class="muted search-hint">{t("activity.noMatch")}</p>
+            <Show
+              when={!failed()}
+              fallback={
+                <div class="activity-more">
+                  <p class="muted">{t("activity.loadFailed")}</p>
+                  <button class="btn btn-soft btn-sm" onClick={() => void reload()}>
+                    <Icon name="refresh" size={16} />
+                    {t("activity.retry")}
+                  </button>
+                </div>
+              }
+            >
+              <Show when={filtered()} fallback={<EmptyState icon="activity" title={t("activity.emptyTitle")} />}>
+                <p class="muted search-hint">{t("activity.noMatch")}</p>
+              </Show>
             </Show>
           </Show>
         }
@@ -275,7 +302,7 @@ export default function Activity(props: { onOpen: (target: Exclude<ActivityTarge
                     return (
                       <li class="activity-item activity-row" classList={{ "tone-error": activityFailed(a) }}>
                         <IconChip name={activityIcon(a)} tone={KIND_TONE[a.kind] ?? "cyan"} />
-                        <button class="activity-main" disabled={!target} onClick={() => open(a)}>
+                        <button class="activity-main" disabled={!target} title={activityText(a, deviceOf(a))} onClick={() => open(a)}>
                           <span class="activity-text">{activityText(a, deviceOf(a))}</span>
                           <span class="activity-meta small muted">
                             <Show when={a.node}>{(n) => <DeviceIcon icon={peerIcon(n())} size={14} />}</Show>
@@ -284,7 +311,8 @@ export default function Activity(props: { onOpen: (target: Exclude<ActivityTarge
                         </button>
                         <Show when={a.kind === "files" && a.path && (a.action === "file_received" || a.action === "file_sent")}>
                           <button class="btn btn-ghost btn-sm" onClick={() => reveal(a)}>
-                            {t("activity.reveal")}
+                            <Icon name="files" size={14} />
+                            {t(isMac ? "activity.revealMac" : "activity.reveal")}
                           </button>
                         </Show>
                         <time class="muted small" dateTime={new Date(a.ts ?? 0).toISOString()} title={new Date(a.ts ?? 0).toLocaleString()}>

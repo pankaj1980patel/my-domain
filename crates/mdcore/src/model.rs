@@ -220,6 +220,11 @@ pub enum WsFrame {
         /// link. Older apps leave it out; they're never dialed for one.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         lane: String,
+        /// QUIC only: this end takes a second ("bulk") stream for large
+        /// replies, so a big list can't hold up a key press. Older apps
+        /// leave it out and keep the one stream.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        bulk: bool,
     },
     #[serde(rename = "msg")]
     Msg(Envelope),
@@ -304,6 +309,7 @@ mod tests {
             boot: String::new(),
             bin_media,
             lane: String::new(),
+            bulk: false,
         };
         let old = serde_json::to_string(&hello(0)).unwrap();
         assert!(!old.contains("bin_media"), "{old}");

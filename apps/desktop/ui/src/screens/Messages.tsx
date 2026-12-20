@@ -13,20 +13,23 @@ import { Tabs, panelProps } from "../components/Tabs";
 import DeviceArt from "../components/DeviceArt";
 import { pageKind } from "../lib/pageLayout";
 import NotificationHistory from "./device/NotificationHistory";
+import { markReadIfSeen, unreadFrom } from "../lib/msgRead";
 import { AppsTile, ChatTile, NotificationsTile } from "./Device";
-import { PageHelp } from "../help/HelpLink";
 
 type Tab = "messages" | "notifications" | "apps";
 
-export default function Messages(props: { onOpen: (node: string) => void }) {
+export default function Messages(props: { onOpen: (node: string) => void; onAdd?: () => void }) {
   const [tab, setTab] = createSignal<Tab>("messages");
   // The newest saved message of each conversation (chat history), so each
   // row shows its last line even before anything came in this session.
   const [saved, setSaved] = createSignal<Record<string, ChatMessage>>({});
   createEffect(
     on([() => state.peers.map((p) => p.node_id).join(","), chatTick, chatKeep], ([, , keep]) => {
-      setSaved({});
-      if (!keep) return;
+      // The old previews stay until the new ones arrive (no flicker).
+      if (!keep) {
+        setSaved({});
+        return;
+      }
       for (const p of state.peers) {
         const node = p.node_id;
         chatPage(node, null, 1)
@@ -44,7 +47,7 @@ export default function Messages(props: { onOpen: (node: string) => void }) {
     const old = saved()[node];
     return !live ? old : !old || live.ts >= old.ts ? live : old;
   };
-  const unread = (node: string) => state.messages.filter((m) => m.node === node && m.dir === "in").length;
+  const unread = unreadFrom;
   // Newest conversation first, then connected, then by name.
   const devices = createMemo(() =>
     [...state.peers].sort(
@@ -61,6 +64,11 @@ export default function Messages(props: { onOpen: (node: string) => void }) {
     const c = chosen();
     return c && shown().some((p) => p.node_id === c) ? c : shown()[0]?.node_id ?? null;
   };
+  // The chat on screen is read, including what arrives while it's open.
+  createEffect(() => {
+    const n = node();
+    if (n && tab() === "messages") markReadIfSeen(n);
+  });
 
   return (
     <section class="page page-fit msg-page">
@@ -72,7 +80,6 @@ export default function Messages(props: { onOpen: (node: string) => void }) {
           <h1>{t("msg.title")}</h1>
           <p class="muted">{t("msg.sub")}</p>
         </div>
-        <PageHelp topic="messages-clipboard" />
       </header>
       <Tabs
         label={t("msg.title")}
@@ -87,7 +94,20 @@ export default function Messages(props: { onOpen: (node: string) => void }) {
       />
       <div class="msg-body" {...panelProps("msg", tab())}>
         <ul class="msg-list" aria-label={t("msg.devices")}>
-          <For each={shown()} fallback={<li class="muted small">{t("msg.noPhones")}</li>}>
+          <For
+            each={shown()}
+            fallback={
+              <li class="msg-empty muted small">
+                {tab() === "messages" ? t("msg.noDevices") : t("msg.noPhones")}
+                <Show when={tab() === "messages" && props.onAdd}>
+                  <button type="button" class="btn btn-soft btn-sm" onClick={() => props.onAdd?.()}>
+                    <Icon name="plus" size={16} />
+                    {t("msg.addDevice")}
+                  </button>
+                </Show>
+              </li>
+            }
+          >
             {(p) => {
               const s = () => linkStateOf(p.node_id);
               return (
@@ -108,10 +128,27 @@ export default function Messages(props: { onOpen: (node: string) => void }) {
                       </span>
                       <span class="muted small msg-preview">
                         <Show
-                          when={tab() === "messages" && last(p.node_id)}
+                          when={tab() === "messages" ? last(p.node_id) ?? "none" : undefined}
                           fallback={presenceLabel(s())}
                         >
-                          {(m) => (m().dir === "out" ? t("msg.you", { text: m().text }) : m().text)}
+                          {(m) => (
+                            <Show when={typeof m() !== "string" && (m() as ChatMessage)} fallback={<span class="msg-preview-note">{t("msg.noMessages")}</span>}>
+                              {(c) => (
+                                <>
+                                  <Show when={c().failed}>
+                                    <span class="msg-preview-fail">
+                                      <Icon name="alert" size={13} />
+                                      {t("msg.notSent")}:{" "}
+                                    </span>
+                                  </Show>
+                                  <Show when={c().pending && !c().failed}>
+                                    <Icon name="clock" size={13} />
+                                  </Show>
+                                  {c().dir === "out" ? t("msg.you", { text: c().text.slice(0, 200) }) : c().text.slice(0, 200)}
+                                </>
+                              )}
+                            </Show>
+                          )}
                         </Show>
                       </span>
                     </span>

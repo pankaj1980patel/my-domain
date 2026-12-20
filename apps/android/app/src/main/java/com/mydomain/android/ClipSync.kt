@@ -50,10 +50,38 @@ object ClipSync {
 class ClipReadActivity : Activity() {
     private var done = false
 
+    companion object {
+        const val EXTRA_NONCE = "nonce"
+        private const val PREF_NONCE = "clip_read_nonce"
+        private const val MIN_GAP_MS = 400L
+        @Volatile private var lastAt = 0L
+
+        /** This install's secret: only apps that can read our private prefs
+         *  (us, and Shizuku commands we build) know it. Created on first use. */
+        @Synchronized
+        fun nonce(ctx: Context): String {
+            val p = ctx.applicationContext.getSharedPreferences("md", Context.MODE_PRIVATE)
+            p.getString(PREF_NONCE, null)?.let { return it }
+            val b = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+            val n = b.joinToString("") { "%02x".format(it) }
+            p.edit().putString(PREF_NONCE, n).apply()
+            return n
+        }
+
+        /** Right nonce (constant-time) and not faster than [MIN_GAP_MS]. */
+        @Synchronized
+        fun allowed(ctx: Context, given: String?, now: Long = SystemClock.elapsedRealtime()): Boolean {
+            if (given == null || !java.security.MessageDigest.isEqual(given.toByteArray(), nonce(ctx).toByteArray())) return false
+            if (now - lastAt < MIN_GAP_MS) return false
+            lastAt = now
+            return true
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         overridePendingTransition(0, 0)
-        if (!Core.clipSync) close()
+        if (!Core.clipSync || !allowed(this, intent?.getStringExtra(EXTRA_NONCE))) close()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -123,7 +151,8 @@ object ClipLogWatch {
                     if (now - last < DEBOUNCE_MS || now - ClipSync.lastWriteAt < OWN_WRITE_MS) continue
                     last = now
                     if (!Core.clipSync) break
-                    Privileged.run("am", "start", "-n", "$pkg/${ClipReadActivity::class.java.name}")
+                    Privileged.run("am", "start", "-n", "$pkg/${ClipReadActivity::class.java.name}",
+                        "--es", ClipReadActivity.EXTRA_NONCE, ClipReadActivity.nonce(Core.app))
                 }
             }
         }.onFailure { Log.w(TAG, "stopped: $it") }

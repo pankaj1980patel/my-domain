@@ -1,0 +1,112 @@
+/* Panels (components/panels): popover, drawer, dialog. Graphite: a card
+   surface over a dark scrim, a subtle border, stronger elevation, buttons on
+   raised surfaces (design guide, "Dialogs / popovers"). Tokens only. */
+
+.panel-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+.panel-scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--canvas) 72%, transparent);
+}
+.panel-popover .panel-scrim {
+  background: transparent; /* an outside click closes; no dimming */
+}
+.panel-box {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text);
+  border: var(--border-w) solid var(--border);
+  box-shadow: var(--shadow-3);
+  outline: none;
+  max-height: calc(100vh - 24px);
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: var(--border-w) solid var(--divider);
+}
+.panel-head h2 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.panel-body {
+  padding: var(--s-4);
+  overflow-y: auto;
+  min-height: 0;
+}
+.panel-popover .panel-box {
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  border-radius: var(--r-lg);
+}
+.panel-dialog .panel-box {
+  top: 50%;
+  left: 50%;
+  width: min(480px, calc(100vw - 32px));
+  transform: translate(-50%, -50%);
+  border-radius: var(--r-lg);
+  animation: panel-fade var(--dur-2) var(--ease);
+}
+.panel-drawer .panel-box {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(420px, 100vw);
+  max-height: none;
+  border-radius: var(--r-lg) 0 0 var(--r-lg);
+  border-right: 0;
+  animation: panel-slide var(--dur-3) var(--ease-apple);
+}
+.panel-popover .panel-box {
+  animation: panel-fade var(--dur-1) var(--ease);
+}
+@keyframes panel-slide {
+  from { transform: translateX(24px); opacity: 0; }
+}
+@keyframes panel-fade {
+  from { opacity: 0; }
+}
+
+/* Contents */
+.panel-box .btn-soft,
+.panel-box .btn-icon.btn-soft {
+  background: var(--surface-raised);
+}
+.rp-note { margin: 0; }
+.rp-sub { margin: var(--s-4) 0 var(--s-2); font-size: var(--text-sm); color: var(--text-secondary); }
+.rp-vol-row { gap: var(--s-2); align-items: center; }
+.rp-slider { flex: 1 1 auto; min-width: 0; }
+.rp-vol-text { flex: 1 1 auto; text-align: center; }
+.rp-vol-pct { min-width: 3ch; text-align: right; }
+.rp-mute { margin-top: var(--s-3); }
+.rp-media { display: flex; flex-direction: column; gap: var(--s-3); }
+.rp-np { gap: var(--s-3); align-items: center; }
+.rp-art { width: 48px; height: 48px; border-radius: var(--r-sm); flex: none; object-fit: cover; }
+.rp-np-text { display: flex; flex-direction: column; min-width: 0; }
+.rp-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-buttons { justify-content: center; gap: var(--s-3); }
+.rp-health-head { gap: var(--s-2); align-items: center; margin-bottom: var(--s-3); }
+.rp-run { margin-left: auto; }
+.rp-health .health-list, .rp-perms .health-list { list-style: none; margin: 0; padding: 0; }
+/* The tiles inside lose their card frame: the panel is the card. */
+.rp-dialpad .tile, .rp-perms .tile {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.rp-dialpad .tile > h2, .rp-perms .tile > h2 { display: none; }
+.rp-dial { display: flex; flex-direction: column; gap: var(--s-3); }
+.rp-dial-input { width: 100%; }
+/* Drawer width: dial pad above, recent calls below (not side by side). */
+.rp-dialpad .phone-calls { grid-template-columns: minmax(0, 1fr); height: auto; }
+.rp-dialpad .phone-dialer { align-items: stretch; }

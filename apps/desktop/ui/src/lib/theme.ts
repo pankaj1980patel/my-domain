@@ -1,4 +1,4 @@
-// Themes: two, dark (the brand's cosmic look) and light. The
+// Themes: two, dark (Graphite) and light. The
 // colours live in styles/tokens.css under <html data-theme="...">; this file
 // only picks one and remembers it (localStorage, like a cookie that never
 // leaves the machine).
@@ -22,8 +22,8 @@ export type ThemeInfo = {
 
 /** Dark first: it is the brand default. */
 export const THEMES: ThemeInfo[] = [
-  { id: "cosmic-blue", swatch: ["#050b18", "#0b1630", "#1455d9", "#22c7f2"], chrome: "#050b18" },
-  { id: "light", swatch: ["#f4f8ff", "#ffffff", "#1769e8", "#38bdf8"], chrome: "#f4f8ff" },
+  { id: "cosmic-blue", swatch: ["#101114", "#1A1C20", "#2563eb", "#65C7EC"], chrome: "#101114" },
+  { id: "light", swatch: ["#EDF3FA", "#FFFFFF", "#1769e8", "#087EA4"], chrome: "#EDF3FA" },
 ];
 
 export const DEFAULT_THEME: ThemeId = "cosmic-blue";

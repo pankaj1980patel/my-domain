@@ -167,12 +167,23 @@ object Controls {
      *  system build: an update may fix it, so a new build tries again. */
     @Volatile private var volumeFixed = false
 
+    /** Volume steps in a row that changed nothing (not counting ones that
+     *  can't show a change, see [run]). */
+    private var volumeMisses = 0
+    private const val VOLUME_MISSES = 3
+
     private const val PREFS = "controls"
     private const val PREF_VOLUME_FIXED = "volume_fixed_build"
+    private const val PREF_VOLUME_FIXED_AT = "volume_fixed_at"
+    /** A mark is tried again after this long (a wrong one doesn't last). */
+    private const val VOLUME_FIXED_FOR_MS = 24L * 60 * 60 * 1000
 
     fun loadVolumeFixed(ctx: Context) {
-        volumeFixed = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(PREF_VOLUME_FIXED, null) == Build.FINGERPRINT
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val at = prefs.getLong(PREF_VOLUME_FIXED_AT, 0)
+        volumeFixed = prefs.getString(PREF_VOLUME_FIXED, null) == Build.FINGERPRINT &&
+            System.currentTimeMillis() - at < VOLUME_FIXED_FOR_MS
+        volumeMisses = 0
     }
 
     private fun noteVolumeFixed(ctx: Context) {
@@ -180,7 +191,8 @@ object Controls {
         volumeFixed = true
         Log.w(TAG, "volume: this phone ignores apps' volume changes; no longer offered")
         Core.labLog("volume: this phone ignores apps' volume changes; no longer offered")
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PREF_VOLUME_FIXED, Build.FINGERPRINT).apply()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(PREF_VOLUME_FIXED, Build.FINGERPRINT).putLong(PREF_VOLUME_FIXED_AT, System.currentTimeMillis()).apply()
         onChange()
     }
 
@@ -231,10 +243,18 @@ object Controls {
                     val before = am.getStreamVolume(AudioManager.STREAM_MUSIC)
                     am.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
                     val atEnd = if (up) before >= am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) else before <= 0
-                    if (!atEnd && am.getStreamVolume(AudioManager.STREAM_MUSIC) == before) {
-                        // Ignored without a word: this phone doesn't let apps
-                        // change its volume (vivo OriginOS 7). Stop offering it.
-                        noteVolumeFixed(ctx)
+                    val after = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    // A step that can't show a change: at an end, with the
+                    // sound muted (a raise only unmutes), or in a call.
+                    val unclear = atEnd || MuteHere.active || am.isStreamMute(AudioManager.STREAM_MUSIC) ||
+                        am.mode != AudioManager.MODE_NORMAL
+                    if (after != before) {
+                        volumeMisses = 0
+                    } else if (!unclear) {
+                        // Ignored without a word: maybe this phone doesn't let
+                        // apps change its volume (vivo OriginOS 7). Only after
+                        // several misses in a row is it stopped being offered.
+                        if (++volumeMisses >= VOLUME_MISSES) noteVolumeFixed(ctx)
                         return false
                     }
                     true
@@ -258,14 +278,17 @@ object Controls {
                         "normal" -> AudioManager.RINGER_MODE_NORMAL
                         else -> return false
                     }
-                    // Silent needs Do Not Disturb access on Android 7+;
-                    // without it, vibrate is the closest we may set.
+                    // Silent needs Do Not Disturb access on Android 7+.
                     try {
                         am?.ringerMode = mode
+                        am != null
                     } catch (e: SecurityException) {
+                        // The closest we may set; but it isn't what was asked,
+                        // so the computer is told it didn't work.
                         am?.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+                        Log.w(TAG, "ringer: silent needs Do Not Disturb access; set vibrate")
+                        false
                     }
-                    am != null
                 }
                 "launch" -> DeviceActions.launchApp(ctx, fromName, args.optString("pkg"))
                 "dial" -> DeviceActions.dial(ctx, fromName, args.optString("number"))

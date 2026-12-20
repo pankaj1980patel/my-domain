@@ -286,7 +286,10 @@ pub fn datagram_payload(p: &Pending) -> [u8; 8] {
             .to_be_bytes()
     };
     let mut b = [0u8; 8];
-    for (i, v) in [p.move_x, p.move_y, p.scroll_x, p.scroll_y].into_iter().enumerate() {
+    for (i, v) in [p.move_x, p.move_y, p.scroll_x, p.scroll_y]
+        .into_iter()
+        .enumerate()
+    {
         b[i * 2..i * 2 + 2].copy_from_slice(&c(v));
     }
     b
@@ -518,15 +521,46 @@ mod tests {
     fn key_codes_only_from_the_keyboard_page() {
         use crate::model::InputEvent::KeyCode;
         let got = super::clean(vec![
-            KeyCode { code: 0xE3, down: true },
-            KeyCode { code: 0x06, down: true },
-            KeyCode { code: 0, down: true },
-            KeyCode { code: 0xE8, down: true },
+            KeyCode {
+                code: 0xE3,
+                down: true,
+            },
+            KeyCode {
+                code: 0x06,
+                down: true,
+            },
+            KeyCode {
+                code: 0,
+                down: true,
+            },
+            KeyCode {
+                code: 0xE8,
+                down: true,
+            },
         ]);
-        assert_eq!(got, vec![KeyCode { code: 0xE3, down: true }, KeyCode { code: 0x06, down: true }]);
+        assert_eq!(
+            got,
+            vec![
+                KeyCode {
+                    code: 0xE3,
+                    down: true
+                },
+                KeyCode {
+                    code: 0x06,
+                    down: true
+                }
+            ]
+        );
         // It travels as `key_code`.
-        let json = serde_json::to_value(KeyCode { code: 4, down: false }).unwrap();
-        assert_eq!(json, serde_json::json!({"kind": "key_code", "code": 4, "down": false}));
+        let json = serde_json::to_value(KeyCode {
+            code: 4,
+            down: false,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"kind": "key_code", "code": 4, "down": false})
+        );
     }
 
     use super::*;
@@ -750,7 +784,10 @@ mod tests {
         assert_eq!(
             back.events(),
             [
-                InputEvent::Move { dx: -7, dy: MAX_STEP },
+                InputEvent::Move {
+                    dx: -7,
+                    dy: MAX_STEP
+                },
                 InputEvent::Scroll { dx: 0, dy: -120 }
             ]
         );

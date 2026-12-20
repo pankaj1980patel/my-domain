@@ -95,7 +95,7 @@ export function RemoveDeviceConfirm(props: { node: string; name: string; onClose
               {t("keyChange.cancel")}
             </button>
             <span class="grow" />
-            <button class="btn btn-primary btn-sm" onClick={remove}>
+            <button class="btn btn-danger btn-sm" onClick={remove}>
               {t("removeDevice.button")}
             </button>
           </div>

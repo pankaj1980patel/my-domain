@@ -27,6 +27,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
+import android.net.wifi.WifiManager
 import android.util.Log
 import android.widget.Toast
 import androidx.annotation.RequiresApi
@@ -77,10 +79,30 @@ object PhoneAudio {
     var playingTo by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** Of those, the computers that listen now (the rest: still waiting
+     *  for them to say yes). */
+    var heard by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Why it last stopped or never started, for the tile. */
+    var lastStop by mutableStateOf<String?>(null)
+        private set
+
     private val main = Handler(Looper.getMainLooper())
 
+    internal fun heardNow(nodes: Set<String>) {
+        main.post { if (heard != nodes) heard = nodes }
+    }
+
+    internal fun stopped(why: String) {
+        main.post { lastStop = why }
+    }
+
     internal fun published(targets: Set<String>) {
-        main.post { playingTo = targets }
+        main.post {
+            playingTo = targets
+            if (targets.isEmpty()) heard = emptySet() else lastStop = null
+        }
         // Mute here follows where it plays (MuteHere.kt).
         runCatching { MuteHere.sync(Core.app, targets) }
     }
@@ -89,6 +111,16 @@ object PhoneAudio {
     fun onListen(ctx: Context, from: String, on: Boolean) {
         val svc = PhoneAudioService.current
         if (!on) {
+            // Its ask is over (it cancelled or ran out): take the notice and
+            // a consent screen already up away, so a late yes does nothing.
+            val app = ctx.applicationContext
+            runCatching { app.getSystemService(NotificationManager::class.java)?.cancel(NOTE_ASK) }
+            main.post { PhoneAudioConsentActivity.showing?.takeIf { it.wants(from) }?.finish() }
+            if (svc != null && svc.isTarget(from)) {
+                // It said no before it started, or stopped listening.
+                val key = if (from in heard) R.string.paudio_stopped_by else R.string.paudio_declined
+                stopped(app.getString(key, Core.peerName(from)))
+            }
             svc?.targetLeft(from)
             return
         }
@@ -106,6 +138,8 @@ object PhoneAudio {
             .setContentText(app.getString(R.string.audio_ask_body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            // The computer gives up asking after 90 s.
+            .setTimeoutAfter(90_000L)
             .setContentIntent(pi)
             .build()
         runCatching { app.getSystemService(NotificationManager::class.java)?.notify(NOTE_ASK, n) }
@@ -134,7 +168,11 @@ object PhoneAudio {
 
     /** The link to [node] went: it stopped playing there. */
     fun linkLost(node: String) {
-        PhoneAudioService.current?.targetLeft(node)
+        val svc = PhoneAudioService.current ?: return
+        if (svc.isTarget(node)) {
+            stopped(Core.app.getString(R.string.caudio_link_lost, Core.peerName(node)))
+        }
+        svc.targetLeft(node)
     }
 
     /** Tell computer [node] it won't get this phone's audio (you said no,
@@ -183,6 +221,7 @@ class PhoneAudioConsentActivity : Activity() {
         super.onCreate(savedInstanceState)
         getSystemService(NotificationManager::class.java)?.cancel(PhoneAudio.NOTE_ASK)
         node = intent?.getStringExtra(EXTRA_NODE).orEmpty()
+        showing = this
         offer = intent?.getBooleanExtra(EXTRA_OFFER, false) == true
         if (node.isEmpty()) return finish()
         // Already playing (Android said yes then): you tapped to play on
@@ -197,6 +236,14 @@ class PhoneAudioConsentActivity : Activity() {
             AudioPlan.Step.AskPermission -> explainThenAsk()
             AudioPlan.Step.AskConsent -> askAndroid()
         }
+    }
+
+    /** Whether this screen is asking about computer [from]. */
+    fun wants(from: String) = node == from
+
+    override fun onDestroy() {
+        if (showing === this) showing = null
+        super.onDestroy()
     }
 
     private fun hasMic() =
@@ -270,6 +317,9 @@ class PhoneAudioConsentActivity : Activity() {
         const val EXTRA_OFFER = "offer"
         private const val ASK_MIC = 1
         private const val ASK_CAPTURE = 2
+        /** The consent screen up now, if any (main thread). */
+        var showing: PhoneAudioConsentActivity? = null
+            private set
     }
 }
 
@@ -340,7 +390,18 @@ class PhoneAudioService : Service() {
         targets.add(node)
         graceUntil = maxOf(graceUntil, System.currentTimeMillis() + START_GRACE_MS)
         changed()
-        if (offer) AppScope.bg("audio offer") { offerTo(node) }
+        if (offer) AppScope.bg("audio offer") {
+            if (offerTo(node) == null && current === this@PhoneAudioService && node in targets) giveUp(node)
+        }
+    }
+
+    /** The offer never went and the computer doesn't listen: say so and
+     *  leave it. */
+    private fun giveUp(node: String) {
+        val listens = runCatching { Core.engine()?.audioListeners()?.contains(node) }.getOrNull() == true
+        if (listens) return
+        PhoneAudio.stopped(getString(R.string.paudio_no_answer, Core.peerName(node)))
+        main.post { targetLeft(node, tell = false) }
     }
 
     /** [node] stopped listening, or you stopped playing there ([tell] it);
@@ -420,6 +481,17 @@ class PhoneAudioService : Service() {
         var listening = emptyList<String>()
         var checkedAt = 0L
         ResourceLedger.hold(ResourceBook.Kind.AUDIO, "phone-audio capture")
+        // The capture thread must not wait behind the app's other work.
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
+        // Keep Wi-Fi out of power save while streaming (it batches packets).
+        @Suppress("DEPRECATION", "InlinedApi")
+        val wifi = runCatching {
+            val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            applicationContext.getSystemService(WifiManager::class.java)
+                ?.createWifiLock(mode, "mydomain:phone-audio")
+                ?.apply { setReferenceCounted(false); acquire() }
+        }.onFailure { Log.w(TAG, "no Wi-Fi lock: $it") }.getOrNull()
         try {
             rec.startRecording()
             while (current === this) {
@@ -434,6 +506,7 @@ class PhoneAudioService : Service() {
                 if (now - checkedAt >= CHECK_MS) {
                     checkedAt = now
                     listening = engine.audioListeners().filter { it in targets }
+                    PhoneAudio.heardNow(listening.toSet())
                     if (listening.isNotEmpty()) lastListened = now
                     else if (AudioPlan.shouldStop(now, graceUntil, lastListened, IDLE_MS)) break
                 }
@@ -450,6 +523,7 @@ class PhoneAudioService : Service() {
             record = null
             runCatching { rec.stop() }
             rec.release()
+            runCatching { wifi?.takeIf { it.isHeld }?.release() }
             ResourceLedger.release(ResourceBook.Kind.AUDIO, "phone-audio capture")
         }
         if (current === this) main.post { stop() }

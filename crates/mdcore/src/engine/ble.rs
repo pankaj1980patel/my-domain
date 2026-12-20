@@ -79,6 +79,7 @@ impl<P: Platform> Engine<P> {
                 boot: String::new(),
                 bin_media: 0,
                 lane: String::new(),
+                bulk: false,
             })
             .unwrap_or_default()
         };

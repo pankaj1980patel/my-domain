@@ -34,6 +34,8 @@ impl<P: Platform> Engine<P> {
     /// `features::presence`), by node id. Changes come as
     /// `CoreEvent::Presence`.
     pub fn presences(&self) -> BTreeMap<String, crate::features::presence::Presence> {
-        crate::features::presence::all(&self.ctx).into_iter().collect()
+        crate::features::presence::all(&self.ctx)
+            .into_iter()
+            .collect()
     }
 }

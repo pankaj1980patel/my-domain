@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -90,13 +92,28 @@ fun TransfersScreen(onOpenDevice: (String) -> Unit, found: String? = null) {
         }
     }
 
+    var askClear by remember { mutableStateOf(false) }
+    if (askClear) {
+        AlertDialog(
+            onDismissRequest = { askClear = false },
+            containerColor = T.bar,
+            title = { Text(stringResource(R.string.transfers_clear_title), color = T.text) },
+            text = { Muted(stringResource(R.string.transfers_clear_body)) },
+            confirmButton = {
+                TextButton(onClick = { askClear = false; TransferLog.clearFinished() }) {
+                    Text(stringResource(R.string.transfers_clear), color = T.danger)
+                }
+            },
+            dismissButton = { TextButton(onClick = { askClear = false }) { Text(stringResource(R.string.cancel), color = T.text2) } },
+        )
+    }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
         // The Files hub's bar and tabs say where you are: the line, and Clear.
         item {
             Row(Modifier.padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Muted(stringResource(R.string.transfers_subtitle), Modifier.weight(1f))
                 if (finished.isNotEmpty()) {
-                    GhostButton(stringResource(R.string.transfers_clear), { TransferLog.clearFinished() }, small = true)
+                    GhostButton(stringResource(R.string.transfers_clear), { askClear = true }, small = true)
                 }
             }
         }
@@ -133,7 +150,11 @@ private fun Head(t: TransferRecord, action: @Composable () -> Unit) {
             Modifier.size(28.dp).background(T.surface2, CircleShape).clearAndSetSemantics { contentDescription = dir },
             contentAlignment = Alignment.Center,
         ) {
-            Text(if (t.kind == "folder") "▤" else if (t.incoming) "↓" else "↑", color = T.text, style = MaterialTheme.typography.bodyMedium)
+            // Received in the accent, sent quieter: the direction reads at a glance.
+            LIcon(
+                if (t.kind == "folder") R.drawable.ic_lucide_folder else if (t.incoming) R.drawable.ic_lucide_download else R.drawable.ic_lucide_send,
+                if (t.incoming) T.accent else T.text2, 16.dp,
+            )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -315,7 +336,7 @@ private fun FinishedRow(t: TransferRecord, now: Long, onOpenDevice: (String) -> 
                         if (!FileActions.open(ctx, t.uri, t.mime)) toast(noApp)
                     }, small = true)
                 t.incoming && t.state == TransferState.Done ->
-                    GhostButton(stringResource(R.string.transfers_show), { onOpenDevice(t.node) }, small = true)
+                    GhostButton(stringResource(R.string.transfers_open_device), { onOpenDevice(t.node) }, small = true)
                 !t.incoming && canResend && source != null ->
                     SoftButton(stringResource(R.string.transfers_send_again), {
                         if (sending) return@SoftButton

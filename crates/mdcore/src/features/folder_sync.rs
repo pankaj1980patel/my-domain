@@ -147,6 +147,16 @@ const TRASH_DAYS: u64 = 7;
 pub const DEFAULT_MAX_SIZE: u64 = 1 << 30;
 /// Most files in one synced folder.
 pub const MAX_FILES: usize = 20_000;
+/// A round that would delete more than this many files, and more than
+/// half of the files it knows, is held for the user instead (see
+/// `MASS_DELETE`): a few deletions still sync by themselves.
+const MASS_MIN: usize = 20;
+/// How long "allow the deletion" stays good.
+const ALLOW_FOR: Duration = Duration::from_secs(120);
+/// Shown when the folder is gone or came back empty (an unplugged drive).
+const UNAVAILABLE: &str = "the folder isn't available: is the drive connected?";
+/// Shown when a round would delete a large part of the folder.
+const MASS_DELETE: &str = "a lot of files were deleted: paused so they aren't deleted on the other device too. Put them back, or allow the deletion";
 /// Deepest subfolder walked into.
 const MAX_DEPTH: usize = 32;
 /// Manifest entries per message.
@@ -368,10 +378,12 @@ pub(crate) struct Plan {
 /// Decide what this side does after comparing its index (`local`) with
 /// the other side's manifest. `takes`: this side applies the other's
 /// changes (false for `send` mode: then it only remembers what agrees).
+/// `gives`: the other side takes ours (false for `receive` mode).
 pub(crate) fn plan(
     local: &BTreeMap<String, Entry>,
     remote: &BTreeMap<String, Remote>,
     takes: bool,
+    gives: bool,
     me: Side,
     peer: Side,
 ) -> Plan {
@@ -398,16 +410,23 @@ pub(crate) fn plan(
             }
             continue;
         }
-        out.differing += 1;
-        if !takes {
-            continue;
-        }
         // `None`: never agreed; `Some(None)`: agreed absent.
         let base: Option<Option<&str>> = le
             .and_then(|e| e.b.as_deref())
             .map(|b| (!b.is_empty()).then_some(b));
         let changed_here = base.is_none_or(|b| b != l);
         let changed_there = base.is_none_or(|b| b != r);
+        // A difference this side can't settle and the other won't settle
+        // either (the other side's edit when only sending, ours when only
+        // receiving) would show "syncing" for good: it isn't counted.
+        let ours = changed_here && (le.is_some() || base.is_some());
+        let theirs = changed_there && (re.is_some() || base.is_some());
+        if (takes || ours) && (gives || theirs) {
+            out.differing += 1;
+        }
+        if !takes {
+            continue;
+        }
         if !changed_there {
             continue; // only ours changed: the other side fetches it
         }
@@ -552,7 +571,9 @@ fn scan(
     now: u64,
 ) -> Result<ScanCounts, String> {
     let mut found: Vec<(String, PathBuf, u64, u64)> = Vec::new();
-    walk(root, "", 0, &mut found).map_err(|e| format!("can't read the folder: {e}"))?;
+    let mut unread: Vec<String> = Vec::new();
+    walk(root, "", 0, &mut found, &mut unread)
+        .map_err(|e| format!("can't read the folder: {e}"))?;
     if found.len() > MAX_FILES {
         return Err(format!("the folder has more than {MAX_FILES} files"));
     }
@@ -623,8 +644,24 @@ fn scan(
             },
         );
     }
+    // Under a folder (or a file) that couldn't be read: not deleted, only
+    // not looked at this time. Its entries stay as they were.
+    let under_unread = |rel: &str| {
+        unread.iter().any(|u| {
+            rel == u
+                || rel
+                    .strip_prefix(u.as_str())
+                    .is_some_and(|r| r.starts_with('/'))
+        })
+    };
     entries.retain(|rel, e| {
         if seen.contains(rel) {
+            return true;
+        }
+        if under_unread(rel) {
+            if !e.h.is_empty() {
+                counts.skipped += 1;
+            }
             return true;
         }
         if !e.h.is_empty() {
@@ -677,6 +714,7 @@ fn walk(
     rel: &str,
     depth: usize,
     out: &mut Vec<(String, PathBuf, u64, u64)>,
+    unread: &mut Vec<String>,
 ) -> std::io::Result<()> {
     for e in std::fs::read_dir(dir)?.filter_map(Result::ok) {
         if out.len() > MAX_FILES {
@@ -686,19 +724,26 @@ fn walk(
         if !fits(&name) {
             continue;
         }
-        let Ok(kind) = e.file_type() else { continue };
         let sub = if rel.is_empty() {
             name.clone()
         } else {
             format!("{rel}/{name}")
         };
+        let Ok(kind) = e.file_type() else {
+            unread.push(sub);
+            continue;
+        };
         if kind.is_file() {
-            if let Ok(meta) = e.metadata() {
-                out.push((sub, e.path(), meta.len(), mtime_ms(&meta)));
+            match e.metadata() {
+                Ok(meta) => out.push((sub, e.path(), meta.len(), mtime_ms(&meta))),
+                Err(_) => unread.push(sub),
             }
         } else if kind.is_dir() && depth < MAX_DEPTH {
-            // A subfolder we may not read is left out, not the whole scan.
-            let _ = walk(&e.path(), &sub, depth + 1, out);
+            // A subfolder we may not read is left out, not the whole scan:
+            // what it held is kept as known, not taken for deleted.
+            if walk(&e.path(), &sub, depth + 1, out, unread).is_err() {
+                unread.push(sub);
+            }
         }
     }
     Ok(())
@@ -1148,6 +1193,21 @@ struct Live {
     pulls: u32,
     /// Transfers sending this pair's files to the other side.
     serving: HashSet<String>,
+    /// Files that were fetched but couldn't be put in place (open in
+    /// another app, read-only, ...): path -> (times, ask again after).
+    stuck: HashMap<String, (u32, u64)>,
+    /// When the user allowed a round to delete a lot of files (good for
+    /// `ALLOW_FOR`, used once).
+    allow_mass: Option<Instant>,
+}
+
+impl Live {
+    /// The user's "allow", if given lately; it's used up.
+    fn take_allowed(&mut self) -> bool {
+        self.allow_mass
+            .take()
+            .is_some_and(|t| t.elapsed() < ALLOW_FOR)
+    }
 }
 
 /// A manifest whose pages are coming in.
@@ -1249,6 +1309,21 @@ fn slot<P: Platform>(ctx: &NetCtx<P>, id: &str) -> Arc<Slot> {
         .entry(id.to_string())
         .or_default()
         .clone()
+}
+
+/// Files the index says are here (not tombstones, not left out).
+fn live_count(entries: &BTreeMap<String, Entry>) -> usize {
+    entries
+        .values()
+        .filter(|e| !e.h.is_empty() && e.h != EXCLUDED)
+        .count()
+}
+
+/// The user allows the round held for "a lot of files were deleted" to go
+/// through (this once), and it runs now.
+pub fn allow_deletions<P: Platform>(ctx: &NetCtx<P>, id: &str) {
+    slot(ctx, id).live.lock().allow_mass = Some(Instant::now());
+    spawn_round(ctx, id, None);
 }
 
 fn index_path(root: &Path, id: &str) -> PathBuf {
@@ -1628,6 +1703,11 @@ pub fn on_timer<P: Platform>(ctx: &NetCtx<P>) {
     let cfgs: Vec<PairCfg> = ctx.extras.sync.pairs.lock().values().cloned().collect();
     let held = held(ctx);
     for c in cfgs {
+        // A removed device's folders go with it (no word to it: it's out).
+        if ctx.revoked.is_revoked(&c.peer) {
+            forget(ctx, &c.id);
+            continue;
+        }
         if c.phase != Phase::Active || c.paused || held {
             continue;
         }
@@ -1685,17 +1765,27 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
     };
     slot.live.lock().last_round = Some(Instant::now());
     let root = PathBuf::from(&c.path);
-    if !root.is_dir() {
-        // Never compared while missing: an unplugged drive must not look
-        // like every file was deleted.
-        slot.live.lock().error = Some("the folder is missing".to_string());
+    // An unmounted drive often leaves an empty directory behind: it passes
+    // `is_dir`, but this pair's own state (`.mydomain-sync/<id>.json`,
+    // written by every round) is gone. If the pair has synced (or this
+    // process already knows files), that means "not there", never "every
+    // file was deleted".
+    let marker = index_path(&root, id).is_file();
+    let known = work
+        .as_ref()
+        .is_some_and(|i| i.entries.values().any(|e| !e.h.is_empty()));
+    if !root.is_dir() || (!marker && (c.last_synced != 0 || known)) {
+        slot.live.lock().error = Some(UNAVAILABLE.to_string());
         drop(work);
         announce(ctx);
         return;
     }
     let idx = work.get_or_insert_with(|| load_index(&root, id));
     let now = now_secs();
-    let counts = match scan(&root, &mut idx.entries, max_size(ctx), now) {
+    let before = live_count(&idx.entries);
+    // Kept only when a mass deletion is possible, to put back.
+    let backup = (before > MASS_MIN).then(|| idx.entries.clone());
+    let mut counts = match scan(&root, &mut idx.entries, max_size(ctx), now) {
         Ok(c) => c,
         Err(e) => {
             slot.live.lock().error = Some(e);
@@ -1704,6 +1794,21 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
             return;
         }
     };
+    if let Some(backup) = backup {
+        let gone = before.saturating_sub(live_count(&idx.entries));
+        let mut live = slot.live.lock();
+        if gone > MASS_MIN && gone * 2 > before && !live.take_allowed() {
+            // Nothing is sent and nothing acted on: the other device keeps
+            // its files, and this side keeps asking until they're back or
+            // the user allows it.
+            live.error = Some(MASS_DELETE.to_string());
+            drop(live);
+            idx.entries = backup;
+            drop(work);
+            announce(ctx);
+            return;
+        }
+    }
     clean_up(&root, now);
     let disk = disk_of(ctx, &slot, &root);
     let (merges, fold) = (disk.merges(), disk.fold());
@@ -1715,6 +1820,7 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
     let mut gets: Vec<(String, String, String)> = Vec::new();
     let mut cancel: Vec<String> = Vec::new();
     let mut differing = None;
+    let mut held_trash = false;
     if let Some((remote, _)) = &remote {
         // Files kept under another name for letter case stand under the
         // other side's path; what's decided for it is done to them.
@@ -1723,6 +1829,7 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
             &view,
             remote,
             c.mode.takes(),
+            c.mode.gives(),
             Side {
                 node: &my_node,
                 name: &my_name,
@@ -1735,6 +1842,8 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
         let here = |p: String| keys.get(&p).cloned().unwrap_or(p);
         let mut trash: Vec<String> = Vec::new();
         let mut pulls: Vec<(String, Pull)> = Vec::new();
+        let limit = max_size(ctx);
+        let mut big = 0u32;
         for act in plan.acts {
             match act {
                 Act::Agree { path, base } => {
@@ -1756,7 +1865,14 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
                     m,
                     how,
                 } => {
-                    if rel_ok(&target) && rel_ok(&src) && is_sha(&sha) {
+                    // Over this side's size limit: left out, not fetched
+                    // (it would only be left out again once here).
+                    let too_big = s > limit;
+                    if too_big {
+                        counts.skipped += 1;
+                        big += 1;
+                    }
+                    if !too_big && rel_ok(&target) && rel_ok(&src) && is_sha(&sha) {
                         let kept = keys.get(&target).cloned();
                         let pull = Pull {
                             id: String::new(),
@@ -1782,6 +1898,16 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
             merges.then_some(&mut dirs),
             fold,
         );
+        // The other side deleted a lot: not followed until the user says.
+        let live_here = live_count(&idx.entries);
+        if trash.len() > MASS_MIN && trash.len() * 2 > live_here {
+            if slot.live.lock().take_allowed() {
+                // Allowed once.
+            } else {
+                held_trash = true;
+                trash.clear();
+            }
+        }
         for path in trash {
             if to_trash(&root, &path, idx.entries.get(&path), now) {
                 idx.entries.remove(&path);
@@ -1791,6 +1917,8 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
             pulls = make_room(&root, idx, pulls, &mut dirs, &peer, fold);
         }
         let wanted: BTreeMap<String, Pull> = pulls.into_iter().collect();
+        // No longer wanted: no longer stuck.
+        slot.live.lock().stuck.retain(|k, _| wanted.contains_key(k));
         // What's no longer wanted stops; what's new is asked for; what's
         // been on its way too long is asked for again (same id: resumes).
         idx.pulls.retain(|target, p| {
@@ -1814,6 +1942,12 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
                         gets.push((p.src.clone(), p.sha.clone(), p.id.clone()));
                     }
                 }
+                None if slot
+                    .live
+                    .lock()
+                    .stuck
+                    .get(&target)
+                    .is_some_and(|(_, after)| *after > now) => {}
                 None => {
                     w.id = crate::transport::outbox::new_id();
                     if !over_cap(w.s, cap) {
@@ -1824,13 +1958,22 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
                 }
             }
         }
-        differing = Some(plan.differing);
+        differing = Some(plan.differing.saturating_sub(big));
     }
     let pulls = idx.pulls.len() as u32;
     let synced = differing == Some(0) && pulls == 0;
     {
         let mut live = slot.live.lock();
         live.error = None;
+        if let Some((name, _)) = live.stuck.iter().find(|(_, (n, _))| *n >= 3) {
+            let name = name.rsplit('/').next().unwrap_or(name);
+            live.error = Some(format!(
+                "can't update {name}: it may be open in another app, read-only, or the disk is full"
+            ));
+        }
+        if held_trash {
+            live.error = Some(MASS_DELETE.to_string());
+        }
         live.skipped = counts.skipped;
         live.files = idx
             .entries
@@ -2013,6 +2156,9 @@ pub fn offer_dir<P: Platform>(
     if !asked {
         return Err("that file wasn't asked for");
     }
+    if size > max_size(ctx) {
+        return Err("that file is over the size limit here");
+    }
     Ok(root.join(STATE_DIR))
 }
 
@@ -2056,7 +2202,8 @@ pub fn received<P: Platform>(
                     node_id: from,
                     name,
                     incoming: true,
-                    reason: "not needed any more".to_string(),
+                    // Not a failure to show: the next round decides again.
+                    reason: "cancelled".to_string(),
                 });
             }
         }
@@ -2208,6 +2355,15 @@ fn place<P: Platform>(
     drop(work);
     {
         let mut live = slot.live.lock();
+        if placed.is_some() {
+            live.stuck.remove(&target);
+        } else if pull.sha == sha {
+            // Not just "it changed there": asking again at once would
+            // fetch the whole file again, for ever. Wait longer each time.
+            let n = live.stuck.get(&target).map_or(0, |s| s.0) + 1;
+            let wait = (60u64 << (n - 1).min(6)).min(3600);
+            live.stuck.insert(target.clone(), (n, now_secs() + wait));
+        }
         live.pulls = left;
         if left == 0 {
             // Compare again soon: likely all in sync now.
@@ -2586,7 +2742,7 @@ mod tests {
             .iter()
             .map(|(p, e)| (p.to_string(), e.clone()))
             .collect();
-        plan(&l, &r, takes, me(), peer())
+        plan(&l, &r, takes, true, me(), peer())
     }
 
     fn pull(target: &str, src: &str, sha: &str, m: u64, how: How) -> Act {
@@ -2745,6 +2901,7 @@ mod tests {
             &[("n.txt".to_string(), entry(C, Some(A), 1_000))].into(),
             &[("n.txt".to_string(), remote(B, 2_000))].into(),
             true,
+            true,
             peer(),
             me(),
         );
@@ -2802,7 +2959,8 @@ mod tests {
             p.acts.iter().all(|a| matches!(a, Act::Agree { .. })),
             "{p:?}"
         );
-        assert_eq!(p.differing, 3);
+        // Only `b` (new here) is something the other side will fetch.
+        assert_eq!(p.differing, 1);
     }
 
     #[test]
@@ -2927,7 +3085,10 @@ mod tests {
             ("notes.txt".to_string(), remote(A, 1)),
         ]
         .into();
-        assert_eq!(plan(&view, &remote, true, me(), peer()), Plan::default());
+        assert_eq!(
+            plan(&view, &remote, true, true, me(), peer()),
+            Plan::default()
+        );
         // A file of that very name here wins.
         let mut both = local.clone();
         both.insert("notes.txt".into(), entry(C, None, 1));
@@ -3336,6 +3497,30 @@ mod tests {
         assert!(Mode::Receive.takes() && !Mode::Receive.gives());
         assert_eq!(Mode::parse("both"), Some(Mode::Both));
         assert_eq!(Mode::parse("sideways"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cant_be_read_is_not_taken_for_deleted() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("md-sync-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("locked")).unwrap();
+        std::fs::write(root.join("locked").join("x.txt"), b"x").unwrap();
+        let mut entries = BTreeMap::new();
+        scan(&root, &mut entries, 50, 10).unwrap();
+        let h = entries["locked/x.txt"].h.clone();
+        entries.get_mut("locked/x.txt").unwrap().b = Some(h.clone());
+        let dir = root.join("locked");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let readable = std::fs::read_dir(&dir).is_ok(); // root can read anything
+        let counts = scan(&root, &mut entries, 50, 20).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if !readable {
+            assert_eq!(entries["locked/x.txt"].h, h);
+            assert_eq!(counts.skipped, 1);
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

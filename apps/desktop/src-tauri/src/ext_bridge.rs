@@ -758,7 +758,7 @@ mod ipc {
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 use std::sync::atomic::Ordering;
-                if busy.fetch_add(1, Ordering::SeqCst) >= 4 {
+                if busy.fetch_add(1, Ordering::SeqCst) >= 16 {
                     busy.fetch_sub(1, Ordering::SeqCst);
                     continue;
                 }
@@ -836,7 +836,7 @@ mod ipc {
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 use std::sync::atomic::Ordering;
-                if busy.fetch_add(1, Ordering::SeqCst) >= 4 {
+                if busy.fetch_add(1, Ordering::SeqCst) >= 16 {
                     busy.fetch_sub(1, Ordering::SeqCst);
                     continue;
                 }

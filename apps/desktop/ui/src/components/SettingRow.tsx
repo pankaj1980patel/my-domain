@@ -12,7 +12,9 @@ export function SwitchRow(props: {
   hint?: JSX.Element;
   checked: boolean;
   disabled?: boolean;
-  onChange: (on: boolean) => void;
+  /** May be async: when it ends, the box shows `checked` again (so a
+   *  failed save, which leaves the state alone, snaps the switch back). */
+  onChange: (on: boolean) => void | Promise<unknown>;
 }) {
   const hint = createUniqueId();
   return (
@@ -33,7 +35,12 @@ export function SwitchRow(props: {
         aria-describedby={props.hint ? hint : undefined}
         checked={props.checked}
         disabled={props.disabled}
-        onChange={(e) => props.onChange(e.currentTarget.checked)}
+        onChange={(e) => {
+          const box = e.currentTarget;
+          void Promise.resolve(props.onChange(box.checked)).finally(() => {
+            box.checked = props.checked;
+          });
+        }}
       />
     </label>
   );

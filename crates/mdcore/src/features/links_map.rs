@@ -250,6 +250,8 @@ pub struct LinksMapState {
     caps: Mutex<HashMap<String, bool>>,
     reports: Mutex<HashMap<String, Report>>,
     seen: Mutex<HashMap<String, Option<u64>>>,
+    /// node -> when "last seen" was last written while its link was up.
+    seen_saved: Mutex<HashMap<String, u64>>,
     /// node -> path -> (reason, when).
     tries: Mutex<HashMap<String, PathTries>>,
     /// Bluetooth as the platform last said (reason, when); none: fine.
@@ -404,6 +406,8 @@ pub fn link_up<P: Platform>(ctx: &NetCtx<P>, node: &str) {
         }
     }
     st(ctx).bad_key.lock().remove(node);
+    st(ctx).seen_saved.lock().remove(node);
+    still_up(ctx, node);
     changed(ctx);
 }
 
@@ -554,6 +558,30 @@ pub fn link_down<P: Platform>(ctx: &NetCtx<P>, node: &str) {
     ctx.platform
         .kv_set(&format!("{SEEN_PREFIX}{node}"), &now.to_string());
     changed(ctx);
+}
+
+/// How often a link that stays up writes "last seen" (an app that quits
+/// with the link still up never sees it go down).
+const SEEN_SAVE_EVERY_S: u64 = 60;
+
+/// The link to `node` is up and its peer answered: keep "last seen" near
+/// now, written at most once a minute. Nothing is announced (presence says
+/// "last seen" only for a device with no link).
+pub fn still_up<P: Platform>(ctx: &NetCtx<P>, node: &str) {
+    let now = now_secs();
+    {
+        let mut saved = st(ctx).seen_saved.lock();
+        if saved
+            .get(node)
+            .is_some_and(|t| now.saturating_sub(*t) < SEEN_SAVE_EVERY_S)
+        {
+            return;
+        }
+        saved.insert(node.to_string(), now);
+    }
+    st(ctx).seen.lock().insert(node.to_string(), Some(now));
+    ctx.platform
+        .kv_set(&format!("{SEEN_PREFIX}{node}"), &now.to_string());
 }
 
 /// When the link to `node` last went down (unix seconds).

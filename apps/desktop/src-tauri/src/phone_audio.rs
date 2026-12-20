@@ -322,7 +322,7 @@ fn run(app: &AppHandle, node: &str, shared: &Arc<Shared>) {
                     app,
                     node,
                     true,
-                    Some("The phone stopped sending its audio.".into()),
+                    Some("stalled".into()),
                 );
                 break;
             }
@@ -331,7 +331,7 @@ fn run(app: &AppHandle, node: &str, shared: &Arc<Shared>) {
                     app,
                     node,
                     true,
-                    Some("The phone didn't start playing.".into()),
+                    Some("no_answer".into()),
                 );
                 break;
             }
@@ -432,20 +432,54 @@ pub fn on_frame(from: &str, seq: u64, rate: u32, channels: u8, pcm: &str) {
 /// stopped (or its owner said no).
 pub fn on_offer(app: &AppHandle, from: &str, on: bool) {
     if !on {
-        stop_if(app, from, false, None);
+        // Still waiting (nothing came yet): that's a "no", say so.
+        let waiting = SESSION
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|s| {
+                s.node == from && s.shared.last_frame.lock().is_ok_and(|l| l.is_none())
+            });
+        stop_if(app, from, false, waiting.then(|| "declined".to_string()));
+        return;
+    }
+    let who = crate::notify::device_name(app, from);
+    // One phone at a time: a phone offering while another plays doesn't
+    // cut the one being heard; it gets a "no".
+    if let Some(now) = playing_from().filter(|n| n != from) {
+        if let Some(engine) = app.try_state::<Eng>() {
+            let _ = engine.audio_listen(from, false);
+        }
+        let other = crate::notify::device_name(app, &now);
+        crate::notify::post(
+            app,
+            &format!("{who} wanted to play its audio here"),
+            &format!("{other} is playing here now. Stop it first."),
+        );
         return;
     }
     match start(app, from) {
         Ok(false) => {}
         Ok(true) => {
-            let who = crate::notify::device_name(app, from);
             crate::notify::post(
                 app,
                 &format!("{who} is playing its audio here"),
                 "Stop it on its page here or on the phone.",
             );
         }
-        Err(e) => eprintln!("[phone-audio] can't play {from}: {e}"),
+        Err(e) => {
+            eprintln!("[phone-audio] can't play {from}: {e}");
+            // Tell the phone, so it stops sending to nobody.
+            if let Some(engine) = app.try_state::<Eng>() {
+                let _ = engine.audio_listen(from, false);
+            }
+            let why = if e.starts_with("Stop playing") {
+                e
+            } else {
+                "Something stopped it from playing here.".to_string()
+            };
+            crate::notify::post(app, &format!("{who}\u{2019}s audio can\u{2019}t play here"), &why);
+        }
     }
 }
 
@@ -455,7 +489,7 @@ pub fn on_disconnected(app: &AppHandle, node: &str) {
         app,
         node,
         false,
-        Some("The connection to the phone was lost.".into()),
+        Some("link_lost".into()),
     );
 }
 
@@ -508,10 +542,19 @@ pub fn phone_audio_set_volume(volume: u32, app: AppHandle) {
     if let Some(s) = SESSION.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         s.shared.volume.store(v, Ordering::Relaxed);
     }
-    if let Some(kv) = prefs(&app) {
-        let _ = kv.set(KEY_VOLUME, &v.to_string());
-    }
+    // Kept once the slider rests (not on every step of a drag).
+    let gen = VOLUME_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        if VOLUME_GEN.load(Ordering::Relaxed) == gen {
+            if let Some(kv) = prefs(&app) {
+                let _ = kv.set(KEY_VOLUME, &v.to_string());
+            }
+        }
+    });
 }
+
+static VOLUME_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Play on `output` (`None`: the system default); kept, and switched now
 /// if playing.
@@ -548,4 +591,26 @@ pub fn on_nearby(app: &AppHandle, status: &mdcore::features::nearby::NearbyStatu
         j.set_low_latency(status.low_latency);
     }
     emit(app, None);
+}
+
+/// Run audio events one after another, in the order they came (a stop
+/// must not overtake the start before it).
+pub fn in_order(job: impl FnOnce() + Send + 'static) {
+    use std::sync::{mpsc, OnceLock};
+    type Job = Box<dyn FnOnce() + Send>;
+    static TX: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        let _ = std::thread::Builder::new()
+            .name("audio-events".into())
+            .spawn(move || {
+                for job in rx {
+                    job();
+                }
+            });
+        Mutex::new(tx)
+    });
+    if let Ok(tx) = tx.lock() {
+        let _ = tx.send(Box::new(job));
+    }
 }

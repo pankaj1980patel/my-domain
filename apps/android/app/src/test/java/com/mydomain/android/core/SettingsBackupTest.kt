@@ -136,7 +136,7 @@ class SettingsBackupTest {
         assertTrue(p.getValue("appearance").on)
         assertEquals(listOf("theme"), p.getValue("appearance").keys)
         val known = SettingsBackup.preview(now, b, setOf("node-mac"))
-        assertTrue(known.all { it.on })
+        assertTrue(known.all { it.on != (it.id == "automations") })
     }
 
     @Test

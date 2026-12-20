@@ -1,0 +1,26 @@
+/* Command palette: device actions with their state (graphite tokens). */
+.palette-state {
+  flex: none;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.palette-state-permission,
+.palette-state-disabled {
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.palette-state-locked {
+  border-color: var(--accent-ring);
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+}
+.palette-state-offline {
+  color: var(--text-3);
+}
+.palette-disabled .palette-state {
+  opacity: 0.85;
+}

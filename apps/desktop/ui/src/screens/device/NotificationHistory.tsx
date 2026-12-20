@@ -187,16 +187,17 @@ export default function NotificationHistory(props: { node: string }) {
                             <span aria-hidden="true">·</span>
                             <span>{timeOf(e.ts ?? 0)}</span>
                             <Show when={e.dismissed}>
-                              <span>· {t("history.dismissed")}</span>
+                              <span title={t("history.dismissedHint")}>· {t("history.dismissed")}</span>
                             </Show>
                             <Show when={e.app}>
                               <button
-                                class="btn btn-ghost btn-sm btn-icon hist-mute"
+                                class="btn btn-ghost btn-sm hist-mute"
                                 title={t("history.muteHint", { app: e.app })}
                                 aria-label={t("history.muteLabel", { app: e.app })}
                                 onClick={() => mute(e.app)}
                               >
                                 <Icon name="volume-low" size={16} />
+                                {t("history.mute")}
                               </button>
                             </Show>
                           </div>

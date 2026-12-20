@@ -41,10 +41,12 @@ export default function Automations() {
           <h1>{t("automation.title")}</h1>
           <p class="muted">{t("auto.sub")}</p>
         </div>
-        <button class="btn btn-primary" onClick={newRule}>
-          <Icon name="quick" />
-          {t("auto.newRule")}
-        </button>
+        <Show when={tab() === "rules"}>
+          <button class="btn btn-primary" onClick={newRule}>
+            <Icon name="plus" />
+            {t("auto.newRule")}
+          </button>
+        </Show>
         <PageHelp topic="automations" />
       </header>
       <Tabs
@@ -52,7 +54,7 @@ export default function Automations() {
         idBase="auto"
         tabs={[
           { id: "rules", label: t("auto.rules"), icon: "workflow" },
-          { id: "schedules", label: t("schedule.local.title"), icon: "calendar" },
+          { id: "schedules", label: t("auto.schedules"), icon: "calendar" },
           { id: "hooks", label: t("auto.hooks"), icon: "webhook" },
         ]}
         selected={tab()}
@@ -75,6 +77,7 @@ export default function Automations() {
                 </article>
               </Show>
               <Show when={tab() === "hooks"}>
+                <p class="muted small">{t("auto.hooksSub")}</p>
                 <WebhookSetting />
                 <ShellCommandsSetting />
               </Show>

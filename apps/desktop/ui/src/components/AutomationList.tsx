@@ -10,7 +10,8 @@ import { peerName, state, unwrap } from "../lib/core";
 import { DEVICE_PRESETS, LOCAL_PRESETS, NOTIFY_PRESET, offeredPresets, withWake, type Preset } from "../lib/presets";
 import { createCanWake } from "../lib/canWake";
 import { friendlyError } from "../lib/words";
-import { toast } from "./ui";
+import { Gate, toast } from "./ui";
+import { EmptyState } from "./EmptyState";
 import { t, type Key } from "../i18n";
 import { Icon } from "./Icon";
 
@@ -50,6 +51,8 @@ export function AutomationList(props: {
   const [target, setTarget] = createSignal("");
   const [preset, setPreset] = createSignal("");
   const [busy, setBusy] = createSignal(false);
+  // The automation being changed (the form then saves instead of adding).
+  const [editing, setEditing] = createSignal<Automation>();
 
   // The device watched; this computer only wakes.
   const watched = () => watch() || peers()[0]?.node_id || props.me;
@@ -76,11 +79,30 @@ export function AutomationList(props: {
     onCleanup(() => clearInterval(timer));
   });
 
-  const change = (a: Automation, patch: Partial<Automation>) =>
-    unwrap(commands.updateAutomation({ ...a, ...patch })).then(
-      (n) => setList((l) => l.map((x) => (x.id === n.id ? n : x))),
-      (e) => toast(friendlyError(e), "error"),
-    );
+  // The row may be a minute old: read it again, so only the field changed
+  // is sent.
+  const change = async (a: Automation, patch: Partial<Automation>) => {
+    try {
+      const fresh = (await commands.listAutomations().catch(() => list())).find((x) => x.id === a.id) ?? a;
+      const n = await unwrap(commands.updateAutomation({ ...fresh, ...patch }));
+      setList((l) => l.map((x) => (x.id === n.id ? n : x)));
+    } catch (e) {
+      toast(friendlyError(e), "error");
+      load();
+    }
+  };
+
+  // Fill the form with a rule to change it.
+  const edit = (a: Automation) => {
+    setEditing(a);
+    setKind(a.trigger.kind);
+    setWatch(a.trigger.kind === "wakes" ? props.me : a.trigger.node);
+    if (a.trigger.level) setLevel(a.trigger.level);
+    setTarget(a.node);
+    const same = presets().find((p) => p.action === a.action && JSON.stringify(p.args) === a.args);
+    setPreset(same?.id ?? "");
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".automation-form")?.scrollIntoView({ block: "nearest" }));
+  };
 
   // Deleted at once, with Undo in the toast (it's added back as it was).
   const remove = (a: Automation) =>
@@ -105,18 +127,24 @@ export function AutomationList(props: {
     const k = chosenKind();
     setBusy(true);
     try {
-      const a = await unwrap(
-        commands.addAutomation({
-          trigger: { kind: k, node: k === "wakes" ? "" : watched(), level: k === "battery_below" ? level() : null },
-          node: where(),
-          action: p.action,
-          args: JSON.stringify(p.args),
-          label: t(p.label),
-          enabled: true,
-        }),
-      );
-      setList((l) => [...l, a]);
-      toast(t("automation.added"), "ok");
+      const fields = {
+        trigger: { kind: k, node: k === "wakes" ? "" : watched(), level: k === "battery_below" ? level() : null },
+        node: where(),
+        action: p.action,
+        args: JSON.stringify(p.args),
+        label: t(p.label),
+      };
+      const old = editing();
+      if (old) {
+        const n = await unwrap(commands.updateAutomation({ ...old, ...fields }));
+        setList((l) => l.map((x) => (x.id === n.id ? n : x)));
+        setEditing(undefined);
+        toast(t("automation.saved"), "ok");
+      } else {
+        const a = await unwrap(commands.addAutomation({ ...fields, enabled: true }));
+        setList((l) => [...l, a]);
+        toast(t("automation.added"), "ok");
+      }
     } catch (err) {
       toast(friendlyError(err), "error");
     } finally {
@@ -134,13 +162,34 @@ export function AutomationList(props: {
         ? a.label || a.action
         : t("automation.then", { what: a.label || a.action, name: name(a.node) });
 
+  // What the form will make, as a sentence.
+  const preview = () => {
+    const k = chosenKind();
+    const p = chosen();
+    if (!p) return "";
+    const w = t(WHEN[k] ?? "automation.when.connects", { name: name(k === "wakes" ? "" : watched()), level: level() || 0 });
+    const th = p.action === NOTIFY_PRESET.action ? t("automation.then.notify") : where() === props.me ? t(p.label) : t("automation.then", { what: t(p.label), name: name(where()) });
+    return `${w} → ${th}`;
+  };
+  const whyNot = () =>
+    chosenKind() === "battery_below" && !(level() >= 1 && level() <= 99) ? t("automation.badLevel") : undefined;
+
   return (
     <>
-      <Show when={list().length} fallback={<p class="muted small">{t("automation.empty")}</p>}>
+      <Show
+        when={list().length}
+        fallback={
+          <EmptyState
+            icon="workflow"
+            title={t("automation.empty")}
+            action={{ label: t("auto.newRule"), icon: "plus", onClick: () => document.querySelector<HTMLElement>(".automation-form select")?.focus() }}
+          />
+        }
+      >
         <ul class="schedule-list">
           <For each={list()}>
             {(a) => (
-              <li class="schedule-row" classList={{ "schedule-off": !a.enabled }}>
+              <li class="schedule-row automation-row" classList={{ "schedule-off": !a.enabled }}>
                 <div class="row">
                   <span class="grow">
                     <strong>{when(a)}</strong>
@@ -162,6 +211,14 @@ export function AutomationList(props: {
                     {a.last_fired ? t("automation.lastFired", { when: a.last_fired }) : t("automation.neverFired")}
                   </span>
                   <button
+                    class="btn btn-ghost btn-sm btn-icon"
+                    aria-label={t("automation.edit")}
+                    title={t("automation.edit")}
+                    onClick={() => edit(a)}
+                  >
+                    <Icon name="edit" size={16} />
+                  </button>
+                  <button
                     class="btn btn-ghost btn-sm btn-icon btn-danger-ghost"
                     aria-label={t("automation.deleteLabel", { what: when(a) })}
                     title={t("schedule.delete")}
@@ -175,8 +232,8 @@ export function AutomationList(props: {
           </For>
         </ul>
       </Show>
-      <form class="stack schedule-new" onSubmit={add}>
-        <span class="small">{t("automation.new")}</span>
+      <form class="stack schedule-new automation-form" onSubmit={add}>
+        <span class="small">{editing() ? t("automation.editing") : t("automation.new")}</span>
         <div class="row automation-line">
           <span class="muted small">{t("automation.whenLabel")}</span>
           <select
@@ -257,13 +314,28 @@ export function AutomationList(props: {
         <Show when={where() !== props.me && !state.status[where()]?.actions}>
           <p class="muted small">{t("automation.moreWhenConnected", { name: name(where()) })}</p>
         </Show>
-        <button
-          class="btn btn-soft btn-block"
-          type="submit"
-          disabled={busy() || !chosen() || (chosenKind() === "battery_below" && !(level() >= 1 && level() <= 99))}
-        >
-          {t("automation.add")}
-        </button>
+        <Show when={!peers().length}>
+          <p class="muted small">{t("automation.noPeers")}</p>
+        </Show>
+        <Show when={preview()}>
+          <p class="automation-preview">
+            <Icon name="workflow" size={16} />
+            <span>{t("automation.rule", { what: preview() })}</span>
+          </p>
+        </Show>
+        <div class="row">
+          <Gate reason={whyNot()}>
+            <button class="btn btn-soft" type="submit" disabled={busy() || !chosen() || !!whyNot()}>
+              <Icon name={editing() ? "check" : "plus"} size={16} />
+              {editing() ? t("automation.save") : t("automation.add")}
+            </button>
+          </Gate>
+          <Show when={editing()}>
+            <button class="btn btn-ghost" type="button" onClick={() => setEditing(undefined)}>
+              {t("automation.cancel")}
+            </button>
+          </Show>
+        </div>
       </form>
     </>
   );

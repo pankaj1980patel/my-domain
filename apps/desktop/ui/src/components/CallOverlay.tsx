@@ -117,6 +117,7 @@ export default function CallOverlay() {
                   aria-pressed={s()?.muted ?? false}
                   onClick={() => callDo(commands.callMute(!(s()?.muted ?? false)))}
                 >
+                  <Icon name={s()?.muted ? "mic" : "mic-off"} size={18} />
                   {s()?.muted ? t("calls.unmute") : t("calls.mute")}
                 </button>
               </Show>
@@ -127,6 +128,7 @@ export default function CallOverlay() {
                 onClick={() => setKeypad(!keypad())}
                 disabled={phase() !== "active"}
               >
+                <Icon name="keypad" size={18} />
                 {keypad() ? t("calls.hideKeypad") : t("calls.keypad")}
               </button>
               <button
@@ -136,9 +138,11 @@ export default function CallOverlay() {
                 aria-label={t("calls.audioMenu")}
                 onClick={() => setPicker(!picker())}
               >
+                <Icon name="speaker" size={18} />
                 {t("calls.audio")}
               </button>
               <button class="btn call-decline" onClick={() => callDo(commands.callHangUp())}>
+                <Icon name="phone-off" size={18} />
                 {t("calls.hangUp")}
               </button>
             </div>

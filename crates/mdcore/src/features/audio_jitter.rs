@@ -17,9 +17,12 @@
 //!   that does it wait for the target again.
 //! - **Drift.** The two devices' clocks never quite agree, so the buffer
 //!   slowly fills or drains. Instead of dropping or inserting whole frames,
-//!   it plays a tiny bit faster or slower (at most `DRIFT_MAX`, ±0.5 %,
-//!   linear interpolation) to keep the fill at the target. Only a pile-up
-//!   far past the ceiling (a burst after a stall) is trimmed.
+//!   it plays a tiny bit faster or slower (at most `DRIFT_MAX`, ±2 %,
+//!   linear interpolation) to keep the fill at the target. A fill that
+//!   stays more than `TRIM_OVER_MS` above the target for `TRIM_AFTER_MS`
+//!   (a burst after a stall that the speed change would take long to
+//!   drain) is trimmed to the target, as is a pile-up far past the
+//!   ceiling at once.
 //!
 //! Time is counted in output frames, so the rules are the same whatever
 //! the output rate, and tests run without a clock.
@@ -50,12 +53,17 @@ pub const CONCEAL_MS: u32 = 60;
 pub const HISTORY_MS: u32 = 10;
 /// Crossfade from concealment (or silence) back to the stream.
 pub const XFADE_MS: u32 = 5;
-/// Most the playback speed is nudged for drift (0.5 %).
-pub const DRIFT_MAX: f64 = 0.005;
+/// Most the playback speed is nudged for drift (2 %).
+pub const DRIFT_MAX: f64 = 0.02;
 /// How hard a fill off the target pushes the speed.
-const DRIFT_GAIN: f64 = 0.01;
-/// How quickly the fill estimate follows (per `fill` call).
-const FILL_SMOOTH: f64 = 0.02;
+const DRIFT_GAIN: f64 = 0.04;
+/// The fill estimate follows with this time constant (seconds), whatever
+/// the size of the device's buffers.
+const FILL_TAU_S: f64 = 0.5;
+/// A fill this far above the target ...
+pub const TRIM_OVER_MS: f64 = 60.0;
+/// ... for this long is trimmed back to the target.
+pub const TRIM_AFTER_MS: f64 = 1_000.0;
 
 /// The playback speed that steers a buffer at `fill_ms` towards
 /// `target_ms`: above 1 plays faster (drains), below 1 slower.
@@ -116,6 +124,8 @@ pub struct Jitter {
     floor_ms: u32,
     /// Smoothed fill, ms.
     fill_ms: f64,
+    /// How long the fill has been over target + `TRIM_OVER_MS`, ms.
+    over_ms: f64,
     ratio: f64,
     /// Output frames played since the last trouble.
     calm: u64,
@@ -139,6 +149,9 @@ impl Default for Jitter {
     }
 }
 
+/// A frame this many numbers behind the next starts a new stream.
+const RESYNC_SEQ: u64 = 500;
+
 impl Jitter {
     pub fn new() -> Self {
         Jitter {
@@ -151,6 +164,7 @@ impl Jitter {
             target_ms: START_MS,
             floor_ms: FLOOR_MS,
             fill_ms: 0.0,
+            over_ms: 0.0,
             ratio: 1.0,
             calm: 0,
             history: VecDeque::new(),
@@ -247,6 +261,17 @@ impl Jitter {
             self.priming = true;
             self.pos = 0.0;
         }
+        // Far behind (about 10 s of 20 ms frames): the sender started its
+        // numbers over (it restarted), so this is a new stream, not late.
+        if self
+            .next_seq
+            .is_some_and(|n| seq.saturating_add(RESYNC_SEQ) < n)
+        {
+            self.buf.clear();
+            self.next_seq = None;
+            self.priming = true;
+            self.pos = 0.0;
+        }
         if self.next_seq.is_some_and(|n| seq < n) {
             self.late = self.late.saturating_add(1);
             self.trouble(Event::Late);
@@ -288,7 +313,23 @@ impl Jitter {
         self.concealed_rate = out_rate;
         // Drift: steer the smoothed fill to the target.
         let now_ms = self.frames() as f64 * 1000.0 / f64::from(self.rate);
-        self.fill_ms += (now_ms - self.fill_ms) * FILL_SMOOTH;
+        let dt = (out.len() / out_channels) as f64 / f64::from(out_rate);
+        self.fill_ms += (now_ms - self.fill_ms) * (dt / (dt + FILL_TAU_S));
+        if !self.priming && self.fill_ms > f64::from(self.target_ms) + TRIM_OVER_MS {
+            self.over_ms += dt * 1000.0;
+            if self.over_ms >= TRIM_AFTER_MS {
+                let excess = self
+                    .frames()
+                    .saturating_sub(self.frames_for(self.target_ms));
+                self.buf.drain(..(excess * 2).min(self.buf.len()));
+                self.pos = 0.0;
+                self.fill_ms = f64::from(self.target_ms);
+                self.over_ms = 0.0;
+                self.trimmed = self.trimmed.saturating_add(1);
+            }
+        } else {
+            self.over_ms = 0.0;
+        }
         self.ratio = if self.priming {
             1.0
         } else {
@@ -430,6 +471,27 @@ mod tests {
         // Nearby mode only lowers the floor.
         assert_eq!(adapt(35, FLOOR_NEARBY_MS, Event::Stable), FLOOR_NEARBY_MS);
         assert_eq!(adapt(30, FLOOR_NEARBY_MS, Event::Underrun), 50);
+    }
+
+    #[test]
+    fn a_sender_that_starts_numbering_over_is_a_new_stream() {
+        let mut j = Jitter::new();
+        for seq in 2000..2010 {
+            let (s, pcm) = frame(seq, 20, 1000);
+            j.push(s, RATE, 2, &pcm);
+        }
+        // A few late frames are late.
+        let (s, pcm) = frame(1990, 20, 1000);
+        j.push(s, RATE, 2, &pcm);
+        assert_eq!(j.late, 1);
+        // Numbers back near zero: heard, not dropped.
+        let before = j.late;
+        for seq in 0..5 {
+            let (s, pcm) = frame(seq, 20, 1000);
+            j.push(s, RATE, 2, &pcm);
+        }
+        assert_eq!(j.late, before);
+        assert!(j.buffered_ms() >= 90);
     }
 
     #[test]
@@ -583,5 +645,27 @@ mod tests {
         }
         assert_eq!(j.trimmed, 1);
         assert!(j.buffered_ms() <= START_MS + 100);
+    }
+
+    #[test]
+    fn a_standing_excess_is_trimmed_to_the_target_after_a_second() {
+        let mut j = Jitter::new();
+        // 170 ms in at once (under the ceiling), then a steady 10 ms in and
+        // out: the fill sits over target + 60, and the 2 % nudge alone
+        // would take seconds to drain it.
+        let (_, p) = frame(0, 170, 1);
+        j.push(0, RATE, 2, &p);
+        let (_, tick) = frame(1, 10, 1);
+        for seq in 1..=70u64 {
+            j.push(seq, RATE, 2, &tick);
+            play(&mut j, 10);
+        }
+        assert_eq!(j.trimmed, 0, "{:?}", j.stats());
+        for seq in 71..=200u64 {
+            j.push(seq, RATE, 2, &tick);
+            play(&mut j, 10);
+        }
+        assert_eq!(j.trimmed, 1, "{:?}", j.stats());
+        assert!(j.buffered_ms() < j.target_ms() + 30, "{}", j.buffered_ms());
     }
 }

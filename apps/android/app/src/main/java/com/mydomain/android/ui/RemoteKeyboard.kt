@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -195,7 +196,7 @@ fun RemoteKeyboard(
     ) {
         // The bar: the keypad and the navigation keys on or off; drag it to
         // resize (docked) or move (floating); settings; float or dock; close.
-        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(4.dp))
             Chip(stringResource(R.string.remote_kb_numpad), kb.numpad) { kb.numpad = !kb.numpad; kb.save() }
             Spacer(Modifier.width(6.dp))
@@ -207,7 +208,7 @@ fun RemoteKeyboard(
             Chip(stringResource(R.string.remote_kb_fn), kb.fn) { kb.fn = !kb.fn; kb.save() }
             val gripDesc = stringResource(if (floating) R.string.remote_kb_move else R.string.remote_kb_resize)
             Box(
-                Modifier.weight(1f).height(36.dp)
+                Modifier.weight(1f).height(44.dp)
                     .semantics { contentDescription = gripDesc }
                     .pointerInput(floating) {
                         if (floating) {
@@ -228,17 +229,17 @@ fun RemoteKeyboard(
             ) {
                 Box(Modifier.size(width = 44.dp, height = 5.dp).background(T.text3, RoundedCornerShape(3.dp)))
             }
-            IconButton({ settings = !settings }, Modifier.size(36.dp)) {
+            IconButton({ settings = !settings }, Modifier.size(44.dp)) {
                 LIcon(R.drawable.ic_lucide_sliders_horizontal, tint = if (settings) T.accent else T.text2, size = 19.dp, description = stringResource(R.string.remote_kb_settings))
             }
-            IconButton({ kb.floating = !kb.floating; kb.save() }, Modifier.size(36.dp)) {
+            IconButton({ kb.floating = !kb.floating; kb.save() }, Modifier.size(44.dp)) {
                 LIcon(
                     if (floating) R.drawable.ic_lucide_arrow_down else R.drawable.ic_lucide_external_link,
                     tint = T.text2, size = 19.dp,
                     description = stringResource(if (floating) R.string.remote_kb_dock else R.string.remote_kb_float),
                 )
             }
-            IconButton(onClose, Modifier.size(36.dp)) {
+            IconButton(onClose, Modifier.size(44.dp)) {
                 LIcon(R.drawable.ic_lucide_x, tint = T.text2, size = 19.dp, description = stringResource(R.string.remote_kb_hide))
             }
         }
@@ -373,12 +374,13 @@ private fun FnRow(node: String) {
 
 @Composable
 private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
+    val stateText = stringResource(if (on) R.string.state_on else R.string.state_off)
     Box(
         Modifier
             .background(if (on) T.accent else T.surface2, RoundedCornerShape(50))
-            .semantics { role = Role.Switch; stateDescription = if (on) "on" else "off" }
+            .semantics { role = Role.Switch; stateDescription = stateText }
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); val up = waitForUpOrCancellation(); if (up != null) onClick() } }
-            .padding(horizontal = 12.dp, vertical = 5.dp),
+            .heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 5.dp),
     ) {
         Text(text, color = if (on) T.onAccent else T.text2, fontSize = 13.sp)
     }
@@ -433,6 +435,7 @@ private fun KeyCap(
     val latestMods by rememberUpdatedState(mods)
     val latestPress by rememberUpdatedState(press)
     val label = key.shown(mods.shift).ifEmpty { if (key.code == 0x2C) "space" else "" }
+    val modState = stringResource(if (locked) R.string.state_locked else if (on) R.string.state_on else R.string.state_off)
     val fill = when {
         on -> T.accent
         down -> T.borderStrong
@@ -446,7 +449,7 @@ private fun KeyCap(
             .semantics {
                 contentDescription = label
                 role = Role.Button
-                if (key.mod) stateDescription = if (locked) "locked" else if (on) "on" else "off"
+                if (key.mod) stateDescription = modState
             }
             .pointerInput(key) {
                 awaitEachGesture {

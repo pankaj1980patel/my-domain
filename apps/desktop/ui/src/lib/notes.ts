@@ -247,6 +247,24 @@ export function addItem(body: string, text: string): string {
   return body && !body.endsWith("\n") ? `${body}\n${item}` : `${body}${item}`;
 }
 
+/** The body without line `i`. */
+export function removeLine(body: string, i: number): string {
+  const lines = body.split("\n");
+  lines.splice(i, 1);
+  return lines.join("\n");
+}
+
+/** The body without its ticked items. */
+export function clearTicked(body: string): string {
+  return body
+    .split("\n")
+    .filter((l) => {
+      const m = BOX.exec(l);
+      return !(m && m[1] !== " ");
+    })
+    .join("\n");
+}
+
 /** "2 of 5 done" counts: [done, all] boxes. */
 export function checklistCount(body: string): [number, number] {
   const boxes = checklistLines(body).filter((l) => l.box);

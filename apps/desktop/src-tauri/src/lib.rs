@@ -80,6 +80,7 @@ mod timers;
 mod transfers;
 mod tray;
 mod tray_battery;
+mod unlock_store;
 mod updates;
 mod wallpaper;
 mod webhooks;
@@ -357,6 +358,26 @@ struct TauriSink {
     app: AppHandle,
 }
 
+/// Run `job` on one worker thread, in the order given, so the core's thread
+/// (which reads every link) isn't held by what the desktop does with an event.
+fn off_core(job: impl FnOnce() + Send + 'static) {
+    use std::sync::mpsc;
+    type Job = Box<dyn FnOnce() + Send>;
+    static TX: std::sync::OnceLock<mpsc::Sender<Job>> = std::sync::OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        let _ = std::thread::Builder::new()
+            .name("core-events".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    job();
+                }
+            });
+        tx
+    });
+    let _ = tx.send(Box::new(job));
+}
+
 impl EventSink for TauriSink {
     fn emit(&self, ev: CoreEvent) {
         // Event names and payload shapes are defined (and contract-tested) in
@@ -418,8 +439,12 @@ impl EventSink for TauriSink {
         }
         // A phone's texts, calls and contacts: to the window only, never
         // logged (not even the start of it in a debug build) or kept.
+        // (Off the core's thread: a page of it is up to 512 KB of JSON.)
         if let CoreEvent::PhoneData { .. } = &ev {
-            let _ = self.app.emit(ev.name(), ev.ui_payload());
+            let app = self.app.clone();
+            off_core(move || {
+                let _ = app.emit(ev.name(), ev.ui_payload());
+            });
             return;
         }
         // Screen snapshots, a phone's screen video (up to 60 frames a
@@ -464,16 +489,20 @@ impl EventSink for TauriSink {
             // where the copy shortcut sends, and the tray's phone actions.
             // Automations watch battery and charging, and the battery graph
             // keeps a sample; webhooks list their actions.
+            // Off the core's thread, on one worker so statuses keep their order.
             CoreEvent::DeviceStatus { from, status } => {
-                away_lock::on_status(&self.app, from, status);
-                automations::on_status(&self.app, from, status);
-                battery_log::on_status(&self.app, from, status);
-                quiet::on_status(&self.app, from, status);
-                webhooks::on_status(&self.app, from, status);
-                shortcut::saw_status(&self.app, from, status);
-                shortcuts::on_status(&self.app, from, status);
-                tray::on_status(&self.app, from, status);
-                tray_battery::on_status(&self.app, from, status);
+                let (app, from, status) = (self.app.clone(), from.clone(), status.clone());
+                off_core(move || {
+                    away_lock::on_status(&app, &from, &status);
+                    automations::on_status(&app, &from, &status);
+                    battery_log::on_status(&app, &from, &status);
+                    quiet::on_status(&app, &from, &status);
+                    webhooks::on_status(&app, &from, &status);
+                    shortcut::saw_status(&app, &from, &status);
+                    shortcuts::on_status(&app, &from, &status);
+                    tray::on_status(&app, &from, &status);
+                    tray_battery::on_status(&app, &from, &status);
+                });
             }
             CoreEvent::Ring { from } => {
                 let (app, from) = (self.app.clone(), from.clone());
@@ -552,13 +581,13 @@ impl EventSink for TauriSink {
             // thread (it opens the output, posts a notice).
             CoreEvent::AudioOffer { from, on, .. } => {
                 let (app, from, on) = (self.app.clone(), from.clone(), *on);
-                std::thread::spawn(move || phone_audio::on_offer(&app, &from, on));
+                phone_audio::in_order(move || phone_audio::on_offer(&app, &from, on));
             }
             // A phone plays this computer's sound (or stopped, or said no):
             // off the core's thread (it starts the capture, posts a notice).
             CoreEvent::AudioListen { from, on } => {
                 let (app, from, on) = (self.app.clone(), from.clone(), *on);
-                std::thread::spawn(move || computer_audio::on_listen(&app, &from, on));
+                phone_audio::in_order(move || computer_audio::on_listen(&app, &from, on));
             }
             CoreEvent::Dnd { from, on } => quiet::on_dnd(&self.app, from, *on),
             // Print from the phone: its printers, and a job to print (the
@@ -602,6 +631,7 @@ impl EventSink for TauriSink {
                 });
             }
             CoreEvent::MessageDelivered { id, .. } => chat_history::on_delivered(&self.app, id),
+            CoreEvent::MessageExpired { id, .. } => chat_history::on_expired(&self.app, id),
             CoreEvent::CodeCopied { from, app: src, .. } => {
                 let (app, from, src) = (self.app.clone(), from.clone(), src.clone());
                 std::thread::spawn(move || {
@@ -1036,40 +1066,56 @@ fn session_info(engine: State<Eng>) -> SessionInfo {
 
 #[tauri::command]
 #[specta::specta]
-fn auth_register(
+async fn auth_register(
     server_url: String,
     username: String,
     password: String,
-    engine: State<Eng>,
+    handle: AppHandle,
 ) -> Result<(), CoreError> {
-    engine.auth_register(&server_url, &username, &password)
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.auth_register(&server_url, &username, &password)
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-fn auth_login(
+async fn auth_login(
     server_url: String,
     username: String,
     password: String,
-    engine: State<Eng>,
+    handle: AppHandle,
 ) -> Result<(), CoreError> {
-    engine.auth_login(&server_url, &username, &password)
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.auth_login(&server_url, &username, &password)
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-fn set_encryption_key(passphrase: String, engine: State<Eng>) -> Result<(), CoreError> {
-    engine.set_encryption_key(&passphrase)
+async fn set_encryption_key(passphrase: String, handle: AppHandle) -> Result<(), CoreError> {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.set_encryption_key(&passphrase)
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-fn update_encryption_key(
+async fn update_encryption_key(
     new_passphrase: String,
     password: String,
-    engine: State<Eng>,
+    handle: AppHandle,
 ) -> Result<(), CoreError> {
-    engine.update_encryption_key(&new_passphrase, &password)
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.update_encryption_key(&new_passphrase, &password)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1131,8 +1177,12 @@ fn logout(engine: State<Eng>) {
 
 #[tauri::command]
 #[specta::specta]
-fn refresh_from_server(engine: State<Eng>) -> Result<(), CoreError> {
-    engine.refresh_from_server()
+async fn refresh_from_server(handle: AppHandle) -> Result<(), CoreError> {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.refresh_from_server()
+    })
+    .await
 }
 
 /// Run a command's work on the blocking pool, off the window's thread: it may
@@ -1149,8 +1199,12 @@ pub(crate) async fn off_ui<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'st
 
 #[tauri::command]
 #[specta::specta]
-fn scan_lan(engine: State<Eng>) {
-    engine.scan_lan()
+async fn scan_lan(handle: AppHandle) {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.scan_lan()
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1226,13 +1280,17 @@ async fn get_clipboard(node_id: String, app: AppHandle) -> Result<String, CoreEr
 
 #[tauri::command]
 #[specta::specta]
-fn add_manual_peer(
+async fn add_manual_peer(
     name: String,
     ip: String,
     quic_port: u16,
-    engine: State<Eng>,
+    handle: AppHandle,
 ) -> Result<(), CoreError> {
-    engine.add_manual_peer(&name, &ip, quic_port)
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.add_manual_peer(&name, &ip, quic_port)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1243,65 +1301,97 @@ fn remove_peer(node_id: String, engine: State<Eng>) {
 
 #[tauri::command]
 #[specta::specta]
-fn share_notification(title: String, body: String, app: Option<String>, engine: State<Eng>) {
-    engine.share_notification(&title, &body, app.as_deref())
+async fn share_notification(title: String, body: String, app: Option<String>, handle: AppHandle) {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.share_notification(&title, &body, app.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-fn send_notification_to(
+async fn send_notification_to(
     node_id: String,
     title: String,
     body: String,
     app: Option<String>,
-    engine: State<Eng>,
+    handle: AppHandle,
 ) {
-    engine.send_notification_to(&node_id, &title, &body, app.as_deref())
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.send_notification_to(&node_id, &title, &body, app.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-fn share_call_notification(
+async fn share_call_notification(
     caller: String,
     number: Option<String>,
     state: String,
-    engine: State<Eng>,
+    handle: AppHandle,
 ) {
-    engine.share_call_notification(&caller, number.as_deref(), &state)
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.share_call_notification(&caller, number.as_deref(), &state)
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-fn share_call_history(entries_json: String, engine: State<Eng>) {
-    engine.share_call_history(&entries_json)
+async fn share_call_history(entries_json: String, handle: AppHandle) {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.share_call_history(&entries_json)
+    })
+    .await
 }
 
 // --- signaling / connection setup ---
 
 #[tauri::command]
 #[specta::specta]
-fn connect(node_id: String, engine: State<Eng>) -> Result<(), CoreError> {
-    engine.connect(&node_id)
+async fn connect(node_id: String, handle: AppHandle) -> Result<(), CoreError> {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.connect(&node_id)
+    })
+    .await
 }
 
 /// Close the link to a device now (it comes back when needed).
 #[tauri::command]
 #[specta::specta]
-fn disconnect(node_id: String, engine: State<Eng>) -> Result<(), CoreError> {
-    engine.disconnect(&node_id)
+async fn disconnect(node_id: String, handle: AppHandle) -> Result<(), CoreError> {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.disconnect(&node_id)
+    })
+    .await
 }
 
 /// Close the link to a device and connect afresh.
 #[tauri::command]
 #[specta::specta]
-fn reconnect(node_id: String, engine: State<Eng>) -> Result<(), CoreError> {
-    engine.reconnect(&node_id)
+async fn reconnect(node_id: String, handle: AppHandle) -> Result<(), CoreError> {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.reconnect(&node_id)
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-fn firewall_check(engine: State<Eng>) -> Result<FirewallStatus, CoreError> {
-    engine.firewall_check()
+async fn firewall_check(handle: AppHandle) -> Result<FirewallStatus, CoreError> {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.firewall_check()
+    })
+    .await
 }
 
 /// Round-trip FCM self-test: pushes a ping to our own token via the server. The
@@ -1310,28 +1400,33 @@ fn firewall_check(engine: State<Eng>) -> Result<FirewallStatus, CoreError> {
 /// the frontend retries the self-test a few seconds later.
 #[tauri::command]
 #[specta::specta]
-fn fcm_selftest(
-    app: AppHandle,
-    engine: State<Eng>,
-    fcm: State<fcm::FcmToken>,
-) -> Result<String, CoreError> {
-    match engine.fcm_selftest() {
-        Err(e) if e.to_string().contains("token invalid") => {
-            fcm::reregister(app, fcm.0.clone());
-            Err(CoreError::Other(
-                "fcm token rejected; re-registering".into(),
-            ))
+async fn fcm_selftest(app: AppHandle) -> Result<String, CoreError> {
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        match engine.fcm_selftest() {
+            Err(e) if e.to_string().contains("token invalid") => {
+                let fcm = app.state::<fcm::FcmToken>();
+                fcm::reregister(app.clone(), fcm.0.clone());
+                Err(CoreError::Other(
+                    "fcm token rejected; re-registering".into(),
+                ))
+            }
+            r => r,
         }
-        r => r,
-    }
+    })
+    .await
 }
 
 /// Run + persist this device's inbound firewall status (background) so siblings
 /// see our reachability via `GET /devices`. Called on startup after login.
 #[tauri::command]
 #[specta::specta]
-fn report_firewall(engine: State<Eng>) {
-    engine.report_firewall()
+async fn report_firewall(handle: AppHandle) {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.report_firewall()
+    })
+    .await
 }
 
 /// Feed an inbound signal (when a desktop signal channel — e.g. SSE — is wired).
@@ -1345,8 +1440,12 @@ fn on_signal(from: String, payload: String, engine: State<Eng>) {
 
 #[tauri::command]
 #[specta::specta]
-fn request_apps(node_id: String, engine: State<Eng>) -> Result<(), CoreError> {
-    engine.request_apps(&node_id)
+async fn request_apps(node_id: String, handle: AppHandle) -> Result<(), CoreError> {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.request_apps(&node_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1525,25 +1624,29 @@ fn dnd_devices(app: AppHandle) -> Vec<String> {
 /// "text"}`, `{"kind": "key", "key"}`; see mdcore `features::input`).
 #[tauri::command]
 #[specta::specta]
-fn send_input(node_id: String, events_json: String, engine: State<Eng>) -> Result<(), CoreError> {
-    let events: Vec<mdcore::model::InputEvent> = serde_json::from_str(&events_json)
-        .map_err(|e| CoreError::InvalidInput(format!("input events: {e}")))?;
-    engine.send_input(&node_id, events)
+async fn send_input(node_id: String, events_json: String, handle: AppHandle) -> Result<(), CoreError> {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        let events: Vec<mdcore::model::InputEvent> = serde_json::from_str(&events_json)
+            .map_err(|e| CoreError::InvalidInput(format!("input events: {e}")))?;
+        engine.send_input(&node_id, events)
+    })
+    .await
 }
 
 /// Send the picture on this clipboard to a device's clipboard. Returns the
 /// transfer id (progress as `file-progress`). Kept in the clipboard history.
 #[tauri::command]
 #[specta::specta]
-fn send_clipboard_image(
-    node_id: String,
-    app: AppHandle,
-    engine: State<Eng>,
-) -> Result<String, CoreError> {
-    let path = clip_image::copied_to_png().map_err(CoreError::InvalidInput)?;
-    let id = engine.send_clipboard_image(&node_id, &path.to_string_lossy())?;
-    clip_history::on_picture(&app, clip_history::ClipDirection::Out, &node_id, &path);
-    Ok(id)
+async fn send_clipboard_image(node_id: String, app: AppHandle) -> Result<String, CoreError> {
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        let path = clip_image::copied_to_png().map_err(CoreError::InvalidInput)?;
+        let id = engine.send_clipboard_image(&node_id, &path.to_string_lossy())?;
+        clip_history::on_picture(&app, clip_history::ClipDirection::Out, &node_id, &path);
+        Ok(id)
+    })
+    .await
 }
 
 /// Start (`on`) or stop watching a device's screen: snapshots arrive as
@@ -1551,8 +1654,12 @@ fn send_clipboard_image(
 /// itself after 25 s).
 #[tauri::command]
 #[specta::specta]
-fn screen_watch(node_id: String, on: bool, engine: State<Eng>) -> Result<(), CoreError> {
-    engine.screen_watch(&node_id, on)
+async fn screen_watch(node_id: String, on: bool, handle: AppHandle) -> Result<(), CoreError> {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.screen_watch(&node_id, on)
+    })
+    .await
 }
 
 /// `screen_watch`, asking for a picture `quality` ("low", "medium",
@@ -1561,23 +1668,31 @@ fn screen_watch(node_id: String, on: bool, engine: State<Eng>) -> Result<(), Cor
 /// phone that sends it).
 #[tauri::command]
 #[specta::specta]
-fn screen_watch_with(
+async fn screen_watch_with(
     node_id: String,
     on: bool,
     quality: String,
     speed: String,
     video: bool,
-    engine: State<Eng>,
+    handle: AppHandle,
 ) -> Result<(), CoreError> {
-    engine.screen_watch_video(&node_id, on, &quality, &speed, video)
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.screen_watch_video(&node_id, on, &quality, &speed, video)
+    })
+    .await
 }
 
 /// Ask a device whose screen's video this window plays for a key frame
 /// (one was missed, or the decoder is starting).
 #[tauri::command]
 #[specta::specta]
-fn screen_ask_key_frame(node_id: String, engine: State<Eng>) -> Result<(), CoreError> {
-    engine.screen_ask_key_frame(&node_id)
+async fn screen_ask_key_frame(node_id: String, handle: AppHandle) -> Result<(), CoreError> {
+    off_ui(move || {
+        let engine = handle.state::<Eng>();
+        engine.screen_ask_key_frame(&node_id)
+    })
+    .await
 }
 
 // --- files ---
@@ -1641,8 +1756,9 @@ fn send_file(
 /// the usual `file-*` events.
 #[tauri::command]
 #[specta::specta]
-fn send_folder(node_id: String, path: String, engine: State<Eng>) -> Result<u32, CoreError> {
-    engine.send_folder(&node_id, &path)
+async fn send_folder(node_id: String, path: String, app: AppHandle) -> Result<u32, CoreError> {
+    // Walking a big folder must not freeze the window.
+    off_ui(move || app.state::<Eng>().send_folder(&node_id, &path)).await
 }
 
 /// Stop a transfer, either way.
@@ -1710,6 +1826,111 @@ async fn download_file(
         engine.download_file(&node_id, &root, &path)
     })
     .await
+}
+
+// --- changing files on another device (see mdcore `features::fsops`) ---
+// Each asks the device; it does it only if its owner allows this computer to
+// change files. The answer is a `folder-op-done` event with the same `req`.
+
+/// Does the device take file changes and uploads into its folders? (An
+/// older app doesn't.)
+#[tauri::command]
+#[specta::specta]
+fn files_supported(node_id: String, engine: State<Eng>) -> bool {
+    engine.files_supported(&node_id)
+}
+
+/// Delete `path` in the device's shared folder `root` (a folder only with
+/// `recursive`). Returns the request id.
+#[tauri::command]
+#[specta::specta]
+async fn remote_delete(
+    node_id: String,
+    root: String,
+    path: String,
+    recursive: bool,
+    app: AppHandle,
+) -> Result<String, CoreError> {
+    off_ui(move || app.state::<Eng>().remote_delete(&node_id, &root, &path, recursive)).await
+}
+
+/// Rename `path` in `root` of the device to `name`. Returns the request id.
+#[tauri::command]
+#[specta::specta]
+async fn remote_rename(
+    node_id: String,
+    root: String,
+    path: String,
+    name: String,
+    app: AppHandle,
+) -> Result<String, CoreError> {
+    off_ui(move || app.state::<Eng>().remote_rename(&node_id, &root, &path, &name)).await
+}
+
+/// Make folder `name` inside `path` of `root` on the device. Returns the
+/// request id.
+#[tauri::command]
+#[specta::specta]
+async fn remote_mkdir(
+    node_id: String,
+    root: String,
+    path: String,
+    name: String,
+    app: AppHandle,
+) -> Result<String, CoreError> {
+    off_ui(move || app.state::<Eng>().remote_mkdir(&node_id, &root, &path, &name)).await
+}
+
+/// Move (`copy` false) or copy `path` of `root` into the folder `to_path`
+/// of `to_root`, all on the device. Returns the request id.
+#[tauri::command]
+#[specta::specta]
+async fn remote_paste(
+    node_id: String,
+    root: String,
+    path: String,
+    to_root: String,
+    to_path: String,
+    copy: bool,
+    app: AppHandle,
+) -> Result<String, CoreError> {
+    off_ui(move || {
+        let engine = app.state::<Eng>();
+        if copy {
+            engine.remote_copy(&node_id, &root, &path, &to_root, &to_path)
+        } else {
+            engine.remote_move(&node_id, &root, &path, &to_root, &to_path)
+        }
+    })
+    .await
+}
+
+/// Open the file on the device itself with its default app. Returns the
+/// request id.
+#[tauri::command]
+#[specta::specta]
+async fn remote_open(
+    node_id: String,
+    root: String,
+    path: String,
+    app: AppHandle,
+) -> Result<String, CoreError> {
+    off_ui(move || app.state::<Eng>().remote_open(&node_id, &root, &path)).await
+}
+
+/// Send the file at `path` here into the folder `to_path` of the device's
+/// shared folder `to_root`. Returns the transfer id (it shows up like any
+/// file sent).
+#[tauri::command]
+#[specta::specta]
+async fn upload_file(
+    node_id: String,
+    path: String,
+    to_root: String,
+    to_path: String,
+    app: AppHandle,
+) -> Result<String, CoreError> {
+    off_ui(move || app.state::<Eng>().upload_file(&node_id, &path, &to_root, &to_path)).await
 }
 
 /// The folders this computer lets your other devices browse.
@@ -1821,6 +2042,27 @@ async fn pick_file(app: AppHandle) -> Option<String> {
         .ok()
         .flatten()
         .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// The native "choose files" dialog (several at once); empty if the user
+/// closed it. Async for the same reason as `pick_file`.
+#[tauri::command]
+#[specta::specta]
+async fn pick_files(app: AppHandle) -> Vec<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog().file().pick_files(move |files| {
+        let list: Vec<String> = files
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|f| f.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let _ = tx.send(list);
+    });
+    tauri::async_runtime::spawn_blocking(move || rx.recv().unwrap_or_default())
+        .await
+        .unwrap_or_default()
 }
 
 /// The native "choose a folder" dialog; `None` if the user closed it. Async
@@ -1993,10 +2235,22 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         send_text,
         list_folder,
         download_file,
+        files_supported,
+        remote_delete,
+        remote_rename,
+        remote_mkdir,
+        remote_paste,
+        remote_open,
+        upload_file,
         shared_folders,
         pick_file,
+        pick_files,
         pick_folder,
         run_action,
+        unlock_store::unlock_saved,
+        unlock_store::unlock_save,
+        unlock_store::unlock_with_saved,
+        unlock_store::unlock_forget,
         clipboard_history,
         clear_clipboard_history,
         copy_to_clipboard,
@@ -2201,6 +2455,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         quick_panel::quick_panel_open_main,
         quick_panel::quick_panel_action,
         quick_panel::quick_panel_clips,
+        quick_panel::quick_panel_copy_clip,
         diagnostics::diagnose,
         diagnostics::speed_test,
         diagnostics::cancel_speed_test,
@@ -2485,6 +2740,8 @@ pub fn run() {
             // Quitting while this computer's sound plays on a phone: put
             // the speakers back as they were (`mute_here.rs`).
             if let tauri::RunEvent::Exit = _event {
+                chat_history::flush(_app);
+                notif_history::flush(_app);
                 mute_here::restore(_app);
             }
             // Clicking the dock icon brings the hidden window back (macOS).

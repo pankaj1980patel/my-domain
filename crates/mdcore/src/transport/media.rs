@@ -165,7 +165,9 @@ fn header_bytes(h: &Header) -> [u8; HEADER_LEN] {
         } => (MediaKind::Camera, quality, width, u32::from(height)),
         Format::Kvm => (MediaKind::Kvm, 0, 0, 0),
         Format::Input => (MediaKind::Input, 0, 0, 0),
-        Format::H264 { width, height, key } => (MediaKind::Video, u8::from(key), width, u32::from(height)),
+        Format::H264 { width, height, key } => {
+            (MediaKind::Video, u8::from(key), width, u32::from(height))
+        }
     };
     let mut b = [0u8; HEADER_LEN];
     b[0] = kind as u8;
@@ -298,7 +300,14 @@ pub(crate) fn send<P: Platform>(ctx: &NetCtx<P>, node: &str, h: &Header, payload
             matches!(h.format, Format::H264 { key: true, .. }),
         )
     } else {
-        super::relay::send_media(ctx, node, route, &record)
+        super::relay::send_media(
+            ctx,
+            node,
+            route,
+            h.format.kind(),
+            matches!(h.format, Format::H264 { key: true, .. }),
+            &record,
+        )
     };
     if sent == Sent::Yes {
         super::note_use(&ctx.p2p_conns, node);

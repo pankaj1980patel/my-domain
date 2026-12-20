@@ -130,6 +130,10 @@ core-foundation = "0.10"
 # (`notif_popup.rs`): the library the notification plugin already uses on
 # macOS (same version), for the answers the plugin doesn't pass on.
 mac-notification-sys = "0.6"
+# Unlock a phone with Touch ID (`unlock_store.rs`): the PIN it keeps is
+# used only after this Mac's fingerprint check (LocalAuthentication). The
+# objc2 version the rest already uses.
+objc2-local-authentication = { version = "0.3.2", default-features = false, features = ["std", "block2", "LAContext", "LAError"] }
 # The health check's Notifications line (`health.rs`): read whether this
 # app may notify and show macOS's own prompt. The version Tauri's stack
 # already pulls in; its block2 feature for the completion handlers. Also
@@ -155,5 +159,5 @@ libc = "0.2"
 # group the phone joins.
 # A phone notification's toast with a reply box and buttons
 # (`notif_popup.rs`): Data_Xml_Dom, Foundation_Collections, UI_Notifications.
-windows = { version = "0.61.3", features = ["Data_Xml_Dom", "Devices_WiFiDirect", "Foundation", "Foundation_Collections", "Security_Credentials", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "UI_Notifications"] }
+windows = { version = "0.61.3", features = ["Data_Xml_Dom", "Devices_WiFiDirect", "Foundation", "Foundation_Collections", "Security_Credentials", "Security_Credentials_UI", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "UI_Notifications"] }
 

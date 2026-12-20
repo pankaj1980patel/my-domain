@@ -242,7 +242,8 @@ private fun TimerRow(x: TimerItem, now: Long, devices: List<String>, me: String)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 x.label.ifBlank { stringResource(R.string.timer_untitled) }, Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium, color = T.text, maxLines = 1,
+                style = MaterialTheme.typography.titleMedium, color = T.text, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             Muted(status)
         }

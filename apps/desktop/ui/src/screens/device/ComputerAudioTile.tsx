@@ -32,6 +32,16 @@ export default function ComputerAudioTile(props: { node: string }) {
     setBusy(false);
     if (r.status === "error") toast(friendlyError(r.error), "error");
   };
+  // Its error shows on the phone it is about (none named: on every tile).
+  const problem = () => {
+    const e = st()?.error;
+    if (!e) return null;
+    const n = st()?.error_node;
+    if (n && n !== props.node) return null;
+    return ["declined", "no_answer", "stopped_listening", "link_lost"].includes(e)
+      ? t(`computerAudio.err.${e}` as "computerAudio.err.declined", { name: name() })
+      : friendlyError(e);
+  };
   const stop = () => commands.computerAudioStop(props.node);
 
   return (
@@ -59,8 +69,11 @@ export default function ComputerAudioTile(props: { node: string }) {
               {t("computerAudio.asked", { name: name() })}
             </p>
           </Show>
-          <Show when={!playing() && !asked() && st()?.error}>
-            <p class="muted small">{st()?.error}</p>
+          <Show when={!playing() && !asked() && problem()}>
+            <p class="small phone-audio-error" role="status">
+              <Icon name="alert" />
+              {problem()}
+            </p>
           </Show>
         </div>
         <div class="row">

@@ -16,13 +16,16 @@ import { toast, Toasts } from "./components/ui";
 import { ConfirmHost } from "./components/Confirm";
 import CommandPalette, { type Place } from "./components/CommandPalette";
 import CallOverlay from "./components/CallOverlay";
+import { PanelHost, setPanelNav } from "./components/panels";
 import SendToPicker from "./components/SendToPicker";
 import DropAnywhere from "./components/DropAnywhere";
 import UpdateBanner from "./components/UpdateBanner";
 import { KeyRotationBanner } from "./components/KeyRotation";
 import { DownloadAsk, DownloadOnPicker } from "./components/DownloadOn";
 import { initRemoteDownloads } from "./lib/remoteDownload";
-import { logoSrc, Tagline, Wordmark } from "./components/Brand";
+import { logoSrc, Wordmark } from "./components/Brand";
+import { unreadTotal } from "./lib/msgRead";
+import { activityFromOthers } from "./lib/activity";
 import SignIn from "./screens/SignIn";
 import Home from "./screens/Home";
 const Dashboard = lazy(() => import("./screens/Dashboard"));
@@ -58,6 +61,7 @@ import { openPalette } from "./components/CommandPalette";
 import { HotspotAsk } from "./components/HotspotAsk";
 import { PrintAsk } from "./components/PrintAsk";
 import { PermissionAsk, PermissionNotice } from "./components/PeerPermissions";
+import { UnlockDialog } from "./components/PhoneUnlock";
 
 /** Open at this part (a device's tab, a Settings section); `at` makes the
  *  same ask again count as new. */
@@ -268,6 +272,7 @@ export default function App() {
     onActivity: () => go({ name: "activity" }),
     onDevices: () => go({ name: "home" }),
   };
+  setPanelNav(healthNav);
   // The health check runs while signed in (the sidebar's badge).
   createEffect(
     on(signedIn, (yes) => {
@@ -314,8 +319,8 @@ export default function App() {
         if (!f.node) return;
         // The tab that holds it: chat, clipboard history, notification
         // history, the folder browser.
-        if (f.kind === "messages") openDevice(f.node, "messages", "chat");
-        else if (f.kind === "notifications") openDevice(f.node, "messages", "notification-history");
+        if (f.kind === "messages") openDevice(f.node, "talk", "chat");
+        else if (f.kind === "notifications") openDevice(f.node, "talk", "notifications");
         else openDevice(f.node, "files", f.kind === "clipboard" ? "clipboard-history" : "browse");
         return revealFound({ kind: f.kind, id: f.id, node: f.node }, missing);
       case "transfers":
@@ -361,16 +366,53 @@ export default function App() {
     const off = onQuickOpen((place, query) => {
       if (place === "settings") go({ name: "settings" });
       else if (place === "timers") go({ name: "timers" });
+      else if (place === "activity") go({ name: "activity" });
       else if (place === "search") go({ name: "search", query: query ?? undefined });
     });
     onCleanup(() => off.then((f) => f()));
   });
-  // The bell: what Activity got since you last looked (this session).
-  const [seenAt, setSeenAt] = createSignal(Date.now());
-  createEffect(on(() => view().name, (n) => n === "activity" && setSeenAt(Date.now())));
-  const fresh = () => (view().name === "activity" ? 0 : state.activity.filter((a) => a.ts > seenAt()).length);
-  // Messages that came in this session, on every device.
-  const unreadMessages = () => state.messages.filter((m) => m.dir === "in").length;
+  // The bell: what other devices did (Activity rows) since you last looked. Counted
+  // from the real feed, the time last looked is kept across restarts.
+  const SEEN_KEY = "activity.seenAt";
+  const [seenAt, setSeenAt] = createSignal(Number(localStorage.getItem(SEEN_KEY)) || Date.now());
+  const [freshN, setFreshN] = createSignal(0);
+  const markSeen = () => {
+    const n = Date.now();
+    setSeenAt(n);
+    try {
+      localStorage.setItem(SEEN_KEY, String(n));
+    } catch {}
+    setFreshN(0);
+  };
+  const recount = async () => {
+    if (view().name === "activity") return;
+    try {
+      const page = await commands.activityFeed({ node: null, kinds: null, text: null, before_ts: null, before_id: null, limit: 100 });
+      if (view().name === "activity") return;
+      setFreshN(page.items.filter((a) => (a.ts ?? 0) > seenAt() && activityFromOthers(a)).length);
+    } catch {}
+  };
+  // Looking at Activity counts as seen, on the way in and on the way out.
+  createEffect(
+    on(
+      () => view().name,
+      (n, prev) => {
+        if (n === "activity" || prev === "activity") markSeen();
+        else void recount();
+      },
+    ),
+  );
+  onMount(() => {
+    const off = listen("activity-changed", () => void recount());
+    const tick = window.setInterval(() => !document.hidden && void recount(), 30_000);
+    onCleanup(() => {
+      window.clearInterval(tick);
+      off.then((f) => f());
+    });
+  });
+  const fresh = () => (view().name === "activity" ? 0 : freshN());
+  // Messages that came in this session and weren't looked at, on every device.
+  const unreadMessages = () => unreadTotal();
   const is = (n: View["name"]) => view().name === n || (n === "home" && view().name === "device");
   // Running timers (ended ones too, until stopped).
   const activeTimers = () => Object.values(timers.byId).filter((x) => x.state === "running").length;
@@ -460,7 +502,6 @@ export default function App() {
               <img src={logoSrc()} alt="" />
               <span class="brand-text">
                 <Wordmark />
-                <Tagline />
               </span>
               {/* A wide window, full sidebar: collapse it to icons. */}
               <Show when={!narrow() && !navCollapsed()}>
@@ -630,7 +671,7 @@ export default function App() {
                 />
               </Match>
               <Match when={view().name === "messages"}>
-                <Messages onOpen={(node) => openDevice(node)} />
+                <Messages onOpen={(node) => openDevice(node)} onAdd={() => goPlace("home")} />
               </Match>
               <Match when={view().name === "automations"}>
                 <Automations />
@@ -705,6 +746,11 @@ export default function App() {
           onFound={openFound}
           onSearch={(query) => go({ name: "search", query })}
           onNote={openNote}
+          device={() => {
+            const v = view();
+            return v.name === "device" ? v.node : null;
+          }}
+          onTab={(node, id, tile) => go({ name: "device", node, tab: { id, tile, at: Date.now() } })}
         />
         <CallOverlay />
         <SendToPicker />
@@ -715,6 +761,7 @@ export default function App() {
         <PrintAsk />
         <PermissionAsk />
         <PermissionNotice />
+        <UnlockDialog />
         <NoteReminders onOpen={(id) => openNote(id)} />
         <TimerAlarm onOpen={() => go({ name: "timers" })} />
         </Show>
@@ -730,6 +777,7 @@ export default function App() {
       </Show>
       <Show when={state.ringing}>{(r) => <RingBanner from={r().from} />}</Show>
       <ConfirmHost />
+      <PanelHost />
       <Toasts />
     </>
   );

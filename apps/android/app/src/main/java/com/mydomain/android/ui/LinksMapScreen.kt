@@ -72,7 +72,7 @@ private fun ago(secs: Long): String = timeAgo(System.currentTimeMillis() - secs 
 private fun toneColor(t: Tone): Color = when (t) {
     Tone.LAN -> T.success
     Tone.DIRECT -> T.accent
-    Tone.RELAY -> T.warning
+    Tone.RELAY -> T.text2
     Tone.BLE -> Color(0xFFA78BFA)
     Tone.NONE -> T.text3
 }

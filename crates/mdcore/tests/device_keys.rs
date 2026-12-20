@@ -47,6 +47,31 @@ fn a_device_id_with_another_key_is_refused() {
     b.sink.wait_for_message("back again");
 }
 
+/// A `Hello` from a device nobody listed is never pinned from the `Hello`
+/// alone (the key is pinned by its first valid signed envelope), and it does
+/// not become a listed peer.
+#[test]
+fn a_hello_from_an_unlisted_device_pins_nothing() {
+    let a = TestNode::start("hello-a");
+    let b = TestNode::start("hello-b");
+    // a knows b, b has never heard of a (not listed, not paired).
+    a.engine.upsert_peer(b.as_peer());
+    a.engine.connect(&b.node_id()).unwrap();
+    let _ = a.wait_connected(&b, Duration::from_secs(5));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        b.engine.key_verification(&a.node_id()).is_none(),
+        "b must not pin a key from a Hello alone"
+    );
+    assert!(
+        !b.engine
+            .get_peers()
+            .iter()
+            .any(|p| p.node_id == a.node_id()),
+        "b must not list a stranger"
+    );
+}
+
 /// The `KeyChanged` events `node` got so far: (node id, old, new).
 fn key_events(node: &TestNode) -> Vec<(String, String, String)> {
     node.sink

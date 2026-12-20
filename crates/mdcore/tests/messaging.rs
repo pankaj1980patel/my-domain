@@ -466,6 +466,22 @@ fn the_sender_hears_when_a_message_arrived() {
 }
 
 #[test]
+fn a_message_too_long_to_send_is_refused_not_queued() {
+    let (a, b) = pair("too-long");
+    let big = "x".repeat(1_200_000);
+    let err = a
+        .engine
+        .send_with_id(&b.node_id(), &big, "big")
+        .unwrap_err();
+    assert!(matches!(err, mdcore::CoreError::InvalidInput(_)), "{err:?}");
+    // The ones behind it still go.
+    a.engine
+        .send_with_id(&b.node_id(), "short one", "ok")
+        .unwrap();
+    assert!(delivered(&a, "ok"));
+}
+
+#[test]
 fn a_resent_message_is_shown_once_and_still_acknowledged() {
     let (a, b) = pair("receipt-dup");
     a.engine

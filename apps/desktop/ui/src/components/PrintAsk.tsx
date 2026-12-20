@@ -4,6 +4,7 @@
 // a no (`print-ask-done` then takes the prompt away).
 
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { rememberFocus, trapTab } from "../lib/a11y";
 import { Portal } from "solid-js/web";
 import { listen } from "@tauri-apps/api/event";
 import { commands } from "../bindings";
@@ -13,14 +14,25 @@ import { t } from "../i18n";
 type Ask = { id: string; node_id: string; name: string; printer: string; copies: number };
 
 export function PrintAsk() {
-  const [ask, setAsk] = createSignal<Ask | null>(null);
+  // Several jobs can ask at once: keep them all, show the oldest.
+  const [asks, setAsks] = createSignal<Ask[]>([]);
+  const ask = () => asks()[0] ?? null;
+  const drop = (id: string) => setAsks((l) => l.filter((x) => x.id !== id));
   const offs: (() => void)[] = [];
+  let restore: (() => void) | undefined;
   onMount(() => {
-    listen<Ask>("print-ask", (e) => setAsk(e.payload))
+    listen<Ask>("print-ask", (e) => {
+      restore ??= rememberFocus();
+      setAsks((l) => (l.some((x) => x.id === e.payload.id) ? l : [...l, e.payload]));
+    })
       .then((u) => offs.push(u))
       .catch(() => {});
     listen<string>("print-ask-done", (e) => {
-      if (ask()?.id === e.payload) setAsk(null);
+      drop(e.payload);
+      if (!asks().length) {
+        restore?.();
+        restore = undefined;
+      }
     })
       .then((u) => offs.push(u))
       .catch(() => {});
@@ -29,12 +41,17 @@ export function PrintAsk() {
 
   const answer = (yes: boolean) => {
     const a = ask();
-    setAsk(null);
+    if (a) drop(a.id);
+    if (!asks().length) {
+      restore?.();
+      restore = undefined;
+    }
     if (a) commands.printAnswer(a.id, yes).catch(() => {});
   };
 
+  let box: HTMLElement | undefined;
   return (
-    <Show when={ask()}>
+    <Show when={ask()} keyed>
       {(a) => (
         <Portal>
           <div class="send-to-backdrop">
@@ -44,17 +61,22 @@ export function PrintAsk() {
               aria-modal="true"
               aria-labelledby="print-ask-title"
               aria-describedby="print-ask-body"
+              ref={(el) => (box = el)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
                   e.preventDefault();
                   answer(false);
-                }
+                } else trapTab(e, box);
               }}
             >
-              <h2 id="print-ask-title">{t("print.askTitle", { name: a().name, device: peerName(a().node_id) })}</h2>
+              <h2 id="print-ask-title">{t("print.askTitle", { name: a.name, device: peerName(a.node_id) })}</h2>
               <p id="print-ask-body" class="muted small">
-                {t(a().copies > 1 ? "print.askBodyCopies" : "print.askBody", { printer: a().printer, n: a().copies })}
+                {t(a.copies > 1 ? "print.askBodyCopies" : "print.askBody", { printer: a.printer, n: a.copies })}
               </p>
+              <p class="muted small">{t("print.askTimeout")}</p>
+              <Show when={asks().length > 1}>
+                <p class="muted small">{t("print.askMore", { n: asks().length - 1 })}</p>
+              </Show>
               <div class="row">
                 <button class="btn btn-primary" type="button" ref={(el) => setTimeout(() => el.focus())} onClick={() => answer(true)}>
                   {t("print.yes")}

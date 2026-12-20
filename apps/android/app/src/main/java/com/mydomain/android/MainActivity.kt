@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
         askPhotos(intent)
         askPhoneData(intent)
         openSettings(intent)
+        openSync(intent)
         if (savedInstanceState == null) openDevice(intent)
         if (savedInstanceState == null) openChat(intent)
         takeDownloadLink(intent)
@@ -93,6 +94,22 @@ class MainActivity : ComponentActivity() {
             val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
             // Denied for good: no prompt any more; this app's settings instead.
             if (!granted && permissions.none { shouldShowRequestPermissionRationale(it) }) {
+                com.mydomain.android.ui.openOrSay(
+                    this, Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+                )
+            }
+            return
+        }
+        if (requestCode == ASK_PHONE_DATA) {
+            val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            if (granted) {
+                // Read what was just allowed, and tell the computers that show
+                // these lists to ask again (they were told "no access").
+                PhoneData.watch(this)
+                com.mydomain.android.core.AppScope.bg("phone data allowed") { Core.engine()?.phoneDataChanged() }
+            } else if (permissions.isNotEmpty() && permissions.none { shouldShowRequestPermissionRationale(it) }) {
+                // Denied for good: Android shows no prompt any more; App info instead.
+                android.widget.Toast.makeText(this, R.string.phone_allow_in_app_info, android.widget.Toast.LENGTH_LONG).show()
                 com.mydomain.android.ui.openOrSay(
                     this, Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
                 )
@@ -129,6 +146,13 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(PhoneLocation.EXTRA_OPEN_SETTINGS, false) != true) return
         intent.removeExtra(PhoneLocation.EXTRA_OPEN_SETTINGS)
         Core.showSettings = true
+    }
+
+    /** A synced-folder invitation's notification asked for the Sync tab. */
+    private fun openSync(intent: Intent?) {
+        if (intent?.getBooleanExtra(SyncFolders.EXTRA_OPEN_SYNC, false) != true) return
+        intent.removeExtra(SyncFolders.EXTRA_OPEN_SYNC)
+        Core.showSync = true
     }
 
     /** A timer's notification ([TimerAlarms]) asked for Timers. Not again
@@ -291,6 +315,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == DeviceActions.ACTION_STOP_RING) DeviceActions.stopRing()
         if (debugLaunch(intent)) return
         openSettings(intent)
+        openSync(intent)
         askWifiScan(intent)
         askPhotos(intent)
         askPhoneData(intent)
@@ -321,6 +346,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         Core.setVisible(false)
+        com.mydomain.android.core.ChatHistory.flush()
     }
 
     // A copy made in another app while my-domain was in the background

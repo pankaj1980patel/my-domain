@@ -43,6 +43,9 @@ pub const MAX_PAGE: u32 = 100;
 pub const DEFAULT_PAGE: u32 = 60;
 /// Largest thumbnail sent (bytes of JPEG); bigger ones are left out.
 pub const MAX_THUMB: usize = 48 * 1024;
+/// Largest listing reply sent (bytes of JSON), well under the transport's
+/// frame limit.
+const MAX_REPLY: usize = 1024 * 1024;
 /// How many listed items the phone remembers the file of.
 const REMEMBERED: usize = 5000;
 
@@ -114,6 +117,14 @@ pub fn reply<P: Platform>(
         e.name = super::files::safe_name(&e.name);
         entries.push(e);
     }
+    // A page that doesn't fit the cap (absurd names) is cut, not sent: a
+    // frame over the transport's limit is dropped.
+    let mut cut = false;
+    while entries.len() > 1 && serde_json::to_string(&entries).map_or(0, |s| s.len()) > MAX_REPLY {
+        entries.truncate(entries.len() / 2);
+        cut = true;
+    }
+    let next = if cut { None } else { next };
     let mut msg = json!({
         "type": "gallery_listing", "from": me(ctx), "req": req, "items": entries,
     });

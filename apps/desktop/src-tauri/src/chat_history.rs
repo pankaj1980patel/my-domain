@@ -141,8 +141,15 @@ impl Store {
         r.text = text;
         r.truncated |= cut;
         let list = self.by_node.entry(r.node().to_string()).or_default();
-        if list.iter().rev().any(|e| e.id == r.id) {
-            return false;
+        if let Some(i) = list.iter().rposition(|e| e.id == r.id) {
+            // A failed send tried again (same id): it takes the new place and
+            // time, instead of leaving a failed copy beside the new one.
+            if list[i].status == ChatStatus::Failed && r.status == ChatStatus::Queued {
+                list.remove(i);
+                self.total -= 1;
+            } else {
+                return false;
+            }
         }
         // Mostly in order; one stamped earlier (a clock change) goes in its place.
         let at = list.partition_point(|e| e.at <= r.at);
@@ -437,6 +444,20 @@ pub fn on_delivered(app: &AppHandle, id: &str) {
     }
 }
 
+/// Message `id` will never be sent (it waited too long, or was too large).
+pub fn on_expired(app: &AppHandle, id: &str) {
+    if let Some(h) = app.try_state::<ChatHistory>() {
+        h.change(app, |s| s.set_status(id, ChatStatus::Failed));
+    }
+}
+
+/// Write the history now (quitting, so the last few seconds aren't lost).
+pub fn flush(app: &AppHandle) {
+    if let Some(h) = app.try_state::<ChatHistory>() {
+        h.save_now();
+    }
+}
+
 /// Device `node_id`'s kept messages before message `before` (the newest
 /// without it): the last `limit`, oldest first.
 #[tauri::command]
@@ -528,6 +549,21 @@ mod tests {
 
     fn ids(p: &ChatPage) -> Vec<&str> {
         p.entries.iter().map(|e| e.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_failed_send_tried_again_replaces_the_failed_copy() {
+        let mut s = Store::default();
+        let mut f = sent("a", "n1", "hello", 1.0);
+        f.status = ChatStatus::Failed;
+        assert!(s.add(f));
+        let mut q = sent("a", "n1", "hello", 5.0);
+        q.status = ChatStatus::Queued;
+        assert!(s.add(q));
+        let p = s.page("n1", None, 10);
+        assert_eq!(p.entries.len(), 1);
+        assert_eq!(p.entries[0].status, ChatStatus::Queued);
+        assert_eq!(p.entries[0].at, 5.0);
     }
 
     #[test]

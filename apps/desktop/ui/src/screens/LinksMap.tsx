@@ -104,7 +104,8 @@ export default function LinksMap(props: { onDevice: (node: string) => void }) {
     const rtts = links.map((l) => l!.rtt_ms).filter((x): x is number => x != null);
     const losses = links.map((l) => l!.loss_pct).filter((x): x is number => x != null);
     const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
-    const ok = v.map.devices.every((d) => d.link && d.link.how !== "relay");
+    // Devices that are off or asleep do not make the rest look bad.
+    const ok = links.length > 0 && links.every((l) => l!.how !== "relay");
     const loss = avg(losses);
     return { ok, rtt: avg(rtts) != null ? Math.round(avg(rtts)!) : null, loss: loss != null ? Math.round(loss * 10) / 10 : null };
   };
@@ -315,7 +316,7 @@ export default function LinksMap(props: { onDevice: (node: string) => void }) {
                             </span>
                           </Show>
                         </span>
-                        <button class="btn btn-ghost btn-sm" onClick={() => setPick({ kind: "device", node: d.node_id })}>
+                        <button class="btn btn-ghost btn-sm" onClick={() => { setPick({ kind: "device", node: d.node_id }); setView("map"); }}>
                           {t("map.details")}
                           <span class="sr-only">: {peerName(d.node_id)}</span>
                         </button>
@@ -334,7 +335,7 @@ export default function LinksMap(props: { onDevice: (node: string) => void }) {
                         <span class="grow">
                           {t("map.between", { a: nameOf(v(), e.a), b: nameOf(v(), e.b), how: label(e) })}
                         </span>
-                        <button class="btn btn-ghost btn-sm" onClick={() => setPick({ kind: "edge", id: e.id })}>
+                        <button class="btn btn-ghost btn-sm" onClick={() => { setPick({ kind: "edge", id: e.id }); setView("map"); }}>
                           {t("map.details")}
                           <span class="sr-only">: {t("map.pair", { a: nameOf(v(), e.a), b: nameOf(v(), e.b) })}</span>
                         </button>

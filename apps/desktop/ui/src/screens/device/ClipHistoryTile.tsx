@@ -5,11 +5,12 @@
 // Copied pictures are kept too (the newest 50, 100 MB at most): a row with a
 // thumbnail, its size, and Copy / Send again / Save as… / Open (larger, here).
 
-import { createEffect, createSignal, For, on, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import {
   clearClipHistoryOf,
   clipHistory,
+  clipKept,
   clipPictureUrl,
   clipTick,
   copyClipPicture,
@@ -52,6 +53,18 @@ function details(pic: ClipPicture): string {
 export default function ClipHistoryTile(props: { node: string }) {
   const name = () => peerName(props.node);
   const [query, setQuery] = createSignal("");
+  /** The search as typed, a moment later in [query] (each change asks the core). */
+  const [typed, setTyped] = createSignal("");
+  let typing: number | undefined;
+  onCleanup(() => clearTimeout(typing));
+  /** Clips shown in full (a long clip is cut to 3 lines until pressed). */
+  const [open, setOpen] = createSignal<Set<number>>(new Set());
+  const toggleOpen = (id: number) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
   const [limit, setLimit] = createSignal(PAGE);
   const [page, setPage] = createSignal<ClipPage>({ entries: [], total: 0, kept: 0, pictures: [] });
   /** The picture shown larger ("Open"). */
@@ -65,6 +78,7 @@ export default function ClipHistoryTile(props: { node: string }) {
     on(foundTarget, (x) => {
       if (x?.kind !== "clipboard" || x.node !== props.node) return;
       setQuery("");
+      setTyped("");
       queueMicrotask(() => setLimit(ALL));
     }),
   );
@@ -117,6 +131,19 @@ export default function ClipHistoryTile(props: { node: string }) {
       .catch((e) => toast(friendlyError(e), "error"));
 
   return (
+    <Show
+      when={clipKept()}
+      fallback={
+        <article class="tile tile-wide">
+          <div class="tile-head">
+            <h2>{t("clipHistory.title")}</h2>
+          </div>
+          <p class="muted small">
+            <Icon name="history" size={16} /> {t("clipHistory.off")} {t("clipHistory.turnOn")}
+          </p>
+        </article>
+      }
+    >
     <article class="tile tile-wide">
       <div class="tile-head">
         <h2>{t("clipHistory.title")}</h2>
@@ -147,8 +174,13 @@ export default function ClipHistoryTile(props: { node: string }) {
           class="clip-log-search"
           placeholder={t("clipHistory.search")}
           aria-label={t("clipHistory.searchLabel")}
-          value={query()}
-          onInput={(e) => setQuery(e.currentTarget.value)}
+          value={typed()}
+          onInput={(e) => {
+            const v = e.currentTarget.value;
+            setTyped(v);
+            clearTimeout(typing);
+            typing = window.setTimeout(() => setQuery(v), 150);
+          }}
         />
         <Show when={page().total > 0} fallback={<p class="muted small">{t("clipHistory.noMatch")}</p>}>
           <ul class="clip-log">
@@ -167,16 +199,32 @@ export default function ClipHistoryTile(props: { node: string }) {
                     title={way(e)}
                     aria-label={way(e)}
                   >
-                    {e.direction === "in" ? "↓" : "↑"}
+                    <Icon name={e.direction === "in" ? "arrow-down-left" : "arrow-up-right"} size={18} />
                   </span>
                   <Show
                     when={pictureOf(e.id)}
                     fallback={
                       <>
                         <div class="clip-log-body">
-                          <span class="clip-log-text">{e.text}</span>
+                          <span
+                            class="clip-log-text"
+                            classList={{ "clip-log-open": open().has(e.id) }}
+                            role="button"
+                            tabIndex={0}
+                            aria-expanded={open().has(e.id)}
+                            title={open().has(e.id) ? t("clipHistory.showLess") : t("clipHistory.showAll")}
+                            onClick={() => toggleOpen(e.id)}
+                            onKeyDown={(k) => {
+                              if (k.key === "Enter" || k.key === " ") {
+                                k.preventDefault();
+                                toggleOpen(e.id);
+                              }
+                            }}
+                          >
+                            {e.text}
+                          </span>
                           <span class="small muted">
-                            {whenOf(e.at ?? 0)}
+                            {way(e)} · {whenOf(e.at ?? 0)}
                             <Show when={e.truncated}> · {t("clipHistory.truncated")}</Show>
                           </span>
                         </div>
@@ -206,14 +254,14 @@ export default function ClipHistoryTile(props: { node: string }) {
                           title={t("clipHistory.openLabel")}
                           onClick={() => openPicture(pic(), e)}
                         >
-                          <Show when={pic().thumb} fallback={<span aria-hidden="true">🖼</span>}>
+                          <Show when={pic().thumb} fallback={<Icon name="image-up" size={24} />}>
                             {(src) => <img src={src()} alt="" />}
                           </Show>
                         </button>
                         <div class="clip-log-body">
                           <span class="clip-log-text">{t("clipHistory.picture")}</span>
                           <span class="small muted">{details(pic())}</span>
-                          <span class="small muted">{whenOf(e.at ?? 0)}</span>
+                          <span class="small muted">{way(e)} · {whenOf(e.at ?? 0)}</span>
                         </div>
                         <div class="clip-log-actions clip-pic-actions">
                           <button
@@ -280,6 +328,7 @@ export default function ClipHistoryTile(props: { node: string }) {
         )}
       </Show>
     </article>
+    </Show>
   );
 }
 

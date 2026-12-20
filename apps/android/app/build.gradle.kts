@@ -235,8 +235,6 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
-    // Real blur under the glass cards (Android 12+; a tint before that). Apache-2.0.
-    implementation("dev.chrisbanes.haze:haze:1.5.4")
     implementation("androidx.compose.material:material-icons-core")
 
     // Material XML theme used by the activity (Theme.Material3.*).

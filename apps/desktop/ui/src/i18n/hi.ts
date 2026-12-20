@@ -2615,7 +2615,7 @@ export const hi: Partial<Messages> = {
   "setup.short.permissions": "अनुमतियाँ",
   "setup.short.connection": "कनेक्शन",
   "nav.thisComputer": "यह कंप्यूटर",
-  "calls.dialMoved": "किसी नंबर पर कॉल करने के लिए फ़ोन के पेज पर डायल पैड इस्तेमाल करें: रिमोट कंट्रोल → ढूँढें और कॉल करें।",
+  "calls.dialMoved": "किसी नंबर पर कॉल करने के लिए अपने फ़ोन का पेज खोलें, फिर फ़ोन → कॉल पर जाएँ।",
   "locate.when": "{ago} स्थान मिला · ±{acc} मी",
   "nav.expand": "मेनू के नाम दिखाएँ",
   "nav.collapse": "मेनू के नाम छिपाएँ",

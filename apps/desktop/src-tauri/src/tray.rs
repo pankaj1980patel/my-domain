@@ -584,7 +584,7 @@ pub(crate) fn send_clipboard(app: &AppHandle, node: &str) {
 }
 
 /// Put a recent clip back on this computer's clipboard; off the main thread.
-fn copy_clip(app: &AppHandle, id: &str) {
+pub(crate) fn copy_clip(app: &AppHandle, id: &str) {
     let Ok(id) = id.parse() else {
         return;
     };

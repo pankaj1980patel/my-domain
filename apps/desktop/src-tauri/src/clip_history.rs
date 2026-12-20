@@ -55,7 +55,7 @@ pub const CHANGED_EVENT: &str = "clip-history-changed";
 /// The most clips kept.
 pub const MAX_ENTRIES: usize = 200;
 /// The most text kept of one clip, in bytes.
-pub const MAX_TEXT: usize = 10 * 1024;
+pub const MAX_TEXT: usize = 32 * 1024;
 /// How long after a change the file is written.
 const SAVE_DELAY: Duration = Duration::from_secs(3);
 
@@ -893,7 +893,7 @@ mod tests {
         let big = "a".repeat(MAX_TEXT + 1);
         let (kept, cut) = cap_text(&big, MAX_TEXT);
         assert!(cut);
-        assert_eq!(kept.len(), 10 * 1024);
+        assert_eq!(kept.len(), MAX_TEXT);
     }
 
     #[test]

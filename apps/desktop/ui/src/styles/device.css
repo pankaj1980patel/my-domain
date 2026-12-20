@@ -1,0 +1,412 @@
+/* The device page's Control Center (screens/device/Overview.tsx, FeatureHub.tsx):
+   one metrics card, pinned actions, the feature directory, management.
+   Graphite tokens only. */
+.dc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--card-gap);
+  align-items: start;
+}
+.dc-main,
+.dc-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-gap);
+  min-width: 0;
+}
+.dc-card {
+  display: grid;
+  gap: var(--s-3);
+  align-content: start;
+  padding: var(--card-pad);
+  background: var(--card-bg);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--r-lg);
+}
+.dc-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 32px;
+}
+.dc-head h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  flex: none;
+}
+.dc-head-act {
+  margin-left: auto;
+}
+
+/* Metrics: four readings in one card, with dividers. */
+.dc-metrics {
+  padding: var(--s-4) var(--card-pad);
+}
+.dc-cells {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.dc-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: 0 var(--s-3);
+}
+.dc-cell:first-child {
+  padding-left: 0;
+}
+.dc-cell + .dc-cell {
+  border-left: var(--border-w) solid var(--divider);
+}
+.dc-ring,
+.dc-ring .ring-gauge {
+  width: 40px;
+  height: 40px;
+}
+.dc-ring .ring-track {
+  stroke: var(--ring-track);
+  stroke-width: 4;
+}
+.dc-ring .ring-fill {
+  stroke-width: 4;
+}
+.dc-ring.muted {
+  color: var(--text-muted);
+}
+.dc-cell-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.dc-cell-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.dc-value {
+  font-size: var(--text-lg);
+  color: var(--text);
+}
+.dc-sub {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.dc-off {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 40px;
+}
+.dc-off-text {
+  display: grid;
+  min-width: 0;
+}
+
+/* One compact warning line. */
+.dc-warn {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--r-md);
+  border: var(--border-w) solid var(--border);
+  background: var(--surface);
+}
+.dc-warn.tone-amber {
+  background: var(--warning-soft);
+  border-color: transparent;
+}
+.dc-warn.tone-red {
+  background: var(--danger-soft);
+  border-color: transparent;
+}
+.dc-warn-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Pinned actions. */
+.dc-pins {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: var(--s-3);
+}
+.dc-pin {
+  display: grid;
+  gap: var(--s-1);
+}
+.dc-pin-btn {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--s-2);
+  min-height: 84px;
+  padding: var(--s-3);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  text-align: center;
+}
+.dc-pin-btn:hover:not(:disabled):not([aria-disabled]) {
+  background: var(--surface-hover);
+}
+.dc-pin-btn:focus-visible,
+.dc-row-open:focus-visible,
+.dc-pinbtn:focus-visible,
+.dc-go:focus-visible,
+.dc-manage-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.dc-pin-btn[aria-disabled="true"],
+.dc-pin-btn:disabled {
+  cursor: default;
+}
+.dc-pin-offline,
+.dc-pin-permission,
+.dc-pin-disabled,
+.dc-pin-locked {
+  color: var(--text-2);
+}
+.dc-pin-tools {
+  display: flex;
+  justify-content: center;
+  gap: var(--s-1);
+}
+
+/* State chips. */
+.dc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px var(--s-2);
+  border-radius: var(--r-full);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--surface-hover);
+  color: var(--text-2);
+}
+.dc-chip-locked,
+.dc-chip-permission {
+  background: var(--warning-soft);
+  color: var(--amber);
+}
+.dc-chip-disabled {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.dc-chip-offline {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+/* The directory. */
+.dc-search {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-left: auto;
+  min-width: 0;
+  flex: 0 1 260px;
+  padding: 0 var(--s-3);
+  height: 34px;
+  border: var(--border-w) solid var(--control-border);
+  border-radius: var(--r-md);
+  background: var(--input, var(--surface));
+}
+.dc-search:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-ring);
+}
+.dc-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.dc-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--card-gap);
+}
+.dc-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dc-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-1);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.dc-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: var(--row-min);
+  border-top: var(--border-w) solid var(--divider);
+}
+.dc-group li:first-child {
+  border-top: 0;
+}
+.dc-row-open {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex: 1;
+  min-width: 0;
+  min-height: var(--row-min);
+  padding: 0 var(--s-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-row-open:hover:not(:disabled):not([aria-disabled]) {
+  background: var(--surface-hover);
+}
+.dc-row-open[aria-disabled="true"] {
+  cursor: default;
+  color: var(--text-2);
+}
+.dc-row-text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.dc-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-row-why {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-fix {
+  flex: none;
+}
+.dc-pinbtn,
+.dc-go {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.dc-pinbtn:hover,
+.dc-go:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.dc-pinbtn.on {
+  color: var(--accent);
+}
+.dc-go:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dc-dir-max {
+  width: min(960px, 92vw);
+  max-height: 88vh;
+  overflow: auto;
+}
+.dc-max-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: var(--bg-veil);
+}
+
+/* Management. */
+.dc-manage {
+  gap: 0;
+  padding: var(--s-2);
+}
+.dc-manage-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: var(--row-min);
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-manage-row:hover {
+  background: var(--surface-hover);
+}
+.dc-manage-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.dc-go-ico {
+  color: var(--text-muted);
+}
+
+/* Device settings (opened from the header's menu). */
+.dc-settings-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.dc-settings-title {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+@media (max-width: 1100px) {
+  .dc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dc-cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--s-3);
+  }
+  .dc-cell:nth-child(3) {
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+@media (pointer: coarse) {
+  .dc-row,
+  .dc-row-open {
+    min-height: var(--row-touch);
+  }
+}
+.dc-row-open { padding-block: var(--s-1); }

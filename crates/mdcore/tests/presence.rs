@@ -13,11 +13,19 @@ use mdcore::CoreEvent;
 
 /// Wait until `on` hears `node` in `state` (`seen`: with a last seen;
 /// the sink keeps every event, so the first, before any link, is skipped).
-fn wait_state(on: &TestNode, node: &str, state: PresenceState, seen: bool, within: Duration) -> mdcore::features::presence::Presence {
+fn wait_state(
+    on: &TestNode,
+    node: &str,
+    state: PresenceState,
+    seen: bool,
+    within: Duration,
+) -> mdcore::features::presence::Presence {
     on.sink
         .wait_until(within, |e| match e {
             CoreEvent::Presence { node: n, presence }
-                if n == node && presence.state == state && presence.last_seen_ago_s.is_some() == seen =>
+                if n == node
+                    && presence.state == state
+                    && presence.last_seen_ago_s.is_some() == seen =>
             {
                 Some(presence.clone())
             }
@@ -34,16 +42,35 @@ fn a_link_makes_a_device_online_and_losing_it_offline_with_a_last_seen() {
     let pc_id = pc.node_id();
 
     phone.engine.connect(&pc_id).unwrap();
-    assert!(phone.wait_connected(&pc, Duration::from_secs(10)).is_some(), "no link");
+    assert!(
+        phone.wait_connected(&pc, Duration::from_secs(10)).is_some(),
+        "no link"
+    );
     let up = wait_state(&phone, &pc_id, PresenceState::Online, false, WAIT);
-    assert!(matches!(up.route, Some(Route::Lan | Route::Direct)), "route {:?}", up.route);
+    assert!(
+        matches!(up.route, Some(Route::Lan | Route::Direct)),
+        "route {:?}",
+        up.route
+    );
     assert_eq!(up.last_seen_ago_s, None);
-    assert_eq!(phone.engine.presences()[&pc_id].state, PresenceState::Online);
+    assert_eq!(
+        phone.engine.presences()[&pc_id].state,
+        PresenceState::Online
+    );
 
     // The computer quits (a disconnect alone may be redialled from its side
     // at once): its link goes, and it's offline with a last seen.
     drop(pc);
-    let down = wait_state(&phone, &pc_id, PresenceState::Offline, true, Duration::from_secs(30));
+    let down = wait_state(
+        &phone,
+        &pc_id,
+        PresenceState::Offline,
+        true,
+        Duration::from_secs(30),
+    );
     assert_eq!(down.route, None);
-    assert_eq!(phone.engine.presences()[&pc_id].state, PresenceState::Offline);
+    assert_eq!(
+        phone.engine.presences()[&pc_id].state,
+        PresenceState::Offline
+    );
 }

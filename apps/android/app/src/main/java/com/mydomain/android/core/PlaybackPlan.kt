@@ -11,7 +11,7 @@ object PlaybackPlan {
     /** The output's buffer, in multiples of the smallest the device takes:
      *  room for a hiccup of the player thread, while the jitter buffer
      *  does the real smoothing. */
-    const val BUFFER_TIMES = 3
+    const val BUFFER_TIMES = 2
     /** Milliseconds pulled from the jitter buffer per write. */
     const val PERIOD_MS = 10
     /** Android 8: AudioTrack's low-latency performance mode. */
@@ -33,12 +33,12 @@ object PlaybackPlan {
     fun periodFrames(rate: Int): Int = maxOf(rate * PERIOD_MS / 1000, 1)
 
     /** How the output is opened: its rate, and whether in low-latency
-     *  mode (only on a nearby local link, where the stream is steady
-     *  enough for a small buffer, and where Android has it). */
+     *  mode (wherever Android has it: the jitter buffer, not the output's,
+     *  smooths the stream; [nearbyLowLatency] is kept for callers). */
     data class Track(val rate: Int, val lowLatency: Boolean)
 
     fun trackFor(rate: Int, nearbyLowLatency: Boolean, sdk: Int): Track =
-        Track(rate, nearbyLowLatency && sdk >= SDK_LOW_LATENCY_TRACK)
+        Track(rate, sdk >= SDK_LOW_LATENCY_TRACK)
 
     /** The output must be opened afresh: none yet, or another rate or
      *  mode. */

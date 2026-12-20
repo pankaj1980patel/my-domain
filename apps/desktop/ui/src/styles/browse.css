@@ -1,0 +1,112 @@
+/* Browse files card: search / sort / select bars, rows, drag-to-upload.
+   The base list styles (.browse-list, .browse-row, ...) are in app.css. */
+
+.bw-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-2) 0;
+}
+.bw-search {
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+.bw-search input {
+  width: 100%;
+}
+.bw-sort select {
+  min-width: 96px;
+}
+.bw-on {
+  background: var(--surface-2);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+.bw-count {
+  font-weight: 600;
+  margin-right: var(--s-2);
+}
+.bw-selbar {
+  padding: var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.bw-flip {
+  transform: rotate(180deg);
+}
+.bw-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-2);
+  margin: var(--s-2) 0;
+  padding: var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.bw-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.bw-clip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-2) 0;
+  padding: var(--s-2);
+  border: 1px dashed var(--accent);
+  border-radius: 10px;
+}
+.bw-list {
+  max-height: 460px;
+}
+.bw-row {
+  padding-inline: var(--s-1);
+  border-radius: 8px;
+}
+.bw-row:hover,
+.bw-row:focus-within {
+  background: var(--surface-2);
+}
+.bw-picked {
+  background: var(--surface-2);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.bw-kind {
+  display: inline-flex;
+  color: var(--text-2);
+  flex: none;
+}
+.bw-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.bw-icon {
+  padding-inline: var(--s-2);
+}
+.bw-danger {
+  color: var(--danger);
+}
+.bw-dropnote {
+  margin-top: var(--s-2);
+}
+/* A drag over the card (any folder), or over one folder's row. */
+.bw-drop-here {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+}
+.bw-over {
+  background: var(--surface-2);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

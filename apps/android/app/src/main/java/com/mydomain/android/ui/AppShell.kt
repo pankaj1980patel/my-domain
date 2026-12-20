@@ -232,7 +232,6 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
     val openNotes = { found: String? -> push(Dest(Dest.Kind.Notes, found)) }
     val openMessages = { t: MessagesTab ->
         push(Dest(Dest.Kind.Messages, t.name))
-        Attention.seenAt = System.currentTimeMillis()
     }
     val openFound: (Findable) -> Unit = { f ->
         when (f.kind) {
@@ -321,6 +320,14 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
         }
     }
 
+    // A synced-folder invitation asked for the Sync tab.
+    LaunchedEffect(Core.showSync) {
+        if (Core.showSync) {
+            only(Dest(Dest.Kind.Files, FilesTab.Sync.key))
+            Core.showSync = false
+        }
+    }
+
     // A launcher shortcut asked for one device's screen.
     LaunchedEffect(Core.showDevice) {
         Core.showDevice?.let { node ->
@@ -399,6 +406,8 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
 
     val top = stack.lastOrNull()
     val pushed = top != null
+    // A notification or shortcut covered the sheet: don't bring it back on Back.
+    LaunchedEffect(pushed) { if (pushed) adding = false }
     // System Back: the newest pushed screen, else back to Home.
     BackHandler(enabled = pushed || tab != Tab.Home) {
         if (pushed) pop() else tab = Tab.Home
@@ -472,7 +481,7 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
                             onOpenFocus = { n, f -> openDevice(n, f) },
                             onRename = { openDevice(it, "edit") },
                             onDevices = { tab = Tab.Devices },
-                            onAddDevice = { tab = Tab.Devices; adding = true },
+                            onAddDevice = { adding = true },
                             onActivity = { tab = Tab.Activity },
                             onActivityRow = openActivity,
                             onOnboarding = { push(Dest(Dest.Kind.Onboarding)) },
@@ -482,7 +491,7 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
                         onOpenFocus = { n, f -> openDevice(n, f) },
                         onRename = { openDevice(it, "edit") },
                         onDevices = { tab = Tab.Devices },
-                        onAddDevice = { tab = Tab.Devices; adding = true },
+                        onAddDevice = { adding = true },
                         onBattery = { openSettings("battery") },
                         onActivity = { tab = Tab.Activity },
                         onActivityRow = openActivity,
@@ -509,6 +518,7 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
                             MoreItem.Automations -> push(Dest(Dest.Kind.Automations))
                             MoreItem.Search -> push(Dest(Dest.Kind.Search))
                             MoreItem.ConnHealth -> push(Dest(Dest.Kind.ConnHealth))
+                            MoreItem.Help -> openHelp(null)
                         }
                     }
                 }
@@ -540,6 +550,7 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
                         bellCount = Attention.newMessages,
                         onBell = { openMessages(if (Attention.newMessages > 0) MessagesTab.Chats else MessagesTab.Notifications) },
                         onSettings = { openSettings(null) },
+                        onSearch = { push(Dest(Dest.Kind.Search)) },
                     )
                 } else {
                     // Pushed screens have no TopBar: keep them below the
@@ -592,7 +603,7 @@ private fun Main(prefs: SharedPreferences, snack: SnackbarHostState) {
                             colors = NavigationBarItemDefaults.colors(
                                 // Active navigation is the accent (kit rule).
                                 selectedIconColor = T.accentFg, selectedTextColor = T.accentFg,
-                                indicatorColor = T.accentBg,
+                                indicatorColor = T.surfaceSelected,
                                 unselectedIconColor = T.text3, unselectedTextColor = T.text3,
                             ),
                         )

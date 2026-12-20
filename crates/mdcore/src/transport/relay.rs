@@ -50,9 +50,67 @@ const BIN_VERSION: u8 = 1;
 /// The server's cap on a binary frame (apps/server `MAX_BIN_FRAME`): a
 /// record that won't fit goes as JSON.
 const BIN_MAX: usize = 1024 * 1024;
-/// Binary frames waiting for the socket. Full (the relay is slower than the
-/// frames): a frame is dropped, as a stale frame is worth nothing.
-const BIN_QUEUE: usize = 64;
+/// Video frames waiting for the socket. Full (the relay is slower than the
+/// frames): the whole backlog is dropped, and so is every delta until the
+/// next key frame (the sender is told to make one, `take_key_wanted`). A
+/// long queue only adds delay: at 30 frames a second this is about 150 ms.
+const VIDEO_QUEUE: usize = 5;
+/// Audio records waiting; full: the oldest goes (late audio is noise).
+const AUDIO_QUEUE: usize = 8;
+/// Snapshots and other small independent records waiting; full: the oldest goes.
+const OTHER_QUEUE: usize = 4;
+/// How long the socket may block reading while we have nothing to send
+/// (the loop reads and writes on one thread, as the TLS stream can't be
+/// shared): up to this is the delay of the first frame after a quiet spell.
+const IDLE_READ: Duration = Duration::from_millis(100);
+/// The same while frames are flowing (sent or received within `HOT_FOR`):
+/// what we queue goes out within this.
+const HOT_READ: Duration = Duration::from_millis(2);
+const HOT_FOR: Duration = Duration::from_secs(2);
+/// The loop pings the server this often (ms); the server (axum/tungstenite)
+/// answers every ping with a pong, and has no pings of its own.
+static PING_EVERY_MS: AtomicU64 = AtomicU64::new(20_000);
+/// Nothing at all (frame, ping or pong) from the server for this long (ms):
+/// the socket is dead (half-open after Wi-Fi -> mobile, NAT drop, sleep).
+/// A live server answers a ping within ~`PING_EVERY_MS`, so this is two
+/// missed pongs plus slack.
+static SILENCE_MS: AtomicU64 = AtomicU64::new(50_000);
+/// A write blocked this long means the peer isn't draining the socket.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Tune the relay liveness check (tests only): ping interval and the
+/// inbound silence after which the socket is dropped, in milliseconds.
+#[doc(hidden)]
+pub fn set_liveness_ms(ping_every: u64, silence: u64) {
+    PING_EVERY_MS.store(ping_every, Ordering::Relaxed);
+    SILENCE_MS.store(silence, Ordering::Relaxed);
+}
+
+/// Binary media records waiting for the relay socket, already framed. Shared
+/// between the senders (any thread) and the relay loop, which sends audio
+/// first, then snapshots, then video.
+#[derive(Default)]
+pub struct MediaQ {
+    audio: std::collections::VecDeque<Vec<u8>>,
+    other: std::collections::VecDeque<Vec<u8>>,
+    video: std::collections::VecDeque<Vec<u8>>,
+    /// The video backlog was dropped: deltas are dropped until a key frame.
+    need_key: bool,
+    /// Set with `need_key`; the sender takes it (`take_key_wanted`).
+    key_wanted: bool,
+    /// The relay loop ended: nothing is sent any more.
+    closed: bool,
+}
+
+impl MediaQ {
+    /// The next record to send: audio before snapshots before video.
+    fn pop(&mut self) -> Option<Vec<u8>> {
+        self.audio
+            .pop_front()
+            .or_else(|| self.other.pop_front())
+            .or_else(|| self.video.pop_front())
+    }
+}
 
 /// This engine's relay connection, if open.
 pub struct RelayConn {
@@ -69,7 +127,7 @@ pub struct RelayConn {
     /// The server forwards binary frames (its welcome said `"bin": 1`).
     bin: bool,
     /// Binary media records to send, already framed.
-    bin_tx: tokio::sync::mpsc::Sender<Vec<u8>>,
+    media: std::sync::Arc<parking_lot::Mutex<MediaQ>>,
     /// Peers whose relayed `Hello` said they read binary media.
     bin_peers: HashSet<String>,
 }
@@ -167,13 +225,40 @@ fn connect_relay<P: Platform>(ctx: &NetCtx<P>, url: &str, token: &str) -> Result
         return Ok(());
     }
     let hostport = relay_hostport(url).ok_or_else(|| format!("bad relay url: {url}"))?;
-    let addr: SocketAddr = hostport
+    // Every address the name has, in turn (a dead one must not hide the
+    // others), at most three.
+    let addrs: Vec<SocketAddr> = hostport
         .to_socket_addrs()
         .map_err(|e| e.to_string())?
-        .next()
-        .ok_or("relay host did not resolve")?;
-    let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(4))
-        .map_err(|e| format!("relay connect failed: {e}"))?;
+        .take(3)
+        .collect();
+    if addrs.is_empty() {
+        return Err("relay host did not resolve".into());
+    }
+    let mut last = String::new();
+    let mut stream = None;
+    for addr in &addrs {
+        match TcpStream::connect_timeout(addr, Duration::from_secs(4)) {
+            Ok(s) => {
+                stream = Some(s);
+                break;
+            }
+            Err(e) => last = e.to_string(),
+        }
+    }
+    let stream = stream.ok_or_else(|| format!("relay connect failed: {last}"))?;
+    // Small frames go out at once (audio, key presses), not after Nagle's wait.
+    let _ = stream.set_nodelay(true);
+    // A write into a dead connection must not block the loop for good, and
+    // the OS probes an idle one (a half-open socket otherwise errors only
+    // after the retransmit timeout, minutes).
+    let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
+    {
+        let ka = socket2::TcpKeepalive::new()
+            .with_time(Duration::from_secs(30))
+            .with_interval(Duration::from_secs(10));
+        let _ = socket2::SockRef::from(&stream).set_tcp_keepalive(&ka);
+    }
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .map_err(|e| e.to_string())?;
@@ -205,11 +290,11 @@ fn connect_relay<P: Platform>(ctx: &NetCtx<P>, url: &str, token: &str) -> Result
         }
         other => return Err(format!("relay auth failed: {other:?}")),
     };
-    let _ = raw.set_read_timeout(Some(Duration::from_millis(100)));
+    let _ = raw.set_read_timeout(Some(IDLE_READ));
 
     let id = RELAY_CONN_SEQ.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-    let (bin_tx, bin_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(BIN_QUEUE);
+    let media = std::sync::Arc::new(parking_lot::Mutex::new(MediaQ::default()));
     {
         let mut slot = ctx.relay.lock();
         if slot.is_some() {
@@ -222,12 +307,12 @@ fn connect_relay<P: Platform>(ctx: &NetCtx<P>, url: &str, token: &str) -> Result
             confirmed: HashSet::new(),
             used_at: Instant::now(),
             bin,
-            bin_tx,
+            media: media.clone(),
             bin_peers: HashSet::new(),
         });
     }
     let ctx = ctx.clone();
-    std::thread::spawn(move || relay_loop(ws, rx, bin_rx, ctx, id));
+    std::thread::spawn(move || relay_loop(ws, raw, rx, media, ctx, id));
     Ok(())
 }
 
@@ -281,7 +366,13 @@ pub fn close_if_unused<P: Platform>(ctx: &NetCtx<P>, idle: Duration) -> bool {
     let Some(r) = closing else {
         return false;
     };
-    // Its routes go with it (its loop's teardown no longer finds it).
+    close_now(ctx, r)
+}
+
+/// Close a relay already taken out of `ctx.relay`: its routes go with it
+/// (its loop's teardown no longer finds it), then its loop is told to
+/// close the socket.
+fn close_now<P: Platform>(ctx: &NetCtx<P>, r: RelayConn) -> bool {
     {
         let mut conns = ctx.ws_conns.lock();
         for (peer, conn) in &r.peers {
@@ -291,6 +382,15 @@ pub fn close_if_unused<P: Platform>(ctx: &NetCtx<P>, idle: Duration) -> bool {
         }
     }
     r.tx.send(CLOSE.to_string()).is_ok()
+}
+
+/// Drop the relay socket now (the network moved or went away: the socket is
+/// on the old network and may be half-open). Its routes are removed; the
+/// caller drops the peers' live state. The next link that needs the relay
+/// opens a fresh connection. Returns whether one was open.
+pub fn reset_relay<P: Platform>(ctx: &NetCtx<P>) -> bool {
+    let taken = ctx.relay.lock().take();
+    taken.is_some_and(|r| close_now(ctx, r))
 }
 
 /// Route `peer` through the relay: register its outgoing queue in
@@ -411,6 +511,7 @@ pub fn send_hello<P: Platform>(ctx: &NetCtx<P>, peer: &str) {
                 0
             },
             lane: String::new(),
+            bulk: false,
         })
         .unwrap_or_default()
     };
@@ -423,10 +524,10 @@ fn media_lane<P: Platform>(
     ctx: &NetCtx<P>,
     peer: &str,
     route: u64,
-) -> Option<tokio::sync::mpsc::Sender<Vec<u8>>> {
+) -> Option<std::sync::Arc<parking_lot::Mutex<MediaQ>>> {
     ctx.relay.lock().as_ref().and_then(|r| {
         (r.bin && r.peers.get(peer) == Some(&route) && r.bin_peers.contains(peer))
-            .then(|| r.bin_tx.clone())
+            .then(|| r.media.clone())
     })
 }
 
@@ -435,26 +536,72 @@ pub(crate) fn reads_media<P: Platform>(ctx: &NetCtx<P>, peer: &str, route: u64) 
     media_lane(ctx, peer, route).is_some()
 }
 
+/// Whether the relay's video backlog was dropped since this was last
+/// called: the encoder should make a key frame now.
+pub(crate) fn take_key_wanted<P: Platform>(ctx: &NetCtx<P>) -> bool {
+    let Some(q) = ctx.relay.lock().as_ref().map(|r| r.media.clone()) else {
+        return false;
+    };
+    let mut q = q.lock();
+    std::mem::take(&mut q.key_wanted)
+}
+
 /// Send a media record to `peer` as a binary relay frame, if `route` (its
 /// link's id) is its relayed route, the server forwards binary frames and
-/// the peer's `Hello` said it reads them.
+/// the peer's `Hello` said it reads them. `kind` picks the queue; `key`:
+/// a video frame a decoder can start from.
 pub(crate) fn send_media<P: Platform>(
     ctx: &NetCtx<P>,
     peer: &str,
     route: u64,
+    kind: super::media::MediaKind,
+    key: bool,
     record: &[u8],
 ) -> super::media::Sent {
-    use super::media::Sent;
-    let Some(tx) = media_lane(ctx, peer, route) else {
+    use super::media::{MediaKind, Sent};
+    let Some(q) = media_lane(ctx, peer, route) else {
         return Sent::NotBinary;
     };
     let Some(frame) = bin_frame(peer, record) else {
         return Sent::NotBinary;
     };
-    match tx.try_send(frame) {
-        Ok(()) => Sent::Yes,
-        Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => Sent::Dropped,
-        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => Sent::NotBinary,
+    let mut q = q.lock();
+    if q.closed {
+        return Sent::NotBinary;
+    }
+    match kind {
+        MediaKind::Audio => {
+            if q.audio.len() >= AUDIO_QUEUE {
+                q.audio.pop_front();
+            }
+            q.audio.push_back(frame);
+            Sent::Yes
+        }
+        MediaKind::Video if key => {
+            // Everything waiting is older than a picture that stands alone.
+            q.video.clear();
+            q.need_key = false;
+            q.video.push_back(frame);
+            Sent::Yes
+        }
+        MediaKind::Video if q.need_key => Sent::Dropped,
+        MediaKind::Video if q.video.len() >= VIDEO_QUEUE => {
+            q.video.clear();
+            q.need_key = true;
+            q.key_wanted = true;
+            Sent::Dropped
+        }
+        MediaKind::Video => {
+            q.video.push_back(frame);
+            Sent::Yes
+        }
+        _ => {
+            if q.other.len() >= OTHER_QUEUE {
+                q.other.pop_front();
+            }
+            q.other.push_back(frame);
+            Sent::Yes
+        }
     }
 }
 
@@ -488,17 +635,34 @@ type RelaySocket = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<Tc
 
 fn relay_loop<P: Platform>(
     mut ws: RelaySocket,
+    raw: TcpStream,
     mut rx: tokio::sync::mpsc::UnboundedReceiver<String>,
-    mut bin_rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    media: std::sync::Arc<parking_lot::Mutex<MediaQ>>,
     ctx: NetCtx<P>,
     my_id: u64,
 ) {
     let mut last_ping = Instant::now();
+    // Last time anything arrived from the server (any frame, ping or pong).
+    let mut last_rx = Instant::now();
     // The server closed us because the session was signed out.
     let mut signed_out = false;
+    // Frames flowed lately: read with the short timeout, so what is queued
+    // goes out at once (see `HOT_READ`).
+    let mut hot_until = Instant::now();
+    let mut hot = false;
     loop {
-        match ws.read() {
+        let now_hot = Instant::now() < hot_until;
+        if now_hot != hot {
+            hot = now_hot;
+            let _ = raw.set_read_timeout(Some(if hot { HOT_READ } else { IDLE_READ }));
+        }
+        let read = ws.read();
+        if read.is_ok() {
+            last_rx = Instant::now();
+        }
+        match read {
             Ok(WsMessage::Text(t)) => {
+                hot_until = Instant::now() + HOT_FOR;
                 let v = parse(&t);
                 signed_out |= v["error"] == "signed out";
                 on_server_frame(&ctx, &v)
@@ -506,6 +670,7 @@ fn relay_loop<P: Platform>(
             // A media record from a device of ours (the server says which).
             // It opens only with our key; one that doesn't is dropped.
             Ok(WsMessage::Binary(b)) => {
+                hot_until = Instant::now() + HOT_FOR;
                 if let Some((from, record)) = parse_bin(&b) {
                     super::media::on_record(&ctx, from, record);
                 }
@@ -517,31 +682,57 @@ fn relay_loop<P: Platform>(
             Err(_) => break,
         }
         let mut dead = false;
-        while let Ok(out) = rx.try_recv() {
-            if out == CLOSE {
-                let _ = ws.close(None);
-                let _ = ws.flush();
-                dead = true;
+        // Control frames first, then media one record at a time (audio
+        // before the rest), looking at the control queue between records;
+        // a bounded number, so reading isn't starved.
+        let mut media_sent = 0;
+        'send: loop {
+            while let Ok(out) = rx.try_recv() {
+                hot_until = Instant::now() + HOT_FOR;
+                if out == CLOSE {
+                    let _ = ws.close(None);
+                    let _ = ws.flush();
+                    dead = true;
+                    break 'send;
+                }
+                if ws.send(WsMessage::Text(out)).is_err() {
+                    dead = true;
+                    break 'send;
+                }
+            }
+            if media_sent >= 8 {
                 break;
             }
-            if ws.send(WsMessage::Text(out)).is_err() {
-                dead = true;
+            let Some(frame) = media.lock().pop() else {
                 break;
-            }
-        }
-        while let (false, Ok(frame)) = (dead, bin_rx.try_recv()) {
+            };
+            media_sent += 1;
+            hot_until = Instant::now() + HOT_FOR;
             if ws.send(WsMessage::Binary(frame)).is_err() {
                 dead = true;
+                break;
             }
         }
         // Keep idle proxies/NATs from dropping the connection.
-        if last_ping.elapsed() > Duration::from_secs(20) {
+        if last_ping.elapsed() > Duration::from_millis(PING_EVERY_MS.load(Ordering::Relaxed)) {
             dead |= ws.send(WsMessage::Ping(vec![])).is_err();
             last_ping = Instant::now();
+        }
+        // A server that answers nothing, not even our pings, is gone.
+        if last_rx.elapsed() > Duration::from_millis(SILENCE_MS.load(Ordering::Relaxed)) {
+            dead = true;
         }
         if dead || ctx.shutdown.load(Ordering::Relaxed) {
             break;
         }
+    }
+    // Senders must stop queueing for a socket that's gone.
+    {
+        let mut q = media.lock();
+        q.closed = true;
+        q.audio.clear();
+        q.other.clear();
+        q.video.clear();
     }
     // Tear down: forget the relay and every peer that was reached through it.
     let peers = {

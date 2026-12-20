@@ -75,6 +75,18 @@ export function KvmSetting() {
           <>
             <Show when={cur().supported} fallback={<p class="muted">{t("kvm.unsupported")}</p>}>
               <p class="muted small">{t("kvm.intro")}</p>
+              <label class="set-row switch-row">
+                <span class="set-text">
+                  <span class="set-label">{t("kvm.enabled")}</span>
+                  <span class="set-hint">{t("kvm.allowedHint")}</span>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={cur().enabled}
+                  onChange={(e) => apply(commands.kvmSetEnabled(e.currentTarget.checked))}
+                />
+              </label>
               <Show when={cur().blocked}>
                 {(why) => <p class="kvm-blocked small" role="note">{t(`kvm.blocked.${why()}` as Key)}</p>}
               </Show>
@@ -129,6 +141,7 @@ export function KvmSetting() {
               </div>
 
               <h3 class="small">{t("kvm.computers")}</h3>
+              <p class="muted small">{t("kvm.listHint")}</p>
               <Show when={cur().computers.length > 0} fallback={<p class="muted small">{t("kvm.noComputers")}</p>}>
                 <ul class="kvm-list">
                   <For each={cur().computers}>
@@ -145,7 +158,8 @@ export function KvmSetting() {
                             <span class="muted"> · {t("kvm.notLinked")}</span>
                           </Show>
                         </span>
-                        <label class="row small" title={t("kvm.allowed", { name: niceName(c.name) })}>
+                        <label class="row small kvm-allow" title={t("kvm.allowed", { name: niceName(c.name) })}>
+                          <span class="muted">{t("kvm.allowedShort")}</span>
                           <input
                             type="checkbox"
                             role="switch"
@@ -175,18 +189,6 @@ export function KvmSetting() {
                 </ul>
               </Show>
 
-              <label class="set-row switch-row">
-                <span class="set-text">
-                  <span class="set-label">{t("kvm.enabled")}</span>
-                  <span class="set-hint">{t("kvm.allowedHint")}</span>
-                </span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={cur().enabled}
-                  onChange={(e) => apply(commands.kvmSetEnabled(e.currentTarget.checked))}
-                />
-              </label>
               <label class="set-row switch-row">
                 <span class="set-text">
                   <span class="set-label">{t("kvm.clip")}</span>

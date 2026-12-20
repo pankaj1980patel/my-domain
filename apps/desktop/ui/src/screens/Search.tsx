@@ -11,7 +11,6 @@ import { peerName, state } from "../lib/core";
 import { FOUND_KINDS, KIND_LABEL, queryWords, searchAll, type Found, type FoundGroup, type FoundKind } from "../lib/search";
 import { FoundText } from "../components/Found";
 import { t, tn } from "../i18n";
-import { PageHelp } from "../help/HelpLink";
 
 /** Results per group with every kind shown, and with one kind. */
 const PER_GROUP = 20;
@@ -63,6 +62,7 @@ type Row = { type: "hit"; hit: Found } | { type: "more"; kind: FoundKind; total:
 export default function Search(props: { query?: string; onOpen: (f: Found) => void }) {
   const [groups, setGroups] = createSignal<FoundGroup[]>([]);
   const [busy, setBusy] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
   const [active, setActive] = createSignal(-1);
   let input: HTMLInputElement | undefined;
   let list: HTMLDivElement | undefined;
@@ -72,7 +72,15 @@ export default function Search(props: { query?: string; onOpen: (f: Found) => vo
     on(
       () => props.query,
       (q) => {
-        if (q) setQuery(q);
+        // From the palette or the quick panel: start clean, so no leftover chip hides results.
+        if (q) {
+          setKind("");
+          setNode("");
+          setWhen("any");
+          setFrom("");
+          setTo("");
+          setQuery(q);
+        }
       },
     ),
   );
@@ -96,6 +104,7 @@ export default function Search(props: { query?: string; onOpen: (f: Found) => vo
         return;
       }
       setBusy(true);
+      setFailed(false);
       timer = window.setTimeout(() => {
         const s = span();
         searchAll(q, {
@@ -110,7 +119,12 @@ export default function Search(props: { query?: string; onOpen: (f: Found) => vo
             setGroups(g);
             setBusy(false);
           },
-          () => mine === asked && setBusy(false),
+          () => {
+            if (mine !== asked) return;
+            setGroups([]);
+            setFailed(true);
+            setBusy(false);
+          },
         );
       }, SEARCH_DELAY);
     }),
@@ -195,7 +209,6 @@ export default function Search(props: { query?: string; onOpen: (f: Found) => vo
           <h1>{t("search.title")}</h1>
           <p class="muted">{t("search.subtitle")}</p>
         </div>
-        <PageHelp topic="getting-started" />
       </header>
       <div class="search-box">
         <input
@@ -283,8 +296,16 @@ export default function Search(props: { query?: string; onOpen: (f: Found) => vo
         when={words().length || filtered()}
         fallback={<p class="muted search-hint">{t("search.start")}</p>}
       >
-        <Show when={groups().length || busy()} fallback={<p class="muted search-hint">{t("search.none")}</p>}>
-          <div class="search-results" id="search-results" role="listbox" aria-label={t("search.results")} ref={list}>
+        <Show
+          when={groups().length || (busy() && !failed())}
+          fallback={<p class="muted search-hint">{failed() ? t("search.failed") : t("search.none")}</p>}
+        >
+          <Show when={busy() && !groups().length}>
+            <p class="muted search-hint" role="status">
+              {t("search.searching")}
+            </p>
+          </Show>
+          <div class="search-results" id="search-results" role="listbox" style={groups().length ? undefined : { display: "none" }} aria-label={t("search.results")} ref={list}>
             <For each={groups()}>
               {(g, gi) => (
                 <div class="search-group" role="group" aria-labelledby={`search-group-${g.kind}`}>

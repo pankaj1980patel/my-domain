@@ -110,10 +110,14 @@ fun TvHomeScreen(
         }
         LazyColumn(Modifier.weight(1f).fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (devices.isNotEmpty()) {
-                item { SectionTitle(stringResource(R.string.home_title), stringResource(R.string.home_view_all), onDevices) }
-                item {
-                    SoftCard(padding = PaddingValues(4.dp)) {
-                        devices.take(5).forEach { n -> DeviceListRow(n) { onOpen(n) } }
+                // The hero is the card on the left: not again here.
+                val others = devices.filter { it != hero }
+                if (others.isNotEmpty()) {
+                    item { SectionTitle(stringResource(R.string.home_title), stringResource(R.string.home_view_all), onDevices) }
+                    item {
+                        SoftCard(padding = PaddingValues(4.dp)) {
+                            others.take(5).forEach { n -> DeviceListRow(n) { onOpen(n) } }
+                        }
                     }
                 }
                 item { SectionTitle(stringResource(R.string.home_recent), stringResource(R.string.home_view_all), onActivity) }

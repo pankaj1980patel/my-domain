@@ -41,6 +41,7 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
+use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
@@ -108,6 +109,12 @@ type Conns = Arc<Mutex<HashMap<Key, (u64, Queue, Arc<AtomicU64>)>>>;
 /// or on purpose) must not make the server hold frames without end: past
 /// this the sender is told the target is offline, as if it had gone.
 pub const MAX_QUEUED: usize = 16 * 1024 * 1024;
+/// Most bytes of everything queued for one device for a binary (media)
+/// frame to be added (it may take the queue past this by one frame). Media is only worth anything fresh: past this the frame
+/// is dropped without a word (the receiver sees a gap and asks for a key
+/// frame), instead of piling up seconds of stale video behind a slow link.
+/// Text (control) frames keep the reliable `MAX_QUEUED`.
+pub const MAX_QUEUED_MEDIA: usize = 384 * 1024;
 /// Longest node id accepted (clients use short ids).
 const MAX_NODE_ID: usize = 128;
 /// Most relay connections one account may hold at once.
@@ -127,13 +134,24 @@ struct Queue {
 }
 
 impl Queue {
-    /// Queue `out` unless the device already has `MAX_QUEUED` bytes waiting.
+    /// Queue `out` unless the device already has `MAX_QUEUED` bytes waiting
+    /// (`false`: the sender is told it's offline). A binary frame has the
+    /// smaller `MAX_QUEUED_MEDIA`, and is dropped silently (`true`) past it.
     fn push(&self, out: Out) -> bool {
         let n = out.len();
+        let media = matches!(out, Out::Bin(_));
         let prev = self.bytes.fetch_add(n, Ordering::AcqRel);
-        if prev.saturating_add(n) > MAX_QUEUED {
+        // A media frame is let in while less than the cap is waiting (so a
+        // big key frame still passes an empty queue); control frames up to
+        // the cap, counting themselves.
+        let over = if media {
+            prev >= MAX_QUEUED_MEDIA
+        } else {
+            prev.saturating_add(n) > MAX_QUEUED
+        };
+        if over {
             self.bytes.fetch_sub(n, Ordering::AcqRel);
-            return false;
+            return media;
         }
         if self.tx.send(out).is_err() {
             self.bytes.fetch_sub(n, Ordering::AcqRel);
@@ -336,6 +354,7 @@ async fn serve(mut socket: WebSocket, s: RelayState) {
         bytes: Arc::clone(&queued),
         sid: sid.into(),
     };
+    let own_queue = queue.clone();
     let heard = Arc::new(AtomicU64::new(s.now_ms()));
     let admitted = {
         let mut conns = s.conns.lock().unwrap();
@@ -371,65 +390,76 @@ async fn serve(mut socket: WebSocket, s: RelayState) {
     }
     tracing::info!(user = %user_id, node = %node_id, "relay: connected");
 
-    // 2. Pump: frames from this device go to their target; frames queued for
-    //    this device go out on its socket.
-    loop {
-        tokio::select! {
-            incoming = tokio::time::timeout(IDLE_TIMEOUT, socket.recv()) => {
-                let Ok(incoming) = incoming else { break }; // silent too long
-                heard.store(s.now_ms(), Ordering::Relaxed);
-                let (len, to, out) = match incoming {
-                    Some(Ok(Message::Text(text))) => {
-                        // Charged before parsing, as everything read is.
-                        throttle(&s, &user_id, text.len()).await;
-                        let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
-                        let (Some(to), Some(data)) = (v["to"].as_str(), v.get("data")) else { continue };
-                        let out = json!({"from": node_id, "data": data}).to_string();
-                        (text.len(), to.to_string(), Out::Text(out))
-                    }
-                    Some(Ok(Message::Binary(frame))) => {
-                        throttle(&s, &user_id, frame.len()).await;
-                        let parsed = (frame.len() <= MAX_BIN_FRAME)
-                            .then(|| parse_bin(&frame))
-                            .flatten()
-                            .and_then(|(to, payload)| Some((to.to_string(), bin_out(&node_id, payload)?)));
-                        let Some((to, out)) = parsed else {
-                            s.stats.dropped.fetch_add(1, Ordering::Relaxed);
-                            continue;
-                        };
-                        (frame.len(), to, Out::Bin(out))
-                    }
-                    Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => continue,
-                    _ => break, // closed or error
-                };
-                // Same account only: the target is looked up under the
-                // sender's own user id.
-                let target = s.conns.lock().unwrap()
-                    .get(&(user_id.clone(), to.clone()))
-                    .map(|(_, q, _)| q.clone());
-                let delivered = target.map(|q| q.push(out)).unwrap_or(false);
-                if delivered {
-                    s.stats.frames.fetch_add(1, Ordering::Relaxed);
-                    s.stats.bytes.fetch_add(len as u64, Ordering::Relaxed);
-                } else {
-                    let reply = json!({"error": "offline", "to": to}).to_string();
-                    if socket.send(Message::Text(reply)).await.is_err() { break; }
+    // 2. Pump, as two halves so neither waits for the other: the reader
+    //    sends this device's frames to their targets (and may sleep in
+    //    `throttle`), the writer sends what is queued for this device (a
+    //    slow client socket must not stop us reading its frames).
+    let (mut sink, mut stream) = socket.split();
+    let reader = async {
+        loop {
+            let incoming = tokio::time::timeout(IDLE_TIMEOUT, stream.next()).await;
+            let Ok(incoming) = incoming else { break }; // silent too long
+            heard.store(s.now_ms(), Ordering::Relaxed);
+            let (len, to, out) = match incoming {
+                Some(Ok(Message::Text(text))) => {
+                    // Charged before parsing, as everything read is.
+                    throttle(&s, &user_id, text.len()).await;
+                    let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+                    let (Some(to), Some(data)) = (v["to"].as_str(), v.get("data")) else { continue };
+                    let out = json!({"from": node_id, "data": data}).to_string();
+                    (text.len(), to.to_string(), Out::Text(out))
                 }
-            }
-            Some(out) = rx.recv() => {
-                queued.fetch_sub(out.len(), Ordering::AcqRel);
-                let msg = match out {
-                    Out::Text(t) => Message::Text(t),
-                    Out::Bin(b) => Message::Binary(b),
-                    Out::Close => {
-                        let bye = json!({"error": "signed out"}).to_string();
-                        let _ = socket.send(Message::Text(bye)).await;
-                        break;
-                    }
-                };
-                if socket.send(msg).await.is_err() { break; }
+                Some(Ok(Message::Binary(frame))) => {
+                    throttle(&s, &user_id, frame.len()).await;
+                    let parsed = (frame.len() <= MAX_BIN_FRAME)
+                        .then(|| parse_bin(&frame))
+                        .flatten()
+                        .and_then(|(to, payload)| Some((to.to_string(), bin_out(&node_id, payload)?)));
+                    let Some((to, out)) = parsed else {
+                        s.stats.dropped.fetch_add(1, Ordering::Relaxed);
+                        continue;
+                    };
+                    (frame.len(), to, Out::Bin(out))
+                }
+                Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => continue,
+                _ => break, // closed or error
+            };
+            // Same account only: the target is looked up under the
+            // sender's own user id.
+            let target = s.conns.lock().unwrap()
+                .get(&(user_id.clone(), to.clone()))
+                .map(|(_, q, _)| q.clone());
+            let delivered = target.map(|q| q.push(out)).unwrap_or(false);
+            if delivered {
+                s.stats.frames.fetch_add(1, Ordering::Relaxed);
+                s.stats.bytes.fetch_add(len as u64, Ordering::Relaxed);
+            } else {
+                // Through our own queue, so the writer is the only one
+                // that touches the socket.
+                let reply = json!({"error": "offline", "to": to}).to_string();
+                if !own_queue.push(Out::Text(reply)) { break; }
             }
         }
+    };
+    let writer = async {
+        while let Some(out) = rx.recv().await {
+            queued.fetch_sub(out.len(), Ordering::AcqRel);
+            let msg = match out {
+                Out::Text(t) => Message::Text(t),
+                Out::Bin(b) => Message::Binary(b),
+                Out::Close => {
+                    let bye = json!({"error": "signed out"}).to_string();
+                    let _ = sink.send(Message::Text(bye)).await;
+                    break;
+                }
+            };
+            if sink.send(msg).await.is_err() { break; }
+        }
+    };
+    // Either half ending ends the connection.
+    tokio::select! {
+        _ = reader => {}
+        _ = writer => {}
     }
     remove_if_ours(&s, &key, my_id);
     tracing::info!(user = %user_id, node = %node_id, "relay: disconnected");
@@ -813,9 +843,9 @@ mod tests {
             bytes: Arc::default(),
             sid: "".into(),
         };
-        let chunk = vec![0u8; 1024 * 1024];
+        let chunk = "x".repeat(1024 * 1024);
         let mut taken = 0;
-        while q.push(Out::Bin(chunk.clone())) {
+        while q.push(Out::Text(chunk.clone())) {
             taken += 1;
             assert!(taken <= MAX_QUEUED / chunk.len(), "queue never filled");
         }
@@ -824,7 +854,28 @@ mod tests {
         // Draining (as the socket pump does) makes room again.
         let out = rx.try_recv().unwrap();
         q.bytes.fetch_sub(out.len(), Ordering::AcqRel);
-        assert!(q.push(Out::Bin(chunk)));
+        assert!(q.push(Out::Text(chunk)));
+    }
+
+    #[test]
+    fn media_frames_are_dropped_silently_past_a_small_cap() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let q = Queue {
+            tx,
+            bytes: Arc::default(),
+            sid: "".into(),
+        };
+        let frame = vec![0u8; 100 * 1024];
+        for _ in 0..10 {
+            assert!(q.push(Out::Bin(frame.clone()))); // never "offline"
+        }
+        let mut queued = 0;
+        while let Ok(out) = rx.try_recv() {
+            queued += out.len();
+        }
+        assert!(queued < MAX_QUEUED_MEDIA + frame.len() && queued >= MAX_QUEUED_MEDIA);
+        // Control frames are still taken (the cap is not theirs).
+        assert!(q.push(Out::Text("x".into())));
     }
 
     #[test]

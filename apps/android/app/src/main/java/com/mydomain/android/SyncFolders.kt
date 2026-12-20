@@ -32,11 +32,70 @@ object SyncFolders {
     private const val SUBFOLDER = "my-domain"
     private const val SYNC = "Sync"
 
-    /** Invitations already announced (once each per process). */
-    private val announced: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Extra on the invitation notice's intent: open Files > Sync. */
+    const val EXTRA_OPEN_SYNC = "com.mydomain.android.OPEN_SYNC"
 
-    /** Synced folders can go in the public Downloads (Android 11+). */
-    val publicPossible: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    private const val PREFS = "sync_folders"
+    private const val ANNOUNCED = "announced"
+
+    /** Invitations already announced (kept across restarts, so a restart
+     *  doesn't say them again). */
+    private val announced: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private var announcedLoaded = false
+
+    @Volatile private var writableAt = 0L
+    @Volatile private var writable = false
+
+    /** Synced folders can go in the public Downloads: Android 11+, and a
+     *  file can really be written there (checked, not assumed; for a
+     *  minute at a time). */
+    val publicPossible: Boolean
+        get() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+            val now = System.currentTimeMillis()
+            if (now - writableAt > 60_000) {
+                writable = runCatching {
+                    val dir = File(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), SUBFOLDER), SYNC)
+                    dir.mkdirs()
+                    dir.isDirectory && run {
+                        val f = File(dir, ".write-test")
+                        f.writeText("x")
+                        f.delete()
+                        true
+                    }
+                }.getOrDefault(false)
+                writableAt = now
+            }
+            return writable
+        }
+
+    /** Show [path] in the system's file app (only the phone's shared
+     *  storage can be shown that way). False when it can't be opened. */
+    fun openFolder(ctx: Context, path: String): Boolean {
+        val prefix = "/storage/emulated/0/"
+        if (!path.startsWith(prefix)) return false
+        val doc = android.net.Uri.Builder()
+            .scheme("content").authority("com.android.externalstorage.documents")
+            .appendPath("document").appendPath("primary:" + path.removePrefix(prefix))
+            .build()
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(doc, "vnd.android.document/directory")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { ctx.startActivity(intent) }.isSuccess
+    }
+
+    private fun seen(ctx: Context, id: String): Boolean {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        synchronized(this) {
+            if (!announcedLoaded) {
+                announced.addAll(prefs.getStringSet(ANNOUNCED, emptySet()).orEmpty())
+                announcedLoaded = true
+            }
+            if (!announced.add(id)) return true
+            prefs.edit().putStringSet(ANNOUNCED, announced.toSet()).apply()
+            return false
+        }
+    }
 
     /** The folder that holds the synced folders on this phone: the public
      *  Downloads/my-domain/Sync where possible, unless [appOnly]; else the
@@ -65,12 +124,12 @@ object SyncFolders {
     /** `sync-pairs`: a notice for each new invitation (from a computer). */
     fun onPairs(ctx: Context, pairs: List<SyncPairInfo>) {
         for (p in pairs) {
-            if (p.state != "invited" || !announced.add(p.id)) continue
+            if (p.state != "invited" || seen(ctx, p.id)) continue
             val device = Core.peerName(p.peer)
             val open = PendingIntent.getActivity(
                 ctx, p.id.hashCode(),
                 Intent(ctx, MainActivity::class.java)
-                    .putExtra(PhoneLocation.EXTRA_OPEN_SETTINGS, true)
+                    .putExtra(EXTRA_OPEN_SYNC, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )

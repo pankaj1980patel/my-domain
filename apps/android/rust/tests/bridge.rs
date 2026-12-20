@@ -35,6 +35,13 @@ impl EventListener for Recorder {
         let v = serde_json::json!({ "from": from, "seq": seq, "jpeg": jpeg });
         self.0.lock().unwrap().push(("screen-frame".into(), v));
     }
+
+    fn on_screen_video(&self, from: String, seq: u64, key: bool, width: u16, height: u16, data: Vec<u8>) {
+        let v = serde_json::json!({
+            "from": from, "seq": seq, "key": key, "width": width, "height": height, "data": data,
+        });
+        self.0.lock().unwrap().push(("screen-video".into(), v));
+    }
 }
 
 impl Recorder {

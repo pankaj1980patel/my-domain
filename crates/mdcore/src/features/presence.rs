@@ -87,7 +87,9 @@ pub fn state_of(live: bool, reach: DeviceReach, stage: Option<&str>) -> Presence
         DeviceReach::Waking => PresenceState::Waking,
         DeviceReach::Asleep => PresenceState::Asleep,
         DeviceReach::Unreachable | DeviceReach::Offline => match stage {
-            None | Some("connected" | "failed" | "asleep" | "waking" | "idle") => PresenceState::Offline,
+            None | Some("connected" | "failed" | "asleep" | "waking" | "idle") => {
+                PresenceState::Offline
+            }
             Some(_) => PresenceState::Connecting,
         },
     }
@@ -97,7 +99,10 @@ pub fn state_of(live: bool, reach: DeviceReach, stage: Option<&str>) -> Presence
 /// it is. `"unknown"` when the name says nothing.
 pub fn icon_from_name(name: &str) -> &'static str {
     let n = name.to_lowercase();
-    let words: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let words: Vec<&str> = n
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
     let has = |ws: &[&str]| ws.iter().any(|w| n.contains(w));
     let word = |ws: &[&str]| ws.iter().any(|w| words.contains(w));
     if has(&["ipad", "tablet", "galaxy tab", "surface go"]) || word(&["tab"]) {
@@ -109,23 +114,44 @@ pub fn icon_from_name(name: &str) -> &'static str {
     if has(&["imac"]) {
         return "imac";
     }
-    if has(&["mac mini", "macmini", "mac studio", "macstudio"]) || n.contains("mac pro") && !n.contains("macbook") {
+    if has(&["mac mini", "macmini", "mac studio", "macstudio"])
+        || n.contains("mac pro") && !n.contains("macbook")
+    {
         return "mac_desktop";
     }
     if has(&["iphone"]) {
         return "phone";
     }
     if has(&[
-        "pixel", "galaxy", "oneplus", "redmi", "xiaomi", "poco", "oppo", "vivo", "realme", "moto", "nokia",
-        "android", "phone",
+        "pixel", "galaxy", "oneplus", "redmi", "xiaomi", "poco", "oppo", "vivo", "realme", "moto",
+        "nokia", "android", "phone",
     ]) || word(&["nothing"])
-        || n.starts_with("sm-") || n.contains(" sm-")
+        || n.starts_with("sm-")
+        || n.contains(" sm-")
     {
         return "android_phone";
     }
     if has(&[
-        "aspire", "thinkpad", "ideapad", "latitude", "inspiron", "xps", "zenbook", "vivobook", "pavilion", "envy",
-        "spectre", "elitebook", "probook", "nitro", "predator", "legion", "yoga", "surface", "chromebook", "laptop",
+        "aspire",
+        "thinkpad",
+        "ideapad",
+        "latitude",
+        "inspiron",
+        "xps",
+        "zenbook",
+        "vivobook",
+        "pavilion",
+        "envy",
+        "spectre",
+        "elitebook",
+        "probook",
+        "nitro",
+        "predator",
+        "legion",
+        "yoga",
+        "surface",
+        "chromebook",
+        "laptop",
         "notebook",
     ]) || word(&["swift"])
     {
@@ -172,22 +198,40 @@ pub fn of<P: Platform>(ctx: &NetCtx<P>, node: &str) -> Presence {
     let last_seen_ago_s = if link.is_some() {
         None
     } else {
-        super::links_map::last_seen(ctx, node).map(|t| u32::try_from(crate::transport::now_secs().saturating_sub(t)).unwrap_or(u32::MAX))
+        super::links_map::last_seen(ctx, node).map(|t| {
+            u32::try_from(crate::transport::now_secs().saturating_sub(t)).unwrap_or(u32::MAX)
+        })
     };
-    let name = ctx.peers.lock().get(node).map(|p| p.name.clone()).unwrap_or_default();
+    let name = ctx
+        .peers
+        .lock()
+        .get(node)
+        .map(|p| p.name.clone())
+        .unwrap_or_default();
     let icon = icon_of(&super::device_kind::of(ctx, node).icon, &name);
-    Presence { state, route, last_seen_ago_s, icon }
+    Presence {
+        state,
+        route,
+        last_seen_ago_s,
+        icon,
+    }
 }
 
 /// Every known device, by node id.
 pub fn all<P: Platform>(ctx: &NetCtx<P>) -> HashMap<String, Presence> {
     let nodes: Vec<String> = ctx.peers.lock().keys().cloned().collect();
-    nodes.into_iter().map(|n| (n.clone(), of(ctx, &n))).collect()
+    nodes
+        .into_iter()
+        .map(|n| (n.clone(), of(ctx, &n)))
+        .collect()
 }
 
 /// A connect to `node` reached `stage`.
 pub fn progress<P: Platform>(ctx: &NetCtx<P>, node: &str, stage: &str) {
-    st(ctx).stage.lock().insert(node.to_string(), stage.to_string());
+    st(ctx)
+        .stage
+        .lock()
+        .insert(node.to_string(), stage.to_string());
     refresh(ctx, node);
 }
 
@@ -213,7 +257,10 @@ pub fn refresh<P: Platform>(ctx: &NetCtx<P>, node: &str) {
         news
     };
     if news {
-        ctx.sink.emit(CoreEvent::Presence { node: node.to_string(), presence: now });
+        ctx.sink.emit(CoreEvent::Presence {
+            node: node.to_string(),
+            presence: now,
+        });
     }
 }
 
@@ -231,18 +278,42 @@ mod tests {
 
     #[test]
     fn a_live_link_is_online_whatever_else_was_said() {
-        assert_eq!(state_of(true, DeviceReach::Asleep, Some("failed")), PresenceState::Online);
+        assert_eq!(
+            state_of(true, DeviceReach::Asleep, Some("failed")),
+            PresenceState::Online
+        );
     }
 
     #[test]
     fn without_a_link_the_reach_and_the_connect_decide() {
-        assert_eq!(state_of(false, DeviceReach::Waking, None), PresenceState::Waking);
-        assert_eq!(state_of(false, DeviceReach::Asleep, Some("quic")), PresenceState::Asleep);
-        assert_eq!(state_of(false, DeviceReach::Offline, Some("quic")), PresenceState::Connecting);
-        assert_eq!(state_of(false, DeviceReach::Offline, Some("relay")), PresenceState::Connecting);
-        assert_eq!(state_of(false, DeviceReach::Offline, Some("failed")), PresenceState::Offline);
-        assert_eq!(state_of(false, DeviceReach::Unreachable, None), PresenceState::Offline);
-        assert_eq!(state_of(false, DeviceReach::Offline, None), PresenceState::Offline);
+        assert_eq!(
+            state_of(false, DeviceReach::Waking, None),
+            PresenceState::Waking
+        );
+        assert_eq!(
+            state_of(false, DeviceReach::Asleep, Some("quic")),
+            PresenceState::Asleep
+        );
+        assert_eq!(
+            state_of(false, DeviceReach::Offline, Some("quic")),
+            PresenceState::Connecting
+        );
+        assert_eq!(
+            state_of(false, DeviceReach::Offline, Some("relay")),
+            PresenceState::Connecting
+        );
+        assert_eq!(
+            state_of(false, DeviceReach::Offline, Some("failed")),
+            PresenceState::Offline
+        );
+        assert_eq!(
+            state_of(false, DeviceReach::Unreachable, None),
+            PresenceState::Offline
+        );
+        assert_eq!(
+            state_of(false, DeviceReach::Offline, None),
+            PresenceState::Offline
+        );
     }
 
     #[test]

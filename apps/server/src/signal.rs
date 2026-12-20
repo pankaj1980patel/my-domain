@@ -272,17 +272,15 @@ pub async fn relay(
     let coll = s.db.collection::<Device>(crate::models::DEVICES_COLL);
 
     // Anti-spoof: the claimed sender must be one of the caller's devices.
-    if coll
-        .find_one(doc! { "user_id": &user.user_id, "node_id": &req.from })
-        .await?
-        .is_none()
-    {
+    // (Both lookups are independent: asked together.)
+    let (sender, target) = futures::try_join!(
+        async { coll.find_one(doc! { "user_id": &user.user_id, "node_id": &req.from }).await },
+        async { coll.find_one(doc! { "user_id": &user.user_id, "node_id": &req.to }).await },
+    )?;
+    if sender.is_none() {
         return Err(AppError::BadRequest("unknown 'from' device".into()));
     }
-    let target = coll
-        .find_one(doc! { "user_id": &user.user_id, "node_id": &req.to })
-        .await?
-        .ok_or(AppError::BadRequest("unknown 'to' device".into()))?;
+    let target = target.ok_or(AppError::BadRequest("unknown 'to' device".into()))?;
 
     // 1. The target's WebSocket, if it's connected: instant, and needs no
     //    push service (desktops are always on; phones while the app runs).

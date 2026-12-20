@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +78,7 @@ import com.mydomain.android.R
 import com.mydomain.android.core.ChatHistory
 import com.mydomain.android.core.ChatMessage
 import com.mydomain.android.core.ChatPage
+import com.mydomain.android.core.ChatSeen
 import com.mydomain.android.core.ChatStatus
 import com.mydomain.android.core.ClipLog
 import com.mydomain.android.core.Core
@@ -113,6 +115,7 @@ internal fun ChatTile(node: String, found: Long? = null) {
             delivered = it.status == ChatStatus.Delivered,
             failed = it.status == ChatStatus.Failed,
             fromHistory = true,
+            cut = it.truncated,
         )
     }
     // "Clear" waiting on its Undo: what it will remove is hidden already.
@@ -131,9 +134,13 @@ internal fun ChatTile(node: String, found: Long? = null) {
     DisposableEffect(node, lifecycle) {
         Core.chatOnScreen = node
         ChatNotifs.seen(notifCtx, node)
+        ChatSeen.mark(node)
         // Back to the app with this chat open: what came meanwhile is seen.
         val back = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) ChatNotifs.seen(notifCtx, node)
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                ChatNotifs.seen(notifCtx, node)
+                ChatSeen.mark(node)
+            }
         }
         lifecycle.addObserver(back)
         onDispose {
@@ -146,33 +153,55 @@ internal fun ChatTile(node: String, found: Long? = null) {
     var jumped by remember(node, found) { mutableStateOf(false) }
     // Opens at the newest message (or the one a search found, once); a
     // new one scrolls into view.
+    // One that comes in while older ones are being read doesn't pull the
+    // reader down: "New message" offers the way instead.
+    var newBelow by remember(node) { mutableStateOf(false) }
     LaunchedEffect(node, lastTs, thread.size > 0) {
         if (thread.isEmpty()) return@LaunchedEffect
         val lead = if (more) 1 else 0
+        val first = !jumped
         val at = if (found != null && !jumped) thread.indexOfFirst { it.id == found } else -1
         jumped = true
-        state.scrollToItem(if (at >= 0) at + lead else thread.size - 1 + lead)
+        val info = state.layoutInfo
+        val nearEnd = (info.visibleItemsInfo.lastOrNull()?.index ?: Int.MAX_VALUE) >= info.totalItemsCount - 4
+        if (first || at >= 0 || nearEnd || !thread.last().incoming) {
+            state.scrollToItem(if (at >= 0) at + lead else thread.size - 1 + lead)
+            newBelow = false
+        } else {
+            newBelow = true
+        }
     }
+    LaunchedEffect(state.canScrollForward) { if (!state.canScrollForward) newBelow = false }
+    // Arriving while on screen: read as it comes.
+    LaunchedEffect(node, lastTs) { if (Core.visible) ChatSeen.mark(node) }
+    val live1 = linkStateOf(node)
+    val offline = live1 != LinkState.Direct && live1 != LinkState.Relay
     val ctx = LocalContext.current
     val timeFmt = remember { android.text.format.DateFormat.getTimeFormat(ctx) }
     // The whole screen: the thread scrolls, the input stays at the bottom.
     Column(Modifier.fillMaxSize()) {
         if (thread.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
-                // "Clear", small and away from the input.
-                TextButton({ PendingClears.ask(undo, clearKey, cleared, undoLabel) { Core.clearChat(node) } }, Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.chat_clear), color = T.text2, style = MaterialTheme.typography.labelLarge)
+                // "Clear", small and away from the input: a trash icon with its word.
+                TextButton({ PendingClears.ask(undo, clearKey, cleared, undoLabel) { Core.clearChat(node) } }, Modifier.heightIn(min = 40.dp)) {
+                    LIcon(R.drawable.ic_lucide_trash_2, T.text2, 16.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.chat_clear), color = T.text2, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.fillMaxSize(),
             state = state,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (thread.isEmpty()) {
-                item { Muted(stringResource(R.string.chat_empty), Modifier.fillMaxWidth().padding(vertical = 8.dp), center = true) }
+                item {
+                    Muted(stringResource(R.string.chat_empty), Modifier.fillMaxWidth().padding(vertical = 8.dp), center = true)
+                    if (offline) Muted(stringResource(R.string.chat_empty_offline), Modifier.fillMaxWidth().padding(vertical = 4.dp), center = true)
+                }
             }
             if (more) {
                 item {
@@ -206,15 +235,50 @@ internal fun ChatTile(node: String, found: Long? = null) {
                                 .align(if (m.incoming) Alignment.CenterStart else Alignment.CenterEnd)
                                 .widthIn(max = maxWidth * 0.75f)
                                 .alpha(if (waiting) 0.7f else 1f)
-                                .background(if (m.incoming) { if (T.glass) Color.White.copy(alpha = 0.075f) else T.surface2 } else { if (T.glass) Color(0xCC285EE4) else T.primary }, shape)
+                                .background(if (m.incoming) { T.surface2 } else { T.primary }, shape)
                                 .padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 4.dp),
                         ) {
-                            Text(m.text, color = ink, style = MaterialTheme.typography.bodyMedium)
+                            // A long one is cut to a few lines, "Show more" opens it.
+                            val long = m.text.length > 800 || m.text.count { it == '\n' } > 14
+                            var open by remember(m.id) { mutableStateOf(false) }
+                            // Long-press selects, with the system's Copy.
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(
+                                    m.text, color = ink, style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = if (long && !open) 12 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (long) {
+                                TextButton({ open = !open }, Modifier.heightIn(min = 36.dp)) {
+                                    Text(stringResource(if (open) R.string.chat_show_less else R.string.chat_show_more), color = ink, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            if (m.cut) {
+                                Text(stringResource(R.string.chat_cut), color = ink.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
+                            }
                             if (waiting) {
                                 Text(stringResource(R.string.chat_sends_when_connected), color = ink, style = MaterialTheme.typography.labelMedium)
                             }
                             if (m.failed) {
-                                Text(stringResource(R.string.chat_failed), color = ink, style = MaterialTheme.typography.labelMedium)
+                                // An icon and the words (not only a colour), on a light chip.
+                                Row(
+                                    Modifier.background(T.surface, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    LIcon(R.drawable.ic_lucide_triangle_alert, T.danger, 14.dp)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(R.string.chat_failed), color = T.danger, style = MaterialTheme.typography.labelMedium)
+                                }
+                                if (!m.incoming && !m.cut && m.msgId != null) {
+                                    TextButton(
+                                        { scope.launch { try { Core.sendMessage(node, m.text, m.msgId) } catch (e: Exception) { toast(friendlyError(e)) } } },
+                                        Modifier.heightIn(min = 40.dp),
+                                    ) {
+                                        LIcon(R.drawable.ic_lucide_refresh_cw, ink, 16.dp)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(R.string.chat_retry), color = ink, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
                             }
                             // Time at the bottom right, with the delivery tick on ours: a clock
                             // while it waits, one tick sent, two once the device confirmed it.
@@ -238,10 +302,31 @@ internal fun ChatTile(node: String, found: Long? = null) {
             }
             if (keep) item { Muted(stringResource(R.string.chat_kept)) }
         }
+        if (newBelow) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
+                    .background(T.primary, RoundedCornerShape(20.dp))
+                    .clickable { scope.launch { state.animateScrollToItem(state.layoutInfo.totalItemsCount - 1) } }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LIcon(R.drawable.ic_lucide_arrow_down, T.onPrimary, 16.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.chat_new_message), color = T.onPrimary, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        }
+        if (offline && thread.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                LIcon(R.drawable.ic_lucide_clock, T.text2, 14.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.chat_offline_note), color = T.text2, style = MaterialTheme.typography.labelMedium)
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
             // A rounded pill that grows to a few lines.
             OutlinedTextField(
-                text, { text = it }, Modifier.weight(1f).focusHalo(24.dp),
+                text, { if (it.length <= 250_000) text = it }, Modifier.weight(1f).focusHalo(24.dp),
                 placeholder = { Text(stringResource(R.string.chat_hint)) },
                 maxLines = 5,
                 shape = RoundedCornerShape(24.dp),
@@ -260,9 +345,11 @@ internal fun ChatTile(node: String, found: Long? = null) {
                 onClick = {
                     val t = text.trim()
                     if (t.isNotEmpty()) {
-                        busy = true
+                        // The bubble holds the text from here (with "Try again" if
+                        // it fails), so the box is free for the next one.
+                        text = ""
                         scope.launch {
-                            try { Core.sendMessage(node, t); text = "" } catch (e: Exception) { toast(friendlyError(e)) } finally { busy = false }
+                            try { Core.sendMessage(node, t) } catch (e: Exception) { toast(friendlyError(e)) }
                         }
                     }
                 },
@@ -316,19 +403,32 @@ internal fun ClipboardTile(node: String) {
             scope.launch {
                 try { Core.pullClipboard(node); toast(asked) } catch (e: Exception) { toast(friendlyError(e)) } finally { busy = false }
             }
-        }, Modifier.fillMaxWidth(), enabled = !busy)
+        }, Modifier.fillMaxWidth(), enabled = !busy, icon = R.drawable.ic_lucide_clipboard_paste)
         val ctx = androidx.compose.ui.platform.LocalContext.current
+        val textSent = stringResource(R.string.clipboard_text_sent)
+        val noText = stringResource(R.string.qs_nothing_copied)
+        SoftButton(stringResource(R.string.clipboard_send_text), {
+            scope.launch {
+                try {
+                    if (Core.sendClipboardText(ctx, node) != null) toast(textSent) else toast(noText)
+                } catch (e: Exception) { toast(friendlyError(e)) }
+            }
+        }, Modifier.fillMaxWidth(), icon = R.drawable.ic_lucide_send)
         val pictureSent = stringResource(R.string.clipboard_picture_sent)
         val noPicture = stringResource(R.string.clipboard_no_picture)
-        SoftButton(stringResource(R.string.clipboard_send_picture), {
+        var sendingPicture by remember { mutableStateOf(false) }
+        SoftButton(stringResource(if (sendingPicture) R.string.clipboard_sending else R.string.clipboard_send_picture), {
+            sendingPicture = true
             scope.launch {
                 try {
                     if (Core.sendClipboardImage(ctx, node)) toast(pictureSent) else toast(noPicture)
-                } catch (e: Exception) { toast(friendlyError(e)) }
+                } catch (e: Throwable) { toast(friendlyError(e)) } finally { sendingPicture = false }
             }
-        }, Modifier.fillMaxWidth())
+        }, Modifier.fillMaxWidth(), enabled = !sendingPicture, icon = R.drawable.ic_lucide_image)
         ClipSyncSwitch(stringResource(R.string.clipboard_sync))
-        ClipHistory()
+        // One list: the kept history has its own tile; this short one only
+        // shows while that history is off.
+        if (!ClipLog.enabled) ClipHistory()
     }
 }
 
@@ -394,16 +494,18 @@ internal fun NotifyTile() {
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
     val sent = stringResource(R.string.notify_sent)
     Tile(title = stringResource(R.string.notify_title)) {
         Field(title, { title = it }, stringResource(R.string.notify_field_title))
         Field(body, { body = it }, stringResource(R.string.notify_field_message))
         SoftButton(stringResource(R.string.notify_send_all), {
             val t = title.trim()
+            sending = true
             scope.launch {
-                try { Core.shareNotification(t, body.trim()); title = ""; body = ""; toast(sent) } catch (e: Exception) { toast(friendlyError(e)) }
+                try { Core.shareNotification(t, body.trim()); title = ""; body = ""; toast(sent) } catch (e: Exception) { toast(friendlyError(e)) } finally { sending = false }
             }
-        }, Modifier.fillMaxWidth(), enabled = title.isNotBlank())
+        }, Modifier.fillMaxWidth(), enabled = title.isNotBlank() && !sending)
     }
 }
 

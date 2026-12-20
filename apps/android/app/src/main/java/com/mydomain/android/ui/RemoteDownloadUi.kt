@@ -92,14 +92,17 @@ fun DownloadOnChooser() {
         title = { Text(stringResource(R.string.dl_choose_title), color = T.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Muted(link)
+                Muted(if (link.length > 120) link.take(120) + "…" else link)
+                Muted(stringResource(R.string.dl_choose_hint))
                 val list = targets
                 when {
                     list == null -> Muted(stringResource(R.string.dl_choose_loading))
                     list.isEmpty() -> Muted(stringResource(R.string.dl_choose_none))
                     else -> list.forEach { node ->
                         val name = Core.peerName(node)
-                        SoftButton(name, {
+                        val online = Core.links.containsKey(node)
+                        SoftButton(
+                            if (online) name else stringResource(R.string.dl_choose_offline, name), {
                             RemoteDownloads.pendingLink = null
                             scope.launch {
                                 runCatching { RemoteDownloads.request(node, link) }.fold(
@@ -110,7 +113,6 @@ fun DownloadOnChooser() {
                         }, Modifier.fillMaxWidth(), deviceIcon = DeviceKinds.iconOf(node))
                     }
                 }
-                Muted(stringResource(R.string.dl_choose_hint))
             }
         },
         confirmButton = {},
@@ -146,8 +148,9 @@ fun DownloadAskDialog() {
                     if (ask.size > 0) stringResource(R.string.dl_ask_from_size, ask.host, Formatter.formatShortFileSize(ctx, ask.size))
                     else stringResource(R.string.dl_ask_from, ask.host),
                 )
-                Muted(ask.url)
+                Muted(if (ask.url.length > 200) ask.url.take(200) + "…" else ask.url)
                 Muted(stringResource(R.string.dl_ask_hint))
+                if (RemoteDownloads.asks.size > 1) Muted(stringResource(R.string.dl_ask_more, RemoteDownloads.asks.size - 1))
                 SoftButton(stringResource(R.string.dl_ask_once), { answer(true, false) }, Modifier.fillMaxWidth())
                 SoftButton(stringResource(R.string.dl_ask_always, device), { answer(true, true) }, Modifier.fillMaxWidth())
             }
@@ -175,6 +178,7 @@ fun RemoteDownloadSettingsTile() {
         Muted(stringResource(R.string.dl_settings_hint))
         val p = prefs ?: return@Tile
         val policy = RemoteDownloadPlan.policy(p.policy)
+        Muted(stringResource(R.string.dl_settings_policy))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 "ask" to R.string.dl_policy_ask,
@@ -184,8 +188,9 @@ fun RemoteDownloadSettingsTile() {
                 SoftButton(stringResource(label), { save(p.copy(policy = id)) }, selected = policy == id)
             }
         }
-        SwitchRow(stringResource(R.string.dl_settings_lan), p.allowLan, hint = stringResource(R.string.dl_settings_max)) { save(p.copy(allowLan = it)) }
+        SwitchRow(stringResource(R.string.dl_settings_lan), p.allowLan, hint = stringResource(R.string.dl_settings_lan_hint)) { save(p.copy(allowLan = it)) }
         val max = RemoteDownloadPlan.nearestMax(p.maxMb)
+        Muted(stringResource(R.string.dl_settings_max))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RemoteDownloadPlan.MAX_CHOICES.forEach { mb ->
                 val label = when {

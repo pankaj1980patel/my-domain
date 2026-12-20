@@ -5,6 +5,9 @@
 import { createSignal, Show } from "solid-js";
 import { checkNow, installUpdate, setAutoInstall, updateStatus, watchUpdates, type UpdateStatus } from "../lib/updates";
 import { toast } from "./ui";
+import { Icon } from "./Icon";
+import { SwitchRow } from "./SettingRow";
+import { friendlyError } from "../lib/words";
 import { t } from "../i18n";
 
 function line(s: UpdateStatus): string {
@@ -30,6 +33,8 @@ export function UpdatesSetting() {
     setChecking(true);
     try {
       await checkNow();
+    } catch (e) {
+      toast(friendlyError(e), "error");
     } finally {
       setChecking(false);
     }
@@ -50,6 +55,7 @@ export function UpdatesSetting() {
                 disabled={!!st().disabled || checking() || st().phase !== "idle"}
                 onClick={check}
               >
+                <Icon name="refresh" size={16} />
                 {t("updates.checkNow")}
               </button>
               <Show when={st().available && st().phase !== "installing"}>
@@ -60,24 +66,25 @@ export function UpdatesSetting() {
                     if (await installUpdate()) toast(t("updates.installFailed"), "error");
                   }}
                 >
+                  <Icon name="download" size={16} />
                   {st().phase === "ready" ? t("updates.restartNow") : t("updates.installRestart")}
                 </button>
               </Show>
             </div>
-            <label class="set-row switch-row">
-              <span class="set-text">
-                <span class="set-label">{t("updates.auto")}</span>
-                <span class="set-hint">{t("updates.autoHint")}</span>
-              </span>
-              <input
-                type="checkbox"
-                role="switch"
-                checked={st().auto_install}
-                disabled={!!st().disabled}
-                onChange={(e) => setAutoInstall(e.currentTarget.checked)}
-              />
-            </label>
-            <p class="muted small">{t("updates.channel")}</p>
+            <SwitchRow
+              icon="download"
+              label={t("updates.auto")}
+              hint={t("updates.autoHint")}
+              checked={st().auto_install}
+              disabled={!!st().disabled}
+              onChange={async (on) => {
+                try {
+                  await setAutoInstall(on);
+                } catch (e) {
+                  toast(friendlyError(e), "error");
+                }
+              }}
+            />
           </>
         )}
       </Show>

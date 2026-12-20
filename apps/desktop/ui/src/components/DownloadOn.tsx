@@ -138,6 +138,15 @@ export function DownloadAsk() {
       toast(friendlyError(e), "error");
     }
   };
+  let box: HTMLElement | undefined;
+  let restore: (() => void) | undefined;
+  createEffect(() => {
+    if (ask()) restore ??= rememberFocus();
+    else {
+      restore?.();
+      restore = undefined;
+    }
+  });
   return (
     <Show when={ask()} keyed>
       {(a) => (
@@ -149,11 +158,12 @@ export function DownloadAsk() {
               aria-modal="true"
               aria-labelledby="download-ask-title"
               aria-describedby="download-ask-body"
+              ref={(el) => (box = el)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
                   e.preventDefault();
                   answer(false, false);
-                }
+                } else trapTab(e, box);
               }}
             >
               <h2 id="download-ask-title">{t("download.askTitle", { device: peerName(a.node_id) })}</h2>
@@ -170,8 +180,11 @@ export function DownloadAsk() {
                   {a.url}
                 </p>
                 <p class="muted small">{t("download.askNote")}</p>
+                <Show when={waitingAsks().length > 1}>
+                  <p class="muted small">{t("download.askMore", { n: waitingAsks().length - 1 })}</p>
+                </Show>
               </div>
-              <div class="row">
+              <div class="row download-ask-actions">
                 <button class="btn btn-primary" type="button" ref={(el) => setTimeout(() => el.focus())} onClick={() => answer(true, false)}>
                   {t("download.allow")}
                 </button>

@@ -54,12 +54,19 @@ use super::{drop_live, handle_incoming, mark_live, TransportKind};
 const ALPN: &[u8] = b"mydomain/1";
 /// Largest frame accepted on a stream (same cap as the TCP receiver).
 pub(crate) const MAX_FRAME: usize = 4 * 1024 * 1024;
+/// The first frame from a peer not yet authorised: a `Hello` is tiny.
+const MAX_HELLO: usize = 4 * 1024;
+/// Longest node id accepted in a `Hello`.
+const MAX_NODE_ID: usize = 128;
 /// How long a dial may take (QUIC handshake is 1 round trip).
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long the accepting side of a punched path waits for the dialer.
 const PUNCH_ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Time allowed for the peer's `Hello` after the connection is up.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long dropping a node waits for its goodbye to peers to go out
+/// (`wait_idle` returns once every connection has drained; this caps it).
+const GOODBYE_FLUSH: Duration = Duration::from_millis(300);
 /// Connection ids live in their own range so they never collide with WS/punch/rtc.
 static QUIC_CONN_SEQ: AtomicU64 = AtomicU64::new(3_000_000);
 
@@ -124,7 +131,8 @@ pub(crate) struct VideoLane {
 
 #[derive(Default)]
 struct VideoQ {
-    frames: std::collections::VecDeque<Vec<u8>>,
+    /// Each frame with whether it is a key frame.
+    frames: std::collections::VecDeque<(Vec<u8>, bool)>,
     /// Deltas are dropped until a key frame comes.
     need_key: bool,
     closed: bool,
@@ -149,7 +157,7 @@ impl VideoLane {
             // Everything waiting is older than a picture that stands alone.
             q.frames.clear();
             q.need_key = false;
-            q.frames.push_back(record);
+            q.frames.push_back((record, true));
             Sent::Yes
         } else if q.need_key {
             Sent::Dropped
@@ -160,7 +168,7 @@ impl VideoLane {
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             Sent::Dropped
         } else {
-            q.frames.push_back(record);
+            q.frames.push_back((record, false));
             Sent::Yes
         };
         drop(q);
@@ -174,7 +182,7 @@ impl VideoLane {
             .swap(false, std::sync::atomic::Ordering::Relaxed)
     }
 
-    fn pop(&self) -> Option<Vec<u8>> {
+    fn pop(&self) -> Option<(Vec<u8>, bool)> {
         self.q.lock().frames.pop_front()
     }
 }
@@ -182,6 +190,26 @@ impl VideoLane {
 /// Video frames a lane holds before the backlog is dropped (about 100 ms
 /// at 30 frames a second, 70 at 60).
 const VIDEO_LANE_DEPTH: usize = 4;
+
+/// Unsent bytes a video stream may hold (written, not yet on the wire)
+/// before the rest of the picture group is dropped: about a fifth of a
+/// second at 10 Mbit/s. More than that is a picture seen late, and every
+/// frame after it is later still.
+const VIDEO_BACKLOG: u64 = 384 * 1024;
+
+/// QUIC priorities (higher goes first): the control stream, then audio,
+/// then pictures and files, which may wait.
+const PRIO_CONTROL: i32 = 10;
+const PRIO_BULK_CONTROL: i32 = 0;
+const PRIO_MEDIA: i32 = -5;
+
+/// What the second ("bulk") control stream starts with.
+const BULK_MAGIC: &[u8; 4] = b"MDB1";
+/// How long the accepting side waits for the dialer's bulk stream.
+const BULK_ACCEPT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Frames waiting for the handlers, per stream.
+const DISPATCH_DEPTH: usize = 64;
+const DISPATCH_DEPTH_BULK: usize = 8;
 
 /// Frames a media lane holds before it drops new ones: a second of 20 ms
 /// audio, a few snapshots (`None`: the newest only).
@@ -398,6 +426,17 @@ impl Drop for QuicNode {
     fn drop(&mut self) {
         // Tell peers we're leaving instead of letting them time out.
         self.link.endpoint.close(0u32.into(), b"bye");
+        // `close` only queues the goodbye: the endpoint's task sends it, and
+        // the runtime is dropped right after this. Give that task a moment,
+        // or a peer keeps the dead link until its idle timeout (a minute)
+        // and can't reach this device's next start. Not possible from
+        // inside a runtime (block_on would panic): there it's best effort.
+        if tokio::runtime::Handle::try_current().is_err() {
+            let endpoint = self.link.endpoint.clone();
+            self._runtime.block_on(async move {
+                let _ = tokio::time::timeout(GOODBYE_FLUSH, endpoint.wait_idle()).await;
+            });
+        }
     }
 }
 
@@ -514,28 +553,57 @@ impl QuicLink {
 
     /// Open a media stream on `conn` and feed it from the returned lane.
     fn open_lane(&self, conn: Connection, kind: MediaKind) -> Lane {
-        let start = |conn: Connection| async move {
-            let mut s = conn.open_uni().await.ok()?;
-            s.write_all(media::STREAM_MAGIC).await.ok()?;
-            Some(s)
+        // Audio keeps its stream (priority 0); pictures wait behind it.
+        let prio = if kind == MediaKind::Audio {
+            0
+        } else {
+            PRIO_MEDIA
         };
         if kind == MediaKind::Video {
             let lane = Arc::new(VideoLane::new());
             let q = lane.clone();
             self.rt.spawn(async move {
-                let Some(mut s) = start(conn).await else {
-                    q.q.lock().closed = true;
-                    return;
-                };
+                // One stream per picture group: a key frame starts a new
+                // one and cuts the old, so a slow link drops old frames
+                // instead of queueing them (the receiver reads each stream
+                // alike, and asks for a key frame after a gap).
+                let mut cur: Option<(SendStream, u64, u64)> = None;
                 loop {
-                    match q.pop() {
-                        Some(record) => {
-                            if write_frame(&mut s, &record).await.is_err() {
-                                q.q.lock().closed = true;
-                                return;
-                            }
+                    let Some((record, key)) = q.pop() else {
+                        q.wake.notified().await;
+                        continue;
+                    };
+                    if key || cur.is_none() {
+                        if let Some((old, written, tx0)) = cur.take() {
+                            end_stream(&conn, old, written, tx0);
                         }
-                        None => q.wake.notified().await,
+                        let Some(s) = start_stream(&conn, prio).await else {
+                            q.q.lock().closed = true;
+                            return;
+                        };
+                        cur = Some((s, 0, conn.stats().udp_tx.bytes));
+                    } else if let Some((_, written, tx0)) = &cur {
+                        if backlog(&conn, *written, *tx0) > VIDEO_BACKLOG {
+                            // Late: the rest of this group is worth nothing.
+                            let mut g = q.q.lock();
+                            g.frames.clear();
+                            g.need_key = true;
+                            drop(g);
+                            q.key_wanted
+                                .store(true, std::sync::atomic::Ordering::Relaxed);
+                            continue;
+                        }
+                    }
+                    let Some((s, written, _)) = cur.as_mut() else {
+                        continue;
+                    };
+                    match write_frame(s, &record).await {
+                        Ok(()) => *written += record.len() as u64 + 4,
+                        Err(e) if too_large(&e) => {}
+                        Err(_) => {
+                            q.q.lock().closed = true;
+                            return;
+                        }
                     }
                 }
             });
@@ -545,12 +613,14 @@ impl QuicLink {
             Some(depth) => {
                 let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(depth);
                 self.rt.spawn(async move {
-                    let Some(mut s) = start(conn).await else {
+                    let Some(mut s) = start_stream(&conn, prio).await else {
                         return;
                     };
                     while let Some(record) = rx.recv().await {
-                        if write_frame(&mut s, &record).await.is_err() {
-                            return;
+                        match write_frame(&mut s, &record).await {
+                            Ok(()) => {}
+                            Err(e) if too_large(&e) => {}
+                            Err(_) => return,
                         }
                     }
                     let _ = s.finish();
@@ -558,20 +628,32 @@ impl QuicLink {
                 Lane::Queue(tx)
             }
             None => {
+                // Snapshots: each on a stream of its own. One the peer
+                // hasn't fully received when the next is ready is cut, so a
+                // slow link shows the newest picture, not a queue of old ones.
                 let (tx, mut rx) = tokio::sync::watch::channel::<Option<Vec<u8>>>(None);
                 self.rt.spawn(async move {
-                    let Some(mut s) = start(conn).await else {
-                        return;
-                    };
+                    let mut prev: Option<SendStream> = None;
                     while rx.changed().await.is_ok() {
                         let record = rx.borrow_and_update().clone();
-                        if let Some(record) = record {
-                            if write_frame(&mut s, &record).await.is_err() {
-                                return;
+                        let Some(record) = record else { continue };
+                        if let Some(mut p) = prev.take() {
+                            let done = tokio::time::timeout(Duration::ZERO, p.stopped()).await;
+                            if done.is_err() {
+                                let _ = p.reset(0u32.into());
                             }
                         }
+                        let Some(mut s) = start_stream(&conn, prio).await else {
+                            return;
+                        };
+                        match write_frame(&mut s, &record).await {
+                            Ok(()) => {}
+                            Err(e) if too_large(&e) => {}
+                            Err(_) => return,
+                        }
+                        let _ = s.finish();
+                        prev = Some(s);
                     }
-                    let _ = s.finish();
                 });
                 Lane::Latest(tx)
             }
@@ -607,6 +689,7 @@ impl QuicLink {
             let Ok(mut s) = conn.open_uni().await else {
                 return; // `rx` drops: the sender sees the stream closed
             };
+            let _ = s.set_priority(PRIO_MEDIA);
             if s.write_all(FILE_MAGIC).await.is_err() || write_frame(&mut s, &header).await.is_err()
             {
                 return;
@@ -890,6 +973,7 @@ async fn run_connection<P: Platform>(
     let Ok((mut send, mut recv)) = stream else {
         return;
     };
+    let _ = send.set_priority(PRIO_CONTROL);
 
     let hello = {
         let id = ctx.identity.lock();
@@ -903,26 +987,33 @@ async fn run_connection<P: Platform>(
                 0
             },
             lane: lane.to_string(),
+            // Side lanes keep their one stream.
+            bulk: lane.is_empty(),
         })
         .unwrap_or_default()
     };
     if write_frame(&mut send, &hello).await.is_err() {
         return;
     }
-    let (peer_id, boot, bin_media, their_lane) =
-        match tokio::time::timeout(HELLO_TIMEOUT, read_frame(&mut recv)).await {
+    let (peer_id, boot, bin_media, their_lane, their_bulk) =
+        match tokio::time::timeout(HELLO_TIMEOUT, read_frame_max(&mut recv, MAX_HELLO)).await {
             Ok(Ok(bytes)) => match serde_json::from_slice::<WsFrame>(&bytes) {
                 Ok(WsFrame::Hello {
                     node_id,
                     boot,
                     bin_media,
                     lane,
+                    bulk,
                     ..
-                }) => (node_id, boot, bin_media, lane),
+                }) => (node_id, boot, bin_media, lane, bulk),
                 _ => return,
             },
             _ => return,
         };
+    if !valid_node_id(&peer_id) {
+        conn.close(0u32.into(), b"bad hello");
+        return;
+    }
     // A side lane: the dialer said so in its `Hello`.
     let is_lane = if dialer {
         !lane.is_empty()
@@ -939,7 +1030,32 @@ async fn run_connection<P: Platform>(
         conn.close(0u32.into(), b"removed");
         return;
     }
-    match crate::device_key::check(&ctx.peer_keys, &*ctx.platform, &peer_id, key.as_deref()) {
+    // The `Hello` id is only a claim: no link (and no pin) for a device this
+    // node has not heard of (discovery, registry, manual add, pairing).
+    // Not listed (yet): refused from the internet; from the local network it
+    // may be a real device whose discovery / registry entry has not landed
+    // yet (a restart), so it gets a link but is never pinned from the Hello.
+    let vouched = match known_peer(&ctx, &peer_id, conn.remote_address().ip()) {
+        Some(v) => v,
+        None if crate::features::diag::is_local_addr(canonical(conn.remote_address()).ip()) => {
+            false
+        }
+        None => {
+            conn.close(0u32.into(), b"unknown device");
+            return;
+        }
+    };
+    // A device the user or account vouched for (registry, pairing/QR, a
+    // hand-entered address) is pinned on first meeting, as before. One only
+    // heard on the LAN (unauthenticated mDNS) is NOT pinned here: its first
+    // valid signed envelope vouches for it (`transport::check_signature`),
+    // so a LAN stranger cannot pre-pin a real device's id.
+    let verdict = if vouched {
+        crate::device_key::check(&ctx.peer_keys, &*ctx.platform, &peer_id, key.as_deref())
+    } else {
+        crate::device_key::check_unpinned(&ctx.peer_keys, &*ctx.platform, &peer_id, key.as_deref())
+    };
+    match verdict {
         crate::device_key::Verdict::Accept => {}
         crate::device_key::Verdict::Refuse => {
             conn.close(0u32.into(), b"not the key this device had");
@@ -977,6 +1093,10 @@ async fn run_connection<P: Platform>(
     let me = ctx.identity.lock().node_id.clone();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let (utx, mut urx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    // A second stream for large frames, when both ends take one.
+    let use_bulk = their_bulk && lane.is_empty();
+    let (btx, brx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let main_weak = tx.downgrade();
     // This link replaced another one, and whether the peer restarted since
     // (a new `boot`).
     let (mut replaced, mut restarted) = (false, false);
@@ -1033,7 +1153,14 @@ async fn run_connection<P: Platform>(
         }
         g.insert(
             peer_id.clone(),
-            (my_conn_id, crate::engine::Route::direct_urgent(tx, utx)),
+            (my_conn_id, {
+                let route = crate::engine::Route::direct_urgent(tx, utx);
+                if use_bulk {
+                    route.with_bulk(btx)
+                } else {
+                    route
+                }
+            }),
         );
         // Record the QUIC side under the SAME lock: a second connection
         // registering in between would otherwise find a link with no QUIC
@@ -1046,9 +1173,8 @@ async fn run_connection<P: Platform>(
                 conn: conn.clone(),
                 dialed: dialer,
                 boot,
-                media: (ctx.config.bin_media && bin_media >= media::VERSION).then(|| {
-                    Arc::new(MediaLanes::default())
-                }),
+                media: (ctx.config.bin_media && bin_media >= media::VERSION)
+                    .then(|| Arc::new(MediaLanes::default())),
             },
         );
     }
@@ -1080,10 +1206,23 @@ async fn run_connection<P: Platform>(
                     None => break,
                 },
             };
-            if write_frame(&mut send, frame.as_bytes()).await.is_err() {
+            if !write_control(&mut send, &frame).await {
                 break;
             }
         }
+    });
+
+    // Bulk stream (large replies), if both ends take one.
+    let bulk_task = use_bulk.then(|| {
+        tokio::spawn(run_bulk(
+            conn.clone(),
+            dialer,
+            brx,
+            main_weak,
+            ctx.clone(),
+            peer_id.clone(),
+            remote.ip().to_string(),
+        ))
     });
 
     // Binary media frames from the peer, if this end reads them (it said so
@@ -1096,19 +1235,22 @@ async fn run_connection<P: Platform>(
     });
 
     // Reader: every `Msg` frame goes through the normal incoming path.
+    // The handlers run on a task of their own (see `spawn_dispatch`), so
+    // this loop only reads.
     let ip = remote.ip().to_string();
+    let dispatch = spawn_dispatch(ctx.clone(), peer_id.clone(), ip, "QUIC", DISPATCH_DEPTH);
     while let Ok(bytes) = read_frame(&mut recv).await {
-        if let Ok(WsFrame::Msg(env)) = serde_json::from_slice::<WsFrame>(&bytes) {
-            let (ctx, ip, from) = (ctx.clone(), ip.clone(), peer_id.clone());
-            // handle_incoming is synchronous (locks, sink, feature handlers).
-            tokio::task::block_in_place(move || {
-                handle_incoming(&ctx, &env, Some(&from), ip, "QUIC")
-            });
+        if dispatch.send(bytes).await.is_err() {
+            break;
         }
     }
+    drop(dispatch);
 
     // Cleanup: only remove our own entry (a newer link may have replaced it).
     writer.abort();
+    if let Some(b) = bulk_task {
+        b.abort();
+    }
     if let Some(r) = media_reader {
         r.abort();
     }
@@ -1303,6 +1445,138 @@ async fn read_file_stream<P: Platform>(mut recv: RecvStream, ctx: NetCtx<P>, pee
     }
 }
 
+/// Open a media stream with its magic and `priority`.
+async fn start_stream(conn: &Connection, priority: i32) -> Option<SendStream> {
+    let mut s = conn.open_uni().await.ok()?;
+    let _ = s.set_priority(priority);
+    s.write_all(media::STREAM_MAGIC).await.ok()?;
+    Some(s)
+}
+
+/// Bytes written to a stream that have not gone out on the wire yet,
+/// reckoned from what the connection has sent since the stream began
+/// (`tx0` was `udp_tx.bytes` then). Other traffic on the link makes it
+/// read low, never high by more than the QUIC overhead.
+fn backlog(conn: &Connection, written: u64, tx0: u64) -> u64 {
+    written.saturating_sub(conn.stats().udp_tx.bytes.saturating_sub(tx0))
+}
+
+/// Done with a video stream: finished if all of it has been sent,
+/// otherwise cut (what it still holds is older than what comes next).
+fn end_stream(conn: &Connection, mut s: SendStream, written: u64, tx0: u64) {
+    if backlog(conn, written, tx0) == 0 {
+        let _ = s.finish();
+    } else {
+        let _ = s.reset(0u32.into());
+    }
+}
+
+/// `write_frame` refused a frame over `MAX_FRAME` (nothing was written, so
+/// the stream is still good): skip the frame.
+fn too_large(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::InvalidInput
+}
+
+/// Write one queued control frame; false when the stream is dead. A frame
+/// over the cap is dropped, not allowed to end the link.
+async fn write_control(send: &mut SendStream, frame: &str) -> bool {
+    match write_frame(send, frame.as_bytes()).await {
+        Ok(()) => true,
+        Err(e) if too_large(&e) => {
+            eprintln!(
+                "[quic] dropped a {} byte frame (over the limit)",
+                frame.len()
+            );
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Hand frames to the message handlers on a task of their own, in order,
+/// so reading the stream never waits for a handler. (The queue is bounded:
+/// a flood slows the sender through flow control instead of filling memory.)
+fn spawn_dispatch<P: Platform>(
+    ctx: NetCtx<P>,
+    from: String,
+    ip: String,
+    via: &'static str,
+    depth: usize,
+) -> tokio::sync::mpsc::Sender<Vec<u8>> {
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(depth);
+    tokio::spawn(async move {
+        while let Some(bytes) = rx.recv().await {
+            let (ctx, ip, from) = (ctx.clone(), ip.clone(), from.clone());
+            // handle_incoming is synchronous (locks, sink, feature handlers).
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Ok(WsFrame::Msg(env)) = serde_json::from_slice::<WsFrame>(&bytes) {
+                    handle_incoming(&ctx, &env, Some(&from), ip, via);
+                }
+            })
+            .await;
+        }
+    });
+    tx
+}
+
+/// The second control stream: the dialer opens it, the acceptor takes it.
+/// Frames the route queued for it go out here, and what the peer sends on
+/// it is read like the first stream. If it never comes up, its frames go
+/// on the main stream instead.
+async fn run_bulk<P: Platform>(
+    conn: Connection,
+    dialer: bool,
+    mut brx: tokio::sync::mpsc::UnboundedReceiver<String>,
+    main: tokio::sync::mpsc::WeakUnboundedSender<String>,
+    ctx: NetCtx<P>,
+    peer: String,
+    ip: String,
+) {
+    let streams = if dialer {
+        match conn.open_bi().await {
+            Ok((mut s, r)) => s.write_all(BULK_MAGIC).await.ok().map(|_| (s, r)),
+            Err(_) => None,
+        }
+    } else {
+        match tokio::time::timeout(BULK_ACCEPT_TIMEOUT, conn.accept_bi()).await {
+            Ok(Ok((s, mut r))) => {
+                let mut magic = [0u8; 4];
+                match r.read_exact(&mut magic).await {
+                    Ok(()) if &magic == BULK_MAGIC => Some((s, r)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    };
+    let Some((mut send, mut recv)) = streams else {
+        while let Some(f) = brx.recv().await {
+            match main.upgrade() {
+                Some(m) => {
+                    let _ = m.send(f);
+                }
+                None => return,
+            }
+        }
+        return;
+    };
+    let _ = send.set_priority(PRIO_BULK_CONTROL);
+    let writer = tokio::spawn(async move {
+        while let Some(f) = brx.recv().await {
+            if !write_control(&mut send, &f).await {
+                break;
+            }
+        }
+    });
+    let dispatch = spawn_dispatch(ctx, peer, ip, "QUIC", DISPATCH_DEPTH_BULK);
+    while let Ok(bytes) = read_frame(&mut recv).await {
+        if dispatch.send(bytes).await.is_err() {
+            break;
+        }
+    }
+    writer.abort();
+}
+
 async fn write_frame(send: &mut SendStream, bytes: &[u8]) -> std::io::Result<()> {
     if bytes.len() > MAX_FRAME {
         return Err(std::io::Error::new(
@@ -1315,22 +1589,37 @@ async fn write_frame(send: &mut SendStream, bytes: &[u8]) -> std::io::Result<()>
     Ok(())
 }
 
+/// Bytes `read_frame` reserves at a time.
+const READ_CHUNK: usize = 256 * 1024;
+
 async fn read_frame(recv: &mut RecvStream) -> std::io::Result<Vec<u8>> {
+    read_frame_max(recv, MAX_FRAME).await
+}
+
+/// `read_frame` with a lower size cap (the pre-authentication `Hello`).
+async fn read_frame_max(recv: &mut RecvStream, max: usize) -> std::io::Result<Vec<u8>> {
     let mut len = [0u8; 4];
     recv.read_exact(&mut len)
         .await
         .map_err(std::io::Error::other)?;
     let len = u32::from_be_bytes(len) as usize;
-    if len > MAX_FRAME {
+    if len > max {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "frame too large",
         ));
     }
-    let mut buf = vec![0u8; len];
-    recv.read_exact(&mut buf)
-        .await
-        .map_err(std::io::Error::other)?;
+    // Grown as the bytes arrive (a bogus length costs nothing until then),
+    // not zero-filled first.
+    let mut buf = Vec::with_capacity(len.min(READ_CHUNK));
+    while buf.len() < len {
+        let want = (len - buf.len()).min(READ_CHUNK);
+        let at = buf.len();
+        buf.resize(at + want, 0);
+        recv.read_exact(&mut buf[at..])
+            .await
+            .map_err(std::io::Error::other)?;
+    }
     Ok(buf)
 }
 
@@ -1356,9 +1645,19 @@ fn server_config(
 
 /// A first guess at the round trip (see `transport_config`).
 const INITIAL_RTT: Duration = Duration::from_millis(20);
-/// Bytes one stream may have in flight, and all of a connection's.
-const STREAM_WINDOW: u32 = 16 * 1024 * 1024;
-const CONN_WINDOW: u32 = 32 * 1024 * 1024;
+/// Bytes one stream may have in flight, and all of a connection's. Kept
+/// small: the sender's buffer is as deep as the window, and a live picture
+/// queued in it is a picture seen late. 4 MiB still fills a fast LAN.
+const STREAM_WINDOW: u32 = 4 * 1024 * 1024;
+const CONN_WINDOW: u32 = 8 * 1024 * 1024;
+/// What a connection may have buffered unacknowledged on the send side.
+const SEND_WINDOW: u64 = 4 * 1024 * 1024;
+/// Bytes of outgoing DATAGRAMs held (audio): about three packets. A bigger
+/// buffer would delay audio behind older audio; a full one drops the oldest.
+const DATAGRAM_SEND_BUFFER: usize = 4096;
+/// The first congestion window: the default (about 15 KB) takes several
+/// round trips to open, which a first key frame pays for.
+const INITIAL_CONGESTION_WINDOW: u64 = 256 * 1024;
 
 fn transport_config(
     keepalive: KeepAlive,
@@ -1376,7 +1675,11 @@ fn transport_config(
     t.initial_rtt(INITIAL_RTT);
     t.stream_receive_window(quinn::VarInt::from_u32(STREAM_WINDOW));
     t.receive_window(quinn::VarInt::from_u32(CONN_WINDOW));
-    t.send_window(u64::from(CONN_WINDOW));
+    t.send_window(SEND_WINDOW);
+    t.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
+    let mut cubic = quinn::congestion::CubicConfig::default();
+    cubic.initial_window(INITIAL_CONGESTION_WINDOW);
+    t.congestion_controller_factory(Arc::new(cubic));
     // A stream per file in flight, beside the media streams.
     t.max_concurrent_uni_streams(quinn::VarInt::from_u32(256));
     Ok(Arc::new(t))
@@ -1522,6 +1825,49 @@ impl rustls::server::danger::ClientCertVerifier for AnyCert {
 
 /// If `remote` is the address of a hand-entered `manual:<ip>` peer, replace
 /// that placeholder with an entry under the peer's real node id.
+/// A node id from a `Hello`: short, printable, no whitespace/controls.
+fn valid_node_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= MAX_NODE_ID && id.chars().all(|c| c.is_ascii_graphic())
+}
+
+/// Whether this node has heard of `peer_id` by any legitimate road: listed
+/// in `ctx.peers` (LAN discovery, registry, pairing/QR `upsert_peer`), or a
+/// hand-entered `manual:<ip>` placeholder for the address it came from /
+/// was dialed at (`adopt_manual_peer` swaps in the real id right after), or
+/// already aliased from one. `None`: unknown, refuse. `Some(true)`: vouched
+/// for by the account/user (may be pinned at once); `Some(false)`: only
+/// heard on the LAN.
+fn known_peer<P: Platform>(
+    ctx: &NetCtx<P>,
+    peer_id: &str,
+    remote: std::net::IpAddr,
+) -> Option<bool> {
+    {
+        let peers = ctx.peers.lock();
+        if let Some(p) = peers.get(peer_id) {
+            // A LAN listing (unauthenticated mDNS) vouches only for the
+            // address it announced: a link from elsewhere claiming this
+            // id is not pinned from its `Hello`.
+            let announced = canonical(SocketAddr::new(remote, 0)).ip().to_string();
+            return Some(
+                p.source != crate::model::Source::Lan
+                    || p.ip == announced
+                    || p.ipv6.as_deref() == Some(announced.as_str()),
+            );
+        }
+        if let std::net::IpAddr::V4(v4) = canonical(SocketAddr::new(remote, 0)).ip() {
+            if peers.contains_key(&format!("manual:{v4}")) {
+                return Some(true);
+            }
+        }
+    }
+    ctx.manual_aliases
+        .lock()
+        .values()
+        .any(|v| v == peer_id)
+        .then_some(true)
+}
+
 fn adopt_manual_peer<P: Platform>(ctx: &NetCtx<P>, peer_id: &str, remote: SocketAddr) {
     let manual_id = format!("manual:{}", remote.ip());
     let adopted = {

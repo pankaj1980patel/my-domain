@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import "@fontsource-variable/inter"; // Inter, bundled (OFL: public/licenses/Inter-OFL.txt)
 import "./styles/tokens.css";
 import "./styles/app.css";
+import "./styles/device.css";
 import { initLanguage } from "./i18n";
 import { followThemeChanges, initTheme } from "./lib/theme";
 import { installTooltips } from "./lib/tooltips";

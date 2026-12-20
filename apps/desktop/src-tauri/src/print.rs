@@ -475,6 +475,12 @@ pub fn on_job(app: &AppHandle, id: &str, from: &str, name: &str, path: &str, opt
                 return fail("not printed: declined on the computer");
             }
         }
+        // A paused or switched-off printer would keep the job forever: say so now.
+        if let Ok((_, out, _)) = run("lpstat", &args(&["-p", &printer.name])) {
+            if printer_disabled(&out) {
+                return fail("the printer is off or paused: check it");
+            }
+        }
         let job = match run("lp", &lp_args(file, &opts, &printer)) {
             Ok((true, out, _)) => parse_lp_job(&out),
             Ok((false, _, err)) => {
@@ -492,23 +498,32 @@ pub fn on_job(app: &AppHandle, id: &str, from: &str, name: &str, path: &str, opt
         status("printing", None);
         crate::activity::record(&app, "printed", Some(&from), shown, &printer.name);
         if let Some(job) = job {
-            follow(&job);
+            if !follow(&job) {
+                status("failed", Some("still waiting in the printer queue: check the printer"));
+                return;
+            }
         }
         status("done", None);
     });
 }
 
-/// Wait while the job is in the queue (up to `FOLLOW_FOR`; if CUPS stops
-/// answering, it's taken as printed).
-fn follow(job: &str) {
+/// `lpstat -p <printer>` says it is disabled (paused, offline).
+fn printer_disabled(out: &str) -> bool {
+    out.lines().any(|l| l.starts_with("printer ") && l.contains(" disabled"))
+}
+
+/// Wait while the job is in the queue (up to `FOLLOW_FOR`). False if it is
+/// still queued then; if CUPS stops answering, it's taken as printed.
+fn follow(job: &str) -> bool {
     let start = Instant::now();
     while start.elapsed() < FOLLOW_FOR {
         std::thread::sleep(POLL_EVERY);
         match run("lpstat", &args(&["-o"])) {
             Ok((_, out, _)) if job_queued(&out, job) => continue,
-            _ => return,
+            _ => return true,
         }
     }
+    false
 }
 
 /// Ask this computer's user; true if they said yes in time.
@@ -621,6 +636,12 @@ pub fn print_answer(id: String, yes: bool, app: AppHandle) {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn disabled_printer_is_seen() {
+        assert!(printer_disabled("printer Brother is disabled since Mon Sep 30 09:00:00 2024 -\n"));
+        assert!(!printer_disabled("printer HP is idle.  enabled since Tue Oct  1 10:00:00 2024\n"));
+    }
 
     const LPSTAT_MAC: &str =
         "printer HP_LaserJet_Pro is idle.  enabled since Tue Oct  1 10:00:00 2024

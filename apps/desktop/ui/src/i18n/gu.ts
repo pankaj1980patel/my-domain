@@ -2608,7 +2608,7 @@ export const gu: Partial<Messages> = {
   "setup.short.permissions": "પરવાનગીઓ",
   "setup.short.connection": "કનેક્શન",
   "nav.thisComputer": "આ કમ્પ્યુટર",
-  "calls.dialMoved": "કોઈ નંબર પર કૉલ કરવા માટે ફોનના પેજ પરનું ડાયલ પૅડ વાપરો: રિમોટ કંટ્રોલ → શોધો અને કૉલ કરો.",
+  "calls.dialMoved": "કોઈ નંબર પર કૉલ કરવા માટે તમારા ફોનનું પેજ ખોલો, પછી ફોન → કૉલ પર જાઓ.",
   "locate.when": "{ago} સ્થાન મળ્યું · ±{acc} મી",
   "nav.expand": "મેનૂનાં નામ બતાવો",
   "nav.collapse": "મેનૂનાં નામ છુપાવો",

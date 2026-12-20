@@ -43,6 +43,42 @@ object PhoneData {
     private const val NOTE_ID = 7312
     private const val ASK_EVERY_MS = 60_000L
     @Volatile private var askedAt = 0L
+    /** How long a text may take to leave the phone before we say "queued". */
+    private const val SENT_WAIT_S = 10L
+
+    private const val CHANGED_DEBOUNCE_MS = 2_000L
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val watching = HashSet<String>()
+    // Held here: the resolver doesn't keep an observer alive on its own.
+    private val observer = object : android.database.ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            main.removeCallbacks(tell)
+            main.postDelayed(tell, CHANGED_DEBOUNCE_MS)
+        }
+    }
+    private val tell = Runnable {
+        AppScope.bg("phone data changed") { Core.engine()?.phoneDataChanged() }
+    }
+
+    /** Tell the computers that show these lists when texts, calls or
+     *  contacts change (one note per burst, 2 s after the last change), so
+     *  they don't have to ask again and again. Watches what Android lets
+     *  this app read now; call again after a permission is granted. */
+    @Synchronized
+    fun watch(ctx: Context) {
+        val app = ctx.applicationContext
+        val sources = listOf(
+            Triple("sms", Manifest.permission.READ_SMS, Telephony.Sms.CONTENT_URI),
+            Triple("calls", Manifest.permission.READ_CALL_LOG, CallLog.Calls.CONTENT_URI),
+            Triple("contacts", Manifest.permission.READ_CONTACTS, ContactsContract.Contacts.CONTENT_URI),
+        )
+        for ((name, perm, uri) in sources) {
+            if (name in watching || !granted(app, perm)) continue
+            val ok = runCatching { app.contentResolver.registerContentObserver(uri, true, observer) }
+                .onFailure { Log.w(TAG, "can't watch $name", it) }.isSuccess
+            if (ok) watching += name
+        }
+    }
 
     /** What each kind of request needs from Android. */
     private fun needs(what: String): List<String> = when (what) {
@@ -77,10 +113,13 @@ object PhoneData {
         val app = ctx.applicationContext
         AppScope.bg("phone data") {
             val engine = Core.engine() ?: return@bg
+            watch(app)
             val missing = needs(what).filterNot { granted(app, it) }
             // Contacts only add names: the lists work without them.
             val blocking = missing.filter { it != Manifest.permission.READ_CONTACTS || what == "contacts" }
-            if (missing.isNotEmpty()) askAccess(app, from)
+            // Ask only for what the request can't do without: a person who
+            // said no to Contacts isn't asked again at every request.
+            if (blocking.isNotEmpty()) askAccess(app, from)
             if (blocking.isNotEmpty()) {
                 engine.phoneDataReply(from, req, what, "[]", null, "no_access")
                 return@bg
@@ -96,14 +135,47 @@ object PhoneData {
                 }
             }
             result.onSuccess { page ->
-                val next = if (page.more) (args.optInt("offset") + args.optInt("limit", 50)).toULong() else null
-                engine.phoneDataReply(from, req, what, page.items.toString(), next, null)
+                val offset = args.optInt("offset")
+                val limit = args.optInt("limit", 50)
+                // A page too big for one frame is cut here, so the computer
+                // still gets a "next" that continues right after it.
+                var items = page.items
+                var more = page.more
+                var kept = items.length()
+                var text = items.toString()
+                while (text.length > MAX_REPLY_CHARS && kept > 1) {
+                    kept = (kept * 2 / 3).coerceAtLeast(1)
+                    items = JSONArray((0 until kept).map { items.get(it) })
+                    text = items.toString()
+                    more = true
+                }
+                val next = if (more) (offset + (if (kept < limit) kept else limit)).toULong() else null
+                engine.phoneDataReply(from, req, what, text, next, null)
             }.onFailure {
                 Log.w(TAG, "$what failed", it)
-                engine.phoneDataReply(from, req, what, "[]", null, it.message ?: "failed")
+                // A fixed word, never the exception's own text.
+                val code = when {
+                    it is SecurityException -> "no_access"
+                    it is IllegalStateException && it.message in SEND_CODES -> it.message!!
+                    else -> "failed"
+                }
+                engine.phoneDataReply(from, req, what, "[]", null, code)
             }
         }
     }
+
+    /** Most characters of items in one answer; the core's own cap is 512 KB
+     *  of bytes, and text may take 3 bytes a character. */
+    private const val MAX_REPLY_CHARS = 150_000
+    private val SEND_CODES = setOf("not_sent", "no_sms")
+
+    /** What Android lets this app do for a computer now: (label, allowed). */
+    fun status(ctx: Context): List<Pair<Int, Boolean>> = listOf(
+        R.string.phone_perm_texts to (granted(ctx, Manifest.permission.READ_SMS) && granted(ctx, Manifest.permission.SEND_SMS)),
+        R.string.phone_perm_calls to granted(ctx, Manifest.permission.READ_CALL_LOG),
+        R.string.phone_perm_contacts to granted(ctx, Manifest.permission.READ_CONTACTS),
+        R.string.phone_perm_calling to granted(ctx, Manifest.permission.CALL_PHONE),
+    )
 
     private class Page(val items: JSONArray, val more: Boolean)
 
@@ -271,10 +343,35 @@ object PhoneData {
     private fun send(ctx: Context, to: String, body: String, fromName: String): Page {
         val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ctx.getSystemService(SmsManager::class.java)
         else @Suppress("DEPRECATION") SmsManager.getDefault()
-        requireNotNull(sms) { "this phone can't send texts" }
+        if (sms == null) throw IllegalStateException("no_sms")
         val parts = sms.divideMessage(body)
-        if (parts.size > 1) sms.sendMultipartTextMessage(to, null, parts, null, null)
-        else sms.sendTextMessage(to, null, body, null, null)
+        // Android says whether the radio took each part: wait for that (a
+        // few seconds at most) so "no signal" or "airplane mode" reaches
+        // the computer instead of a "Sent" that never was.
+        val action = "com.mydomain.android.SMS_SENT." + System.nanoTime()
+        val latch = java.util.concurrent.CountDownLatch(parts.size)
+        val failed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val rx = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (resultCode != android.app.Activity.RESULT_OK) failed.set(true)
+                latch.countDown()
+            }
+        }
+        ContextCompat.registerReceiver(ctx, rx, android.content.IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        try {
+            val sent = ArrayList<PendingIntent>()
+            for (k in parts.indices) {
+                sent += PendingIntent.getBroadcast(
+                    ctx, k, Intent(action).setPackage(ctx.packageName), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT,
+                )
+            }
+            if (parts.size > 1) sms.sendMultipartTextMessage(to, null, parts, sent, null)
+            else sms.sendTextMessage(to, null, body, sent[0], null)
+            latch.await(SENT_WAIT_S, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            runCatching { ctx.unregisterReceiver(rx) }
+        }
+        if (failed.get()) throw IllegalStateException("not_sent")
         Log.i(TAG, "text sent for $fromName (${parts.size} part(s))")
         return Page(JSONArray(), false)
     }
