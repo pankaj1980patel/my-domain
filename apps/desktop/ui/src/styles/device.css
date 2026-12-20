@@ -237,10 +237,19 @@
   color: var(--text);
   font: inherit;
 }
+/* Groups flow into columns, each its own height: a short group (Messages
+   & calls) sits right above the next one instead of leaving a hole beside
+   a tall one (Files & clipboard), as rows of a grid would. */
 .dc-groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: var(--card-gap);
+  columns: 320px;
+  column-gap: var(--card-gap);
+}
+.dc-group {
+  break-inside: avoid;
+  margin-bottom: var(--card-gap);
+}
+.dc-group:last-child {
+  margin-bottom: 0;
 }
 .dc-group ul {
   list-style: none;
@@ -410,3 +419,46 @@
   }
 }
 .dc-row-open { padding-block: var(--s-1); }
+
+/* The Overview fits the window: All features scrolls inside its own card,
+   never the whole page. Narrow or short windows: the list is capped instead. */
+.dc-dir {
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+.dc-dir > .dc-scroll {
+  min-height: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  padding-right: var(--s-1);
+}
+.dc-dir-max > .dc-scroll {
+  max-height: none;
+}
+@media (min-width: 1001px) and (min-height: 640px) {
+  .content > .device-page > .tab-panel:not([hidden]):has(> .dc) {
+    container-type: size;
+  }
+  .tab-panel > .dc {
+    height: max(520px, calc(100cqh - 4px));
+    align-items: stretch;
+  }
+  .dc > .dc-main,
+  .dc > .dc-side {
+    min-height: 0;
+  }
+  .dc-main > .dc-dir:not(.dc-dir-max) {
+    flex: 1 1 0;
+    min-height: 220px;
+  }
+  .dc-main > .dc-dir:not(.dc-dir-max) > .dc-scroll {
+    max-height: none;
+  }
+  .dc-side {
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}

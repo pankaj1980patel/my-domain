@@ -22,7 +22,7 @@ export type ThemeInfo = {
 
 /** Dark first: it is the brand default. */
 export const THEMES: ThemeInfo[] = [
-  { id: "cosmic-blue", swatch: ["#101114", "#1A1C20", "#2563eb", "#65C7EC"], chrome: "#101114" },
+  { id: "cosmic-blue", swatch: ["#0C0D0E", "#111314", "#2563eb", "#4FA6F4"], chrome: "#0C0D0E" },
   { id: "light", swatch: ["#EDF3FA", "#FFFFFF", "#1769e8", "#087EA4"], chrome: "#EDF3FA" },
 ];
 

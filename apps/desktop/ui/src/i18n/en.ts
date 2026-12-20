@@ -2822,7 +2822,7 @@ export const en = {
   "feat.state.offline": "Offline",
   "feat.state.locked": "Locked",
   "feat.state.permission": "Off there",
-  "feat.state.offlineHint": "{name} isn't online: a click wakes it first.",
+  "feat.state.offlineHint": "{name} isn't online. Wake it to use this.",
   "feat.group.screen": "Screen & control",
   "feat.group.files": "Files & clipboard",
   "feat.group.talk": "Messages & calls",

@@ -122,14 +122,14 @@ import { SwitchRow } from "../components/SettingRow";
 /** The page's tabs, in order. A tile lives in one (its `tab`); Overview is
  *  the device's dashboard (device/Overview.tsx). A tab with nothing this
  *  device offers isn't shown. */
-const TAB_IDS = ["overview", "talk", "files", "remote", "media", "find", "settings"] as const;
+const TAB_IDS = ["overview", "talk", "phone", "files", "remote", "media", "find", "settings"] as const;
 type DeviceTab = (typeof TAB_IDS)[number];
 /** "settings" isn't in the tab bar: it is Device settings, opened from the
  *  header's menu (with a way back to Overview). */
 const HIDDEN_TABS: DeviceTab[] = ["settings"];
-/** Tab ids from before the redesign (saved ones, links): Messages and Phone
- *  are one Messages & calls tab now. */
-const TAB_ALIAS: Record<string, DeviceTab> = { messages: "talk", phone: "talk", tools: "find" };
+/** Tab ids from before the redesign (saved ones, links). Calls & texts
+ *  ("phone") is its own tab again, beside Messages ("talk"). */
+const TAB_ALIAS: Record<string, DeviceTab> = { messages: "talk", tools: "find" };
 const normTab = (id: string | null | undefined): DeviceTab | null => {
   const v = TAB_ALIAS[id ?? ""] ?? id ?? "";
   return (TAB_IDS as readonly string[]).includes(v) ? (v as DeviceTab) : null;
@@ -137,6 +137,7 @@ const normTab = (id: string | null | undefined): DeviceTab | null => {
 const TAB_ICON: Record<DeviceTab, IconName> = {
   overview: "home",
   talk: "chat",
+  phone: "call",
   files: "files",
   remote: "screen",
   find: "locate",
@@ -145,7 +146,8 @@ const TAB_ICON: Record<DeviceTab, IconName> = {
 };
 const TAB_LABEL: Record<DeviceTab, Key> = {
   overview: "device.tab.overview",
-  talk: "feat.group.talk",
+  talk: "chat.title",
+  phone: "device.tab.calls",
   files: "feat.group.files",
   remote: "feat.group.screen",
   find: "feat.group.find",
@@ -154,7 +156,7 @@ const TAB_LABEL: Record<DeviceTab, Key> = {
 };
 /** Tabs whose features need the phone unlocked: opening one while it's
  *  locked opens the Unlock window. */
-const NEEDS_UNLOCK: DeviceTab[] = ["files", "remote", "find", "settings"];
+const NEEDS_UNLOCK: DeviceTab[] = ["phone", "files", "remote", "find", "settings"];
 
 /** The tabs a device's page had when its status last came: shown at once
  *  next time, so Phone or Media don't pop in when its status arrives. */
@@ -196,6 +198,15 @@ function saveTab(node: string, tab: DeviceTab) {
 /** Every tile a device's page can show, in default order. A new tile is one
  *  entry here (its `id` is kept in saved layouts: never rename one); a saved
  *  layout that predates it shows it at this place. */
+type TalkSub = "messages" | "notifications";
+const TALK_SUBS: TalkSub[] = ["messages", "notifications"];
+/** Mock UI only: `?sub=calls` opens that sub-tab (for screenshots). */
+const MOCK_SUB = import.meta.env.MODE === "mock" ? ((new URLSearchParams(location.search).get("sub") as TalkSub | null) ?? undefined) : undefined;
+/** Which sub-tab of Messages & calls a tile is on (others: Notifications). */
+const TALK_SUB: Record<string, TalkSub> = { chat: "messages", notifications: "notifications", notify: "notifications" };
+const TALK_SUB_ICON: Record<TalkSub, IconName> = { messages: "chat", notifications: "notifications" };
+const TALK_SUB_LABEL: Record<TalkSub, Key> = { messages: "chat.title", notifications: "notifications.title" };
+
 const TILES: TileDef[] = [
   { id: "chat", icon: "chat", tab: "talk", title: () => t("chat.title"), wide: true, render: (n) => <ChatTile node={n} /> },
   // Notifications and their history are one tab; sending one and the
@@ -203,7 +214,7 @@ const TILES: TileDef[] = [
   { id: "notifications", icon: "notifications", tab: "talk", title: () => t("notifications.title"), wide: true, render: (n) => <TileStack><NotificationsTile node={n} /><StackItem icon="history"><Compact><NotificationHistory node={n} /></Compact></StackItem></TileStack> },
   // A phone's Phone tab: call, texts, call history, contacts (status
   // `phone_data`; the phone asks its owner before it shows any).
-  { id: "phone", icon: "call", tab: "talk", title: () => t("device.tab.phone"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneTile node={n} /> },
+  { id: "phone", icon: "call", tab: "phone", title: () => t("device.tab.phone"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneTile node={n} /> },
   { id: "files", icon: "files", tab: "files", title: () => t("files.title"), render: (n) => <FilesTile node={n} /> },
   // Browse files; the phone's photos are their own card, across the page.
   {
@@ -477,7 +488,21 @@ export default function Device(props: {
     setTab(to);
     saveTab(props.node, to);
   };
-  const tabTiles = () => shownTiles().filter((d) => inTab(d, current()));
+  // Messages & calls has three sub-tabs: Messages (the chat), Calls (the
+  // phone's calls, texts and contacts) and Notifications (theirs, and
+  // sending one). Only those with something to show are offered.
+  const subOfTile = (id: string): TalkSub => TALK_SUB[id] ?? "notifications";
+  const [talkPick, setTalkPick] = createSignal<Partial<Record<string, TalkSub>>>({});
+  const talkSubs = () =>
+    TALK_SUBS.filter((x) => shownTiles().some((d) => inTab(d, "talk") && offered(d) && subOfTile(d.id) === x));
+  const talkSub = (): TalkSub => {
+    const want = talkPick()[props.node] ?? MOCK_SUB ?? "messages";
+    const have = talkSubs();
+    return have.includes(want) ? want : (have[0] ?? "messages");
+  };
+  const pickTalk = (x: TalkSub) => setTalkPick({ ...talkPick(), [props.node]: x });
+  const tabTiles = () =>
+    shownTiles().filter((d) => inTab(d, current()) && (current() !== "talk" || subOfTile(d.id) === talkSub()));
   // A tab whose features need the phone unlocked, while it's locked: the
   // Unlock window (on opening the tab, and when the phone locks; closed,
   // it stays closed until one of those happens again).
@@ -569,6 +594,7 @@ export default function Device(props: {
     choose(tab);
     if (tile) {
       showPhonePane(props.node, tile);
+      if (tab === "talk") pickTalk(subOfTile(tileId(tile)));
       setSub({ ...sub(), [tab]: tileId(tile) });
       showTile(tileId(tile));
     }
@@ -814,7 +840,35 @@ export default function Device(props: {
                     <Overview node={props.node} how={seen()?.how} onGo={goTo} onActivity={() => props.onActivity?.()} />
                   </div>
                 </Show>
-                <div class="tiles tab-panel device-tiles" data-tab={current()} hidden={current() === "overview"} {...panelProps("device", current())}>
+                <div class="tiles tab-panel device-tiles" data-tab={current()} hidden={current() === "overview"} {...panelProps("device", current())} data-sub={current() === "talk" ? talkSub() : undefined}>
+                  <Show when={current() === "talk" && talkSubs().length > 1}>
+                    <div class="talk-subbar">
+                    <div class="phone-card-tabs talk-subtabs" role="tablist" aria-label={t(TAB_LABEL.talk)}
+                      onKeyDown={(e) => {
+                        const all = talkSubs();
+                        const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+                        if (!step) return;
+                        e.preventDefault();
+                        const next = all[(all.indexOf(talkSub()) + step + all.length) % all.length];
+                        pickTalk(next);
+                        e.currentTarget.querySelector<HTMLButtonElement>(`[data-sub="${next}"]`)?.focus();
+                      }}>
+                      <For each={talkSubs()}>
+                        {(x) => (
+                          <button type="button" role="tab" class="phone-card-tab" data-sub={x}
+                            aria-selected={talkSub() === x} tabIndex={talkSub() === x ? 0 : -1}
+                            onClick={() => pickTalk(x)}>
+                            <Icon name={TALK_SUB_ICON[x]} size={15} />
+                            {t(TALK_SUB_LABEL[x])}
+                            <Show when={x === "messages" && unread() > 0}>
+                              <span class="tab-count">{unread()}</span>
+                            </Show>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                    </div>
+                  </Show>
                   <For each={tabTiles()}>
                     {(d) => (
                       <Show when={offered(d)}>
@@ -1322,9 +1376,9 @@ export function ChatTile(props: { node: string }) {
         <h2>{t("chat.title")}</h2>
         {/* Where the messages are kept, on the head's free side. */}
         <Show when={chatKeep()}>
-          <p class="muted small chat-kept">
+          <p class="muted small chat-kept" title={t("chat.kept")}>
             <Icon name="lock" size={14} />
-            {t("chat.kept")}
+            <span>{t("chat.kept")}</span>
           </p>
         </Show>
         {/* Clear is destructive: in the card's "⋯", asked first. */}

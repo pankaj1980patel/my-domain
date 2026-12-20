@@ -290,14 +290,16 @@ const [textTo, setTextTo] = createSignal<{
 }>();
 
 // The Phone card shows one of Calls, Texts and Contacts at a time, per phone.
-type PhonePane = "calls" | "texts" | "contacts";
+export type PhonePane = "calls" | "texts" | "contacts";
 const PANE_OF: Record<string, PhonePane> = {
   "phone-call": "calls",
   "phone-sms": "texts",
   "phone-contacts": "contacts",
 };
 const [phonePane, setPhonePaneAll] = createSignal<Record<string, PhonePane>>({});
-const paneOf = (node: string): PhonePane => phonePane()[node] ?? "calls";
+export const paneOf = (node: string): PhonePane => phonePane()[node] ?? "calls";
+/** Open one of the card's tabs (the page's own sub-tabs pick it). */
+export const setPhonePane = (node: string, pane: PhonePane) => setPhonePaneAll({ ...phonePane(), [node]: pane });
 
 /** A link to an old tile id (phone-call, phone-sms, phone-contacts) opens
  *  that tab of the Phone card. Other ids are ignored. */
@@ -308,7 +310,9 @@ export function showPhonePane(node: string, tile?: string) {
 
 /** Calls, Texts and Contacts as tabs inside one card. A tab is built the
  *  first time it's opened and then kept (a draft text or a search stays). */
-export function PhoneTile(props: { node: string }) {
+/** `bare`: the page shows Calls, Texts and Contacts as its own sub-tabs, so
+ *  the card leaves out its switch. */
+export function PhoneTile(props: { node: string; bare?: boolean }) {
   const panes: { id: PhonePane; icon: IconName; label: () => string }[] = [
     { id: "calls", icon: "call", label: () => t("phone.calls.title") },
     { id: "texts", icon: "sms", label: () => t("phone.sms.title") },
@@ -331,7 +335,8 @@ export function PhoneTile(props: { node: string }) {
     list?.querySelector<HTMLButtonElement>(`[data-pane="${next.id}"]`)?.focus();
   };
   return (
-    <article class="tile tile-wide phone-card">
+    <article class="tile tile-wide phone-card" classList={{ "phone-card-bare": props.bare }}>
+      <Show when={!props.bare}>
       <div class="phone-card-tabs" role="tablist" aria-label={t("device.tab.phone")} ref={list} onKeyDown={onKey}>
         <For each={panes}>
           {(p) => (
@@ -352,6 +357,7 @@ export function PhoneTile(props: { node: string }) {
           )}
         </For>
       </div>
+      </Show>
       <For each={panes}>
         {(p) => (
           <Show when={seen().has(p.id)}>

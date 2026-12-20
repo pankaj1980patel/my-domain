@@ -31,8 +31,20 @@ type Go = (tab: string, tile?: string) => void;
 /** The features under way (`node|id`): their button shows a spinner and
  *  takes no second click until it's done. */
 const [running, setRunning] = createSignal<ReadonlySet<string>>(new Set());
+/** Which feature's Wake button started the wake under way, per device: only
+ *  that row shows it as under way; the other offline rows keep their place
+ *  (one wake, not one per row). */
+const [wakeFrom, setWakeFrom] = createSignal<ReadonlyMap<string, string>>(new Map());
+const setFrom = (node: string, id?: string) =>
+  setWakeFrom((m) => {
+    const n = new Map(m);
+    if (id) n.set(node, id);
+    else n.delete(node);
+    return n;
+  });
+const wakingFrom = (node: string, f: Feature) => isWaking(node) && wakeFrom().get(node) === f.id;
 export const featureBusy = (node: string, f: Feature) =>
-  running().has(`${node}|${f.id}`) || (featureState(f, node).kind === "offline" && isWaking(node));
+  running().has(`${node}|${f.id}`) || (featureState(f, node).kind === "offline" && wakingFrom(node, f));
 
 /** Do it, once at a time: an action that takes a moment (sending, ringing)
  *  shows as under way until it's done. `anchor` is what a popover opens at. */
@@ -98,7 +110,11 @@ function StateChip(props: { s: FeatureState }) {
 }
 
 /** The fix for what's wrong (Grant, Enable, Unlock) or, offline, Wake. */
-function FixButton(props: { node: string; s: FeatureState }) {
+function FixButton(props: { node: string; f: Feature; s: FeatureState }) {
+  const wakeHere = () => {
+    setFrom(props.node, props.f.id);
+    void wake(props.node).finally(() => setFrom(props.node));
+  };
   return (
     <Show
       when={props.s.kind === "offline" ? true : props.s.fix}
@@ -107,8 +123,8 @@ function FixButton(props: { node: string; s: FeatureState }) {
       <Show
         when={props.s.kind !== "offline"}
         fallback={
-          <button class="btn btn-soft btn-sm dc-fix" disabled={isWaking(props.node)} onClick={() => void wake(props.node)}>
-            {isWaking(props.node) ? t("feat.waking") : t("feat.wake")}
+          <button class="btn btn-soft btn-sm dc-fix" disabled={isWaking(props.node)} onClick={wakeHere}>
+            {wakingFrom(props.node, props.f) ? t("feat.waking") : t("feat.wake")}
           </button>
         }
       >
@@ -260,6 +276,7 @@ export function FeatureDirectory(props: { node: string; pins: string[]; setPins:
         </button>
       </div>
       <Show when={groups().length} fallback={<p class="muted small">{t("feat.none")}</p>}>
+        <div class="dc-scroll">
         <div class="dc-groups" onKeyDown={arrows}>
           <For each={groups()}>
             {({ g, items }) => (
@@ -297,7 +314,7 @@ export function FeatureDirectory(props: { node: string; pins: string[]; setPins:
                             </span>
                             <StateChip s={s()} />
                           </button>
-                          <FixButton node={props.node} s={s()} />
+                          <FixButton node={props.node} f={f} s={s()} />
                           <button
                             class="dc-pinbtn"
                             classList={{ on: pinned() }}
@@ -325,6 +342,7 @@ export function FeatureDirectory(props: { node: string; pins: string[]; setPins:
               </section>
             )}
           </For>
+        </div>
         </div>
       </Show>
     </section>

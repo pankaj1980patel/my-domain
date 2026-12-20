@@ -12307,9 +12307,9 @@ button.phone-route:hover { color: var(--text); }
 /* Chat: the conversation is the big card on the left; Notifications and
    Send & apps are compact cards in a column beside it. */
 @media (min-width: 1001px) {
-  .device-tiles[data-tab="messages"]:has(> [data-tile="chat"]) { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); }
-  .device-tiles[data-tab="messages"] > .icon-slot[data-tile="chat"] { grid-column: 1; grid-row: 1 / span 4; position: sticky; top: 0; z-index: 2; }
-  .device-tiles[data-tab="messages"]:has(> [data-tile="chat"]) > .icon-slot:not([data-tile="chat"]) { grid-column: 2; }
+  .device-tiles[data-tab="talk"]:has(> [data-tile="chat"]) { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); }
+  .device-tiles[data-tab="talk"] > .icon-slot[data-tile="chat"] { grid-column: 1; grid-row: 1 / span 4; position: sticky; top: 0; z-index: 2; }
+  .device-tiles[data-tab="talk"]:has(> [data-tile="chat"]) > .icon-slot:not([data-tile="chat"]) { grid-column: 2; }
 }
 
 
@@ -12881,7 +12881,7 @@ button.phone-route:hover { color: var(--text); }
   .content > .device-page > .tab-panel:not([hidden]):has([data-tile="chat"]) {
     container-type: size;
   }
-  .device-tiles[data-tab="messages"] > .icon-slot[data-tile="chat"] .chat-tile {
+  .device-tiles[data-tab="talk"] > .icon-slot[data-tile="chat"] .chat-tile {
     height: calc(100cqh - 4px);
     max-height: none;
   }
@@ -13286,3 +13286,79 @@ html, body, * {
 }
 .sidebar .nav-item { min-height: var(--row-min); }
 .card, .device-card, .tile, .activity { border-radius: var(--r-lg); border: var(--border-w) solid var(--border); }
+/* Clipboard history: actions are one compact row of icon buttons (name in
+   the tooltip), at the top right of the entry. */
+.clip-log-actions,
+.clip-pic-actions {
+  flex-wrap: nowrap;
+  max-width: none;
+  align-self: flex-start;
+  gap: 2px;
+}
+.clip-log-actions .btn-icon {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* Messages & calls (tab "talk"): the chat is the big card on the left and
+   stays put; the phone's Calls / Texts / Contacts card, Notifications and
+   Send & apps are a column beside it. The phone card is sized by its own
+   column, so its narrow layout (a list, or an open thread) applies there. */
+.device-tiles[data-tab="phone"] > .icon-slot[data-tile="phone"] { container-type: inline-size; }
+@media (min-width: 1001px) {
+  .device-tiles[data-tab="phone"]:has(> [data-tile="phone"]) { grid-template-columns: minmax(0, 1fr) minmax(360px, 1fr); }
+  .device-tiles[data-tab="talk"] > .icon-slot:not([data-tile="chat"]) { grid-column: 2; }
+}
+@media (min-width: 1001px) and (min-height: 640px) {
+  .device-tiles[data-tab="phone"] > .icon-slot[data-tile="phone"] .phone-card { height: calc(100cqh - 4px); min-height: 460px; }
+}
+/* The "kept on this computer" note stays one line; the whole of it is in
+   the tooltip when the card is narrow. */
+.chat-tile > .tile-head > .chat-kept { min-width: 0; flex: 0 1 auto; }
+.chat-tile > .tile-head > .chat-kept > svg { flex: none; }
+.chat-tile > .tile-head > .chat-kept > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-tiles[data-tab="talk"] > .icon-slot,
+.chat-tile,
+.chat-tile > .tile-head { min-width: 0; }
+.chat-tile > .tile-head > .chat-kept { flex: 1 1 0; }
+
+/* Messages & calls: three sub-tabs (Messages, Calls, Notifications), the
+   switch on its own row above them. Messages and Calls fill the tab's
+   height; Notifications puts its two cards side by side. */
+
+.device-tiles[data-tab="talk"]:is([data-sub="messages"], [data-sub="calls"]) { grid-template-columns: minmax(0, 1fr); }
+.device-tiles[data-tab="talk"]:is([data-sub="messages"], [data-sub="calls"]) > .icon-slot { grid-column: 1; grid-row: auto; position: static; }
+@media (min-width: 1001px) {
+  .device-tiles[data-tab="talk"][data-sub="notifications"] { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); }
+  .device-tiles[data-tab="talk"][data-sub="notifications"] > .icon-slot[data-tile="notifications"] { grid-column: 1; }
+  .device-tiles[data-tab="talk"][data-sub="notifications"] > .icon-slot[data-tile="notify"] { grid-column: 2; }
+}
+@media (min-width: 1001px) and (min-height: 640px) {
+  .content > .device-page > .tab-panel:not([hidden])[data-tab="talk"] { container-type: size; }
+  .device-tiles[data-tab="talk"]:has(> .talk-subtabs) > .icon-slot[data-tile="chat"] .chat-tile,
+  .device-tiles[data-tab="phone"]:has(> .talk-subtabs) > .icon-slot[data-tile="phone"] .phone-card {
+    height: calc(100cqh - 62px);
+    min-height: 420px;
+  }
+}
+/* The sub-tab switch stays at the top while the tab scrolls under it. */
+.device-tiles > .talk-subbar {
+  grid-column: 1 / -1;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  background: var(--canvas);
+  /* covers the gap above too, so nothing shows over the switch */
+  box-shadow: 0 -16px 0 0 var(--canvas);
+}
+/* (Stronger than the device page's "padding: s-2 0" on the thread, which
+   had put the bubbles back under the macOS overlay scrollbar.) */
+.device-page .chat-tile > .thread {
+  padding-right: 16px;
+  margin-right: -8px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}

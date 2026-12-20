@@ -229,17 +229,17 @@ export default function ClipHistoryTile(props: { node: string }) {
                           </span>
                         </div>
                         <div class="clip-log-actions">
-                          <button class="btn btn-ghost btn-sm" aria-label={t("clipHistory.copyLabel")} onClick={() => copy(e.text)}>
+                          <button class="btn btn-ghost btn-sm btn-icon"
+                            title={t("clipHistory.copy")} aria-label={t("clipHistory.copyLabel")} onClick={() => copy(e.text)}>
                             <Icon name="clipboard" />
-                            {t("clipHistory.copy")}
                           </button>
                           <button
-                            class="btn btn-ghost btn-sm"
+                            class="btn btn-ghost btn-sm btn-icon"
+                            title={t("clipHistory.sendAgain")}
                             aria-label={t("clipHistory.sendAgainLabel", { name: name() })}
                             onClick={() => sendAgain(e.text)}
                           >
                             <Icon name="send-clip" />
-                            {t("clipHistory.sendAgain")}
                           </button>
                         </div>
                       </>
@@ -265,36 +265,36 @@ export default function ClipHistoryTile(props: { node: string }) {
                         </div>
                         <div class="clip-log-actions clip-pic-actions">
                           <button
-                            class="btn btn-ghost btn-sm"
+                            class="btn btn-ghost btn-sm btn-icon"
+                            title={t("clipHistory.copy")}
                             aria-label={t("clipHistory.copyPictureLabel")}
                             onClick={() => copyPicture(e.id)}
                           >
                             <Icon name="clipboard" />
-                            {t("clipHistory.copy")}
                           </button>
                           <button
-                            class="btn btn-ghost btn-sm"
+                            class="btn btn-ghost btn-sm btn-icon"
+                            title={t("clipHistory.sendAgain")}
                             aria-label={t("clipHistory.sendAgainLabel", { name: name() })}
                             onClick={() => sendPicture(e.id)}
                           >
                             <Icon name="send-clip" />
-                            {t("clipHistory.sendAgain")}
                           </button>
                           <button
-                            class="btn btn-ghost btn-sm"
+                            class="btn btn-ghost btn-sm btn-icon"
+                            title={t("clipHistory.saveAs")}
                             aria-label={t("clipHistory.saveAsLabel")}
                             onClick={() => savePicture(e.id)}
                           >
                             <Icon name="download" />
-                            {t("clipHistory.saveAs")}
                           </button>
                           <button
-                            class="btn btn-ghost btn-sm"
+                            class="btn btn-ghost btn-sm btn-icon"
+                            title={t("clipHistory.open")}
                             aria-label={t("clipHistory.openLabel")}
                             onClick={() => openPicture(pic(), e)}
                           >
                             <Icon name="file" />
-                            {t("clipHistory.open")}
                           </button>
                         </div>
                       </>
