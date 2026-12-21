@@ -13362,3 +13362,41 @@ html, body, * {
   scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
+/* Contacts: the name row carries the Share menu on the right. */
+.phone-contact-head { display: flex; align-items: center; gap: var(--s-2); }
+
+/* --- File preview (components/FilePreview.tsx) ------------------------------ */
+.preview-backdrop { z-index: 70; }
+.preview-dialog {
+  display: flex; flex-direction: column;
+  width: min(1100px, calc(100vw - 48px)); height: min(820px, calc(100vh - 48px));
+  background: var(--surface); border: var(--border-w) solid var(--border);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-3); overflow: hidden;
+}
+.preview-head {
+  display: flex; align-items: center; gap: var(--s-3);
+  padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--divider);
+}
+.preview-title { display: grid; min-width: 0; flex: 1; }
+.preview-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-body {
+  flex: 1; min-height: 0; display: grid; place-items: center;
+  background: var(--canvas); overflow: auto;
+}
+.preview-media { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+video.preview-media { width: 100%; height: 100%; background: #000; }
+.preview-frame { width: 100%; height: 100%; border: 0; background: #fff; }
+.preview-text {
+  align-self: stretch; justify-self: stretch; margin: 0; padding: var(--s-4);
+  font: 13px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text);
+}
+.preview-note { display: grid; justify-items: center; gap: var(--s-3); color: var(--text-2); text-align: center; padding: var(--s-6); }
+.preview-note progress { width: 240px; }
+/* A previewable file's name is a button (opens the preview). */
+.browse-preview { all: unset; display: grid; min-width: 0; flex: 1 1 auto; cursor: pointer; border-radius: var(--r-sm); }
+.browse-preview:hover .browse-file { color: var(--accent-fg); text-decoration: underline; }
+.browse-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.preview-backdrop { display: flex; align-items: center; justify-content: center; padding: 24px; }
+.preview-body { display: flex; align-items: center; justify-content: center; }
+.preview-body > .preview-text { align-self: stretch; flex: 1; }
+.preview-body > .preview-frame { align-self: stretch; }

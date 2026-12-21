@@ -206,6 +206,16 @@ pub enum CoreEvent {
         /// its place there: no notice, and the host leaves it where it is.
         sync: bool,
     },
+    /// A file asked for to preview (`Engine::preview_file`) arrived at
+    /// `path`, in a temporary folder (not the downloads): show it, and
+    /// leave it there (it goes when the app starts next).
+    PreviewReady {
+        id: String,
+        node_id: String,
+        name: String,
+        path: String,
+        size: u64,
+    },
     /// The other device confirmed it saved our file.
     FileSent {
         id: String,
@@ -737,6 +747,7 @@ impl CoreEvent {
             CoreEvent::Action { .. } => "action-event",
             CoreEvent::FileProgress { .. } => "file-progress",
             CoreEvent::FileReceived { .. } => "file-received",
+            CoreEvent::PreviewReady { .. } => "preview-ready",
             CoreEvent::FileSent { .. } => "file-sent",
             CoreEvent::FileFailed { .. } => "file-failed",
             CoreEvent::FilePaused { .. } => "file-paused",

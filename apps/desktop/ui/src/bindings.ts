@@ -245,6 +245,12 @@ export const commands = {
 	 */
 	remoteOpen: (nodeId: string, root: string, path: string) => typedError<string, string>(__TAURI_INVOKE("remote_open", { nodeId, root, path })),
 	/**
+	 *  Fetch a file of a device's shared folder to preview it here: into a
+	 *  temporary folder, not Downloads. Returns the transfer id; then
+	 *  `file-progress`, and `preview-ready` (its path) or `file-failed`.
+	 */
+	previewFile: (nodeId: string, root: string, path: string) => typedError<string, string>(__TAURI_INVOKE("preview_file", { nodeId, root, path })),
+	/**
 	 *  Send the file at `path` here into the folder `to_path` of the device's
 	 *  shared folder `to_root`. Returns the transfer id (it shows up like any
 	 *  file sent).

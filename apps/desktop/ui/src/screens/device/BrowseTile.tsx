@@ -22,6 +22,7 @@ import { Icon } from "../../components/Icon";
 import { child, filtered, ICON_OF, kindOf, parent, reasonOf, sorted, validName } from "./browseOps";
 import type { Entry, SortKey } from "./browseOps";
 import "../../styles/browse.css";
+import { canPreview, openPreview, previewKind } from "../../lib/preview";
 
 /** The `folder-listing` event: one page of a folder, or why there's none. */
 type Listing = {
@@ -804,12 +805,28 @@ function Browser(props: { node: string }) {
                   <Show
                     when={e.dir}
                     fallback={
-                      <div class="browse-name grow">
-                        <span class="browse-file" title={e.name}>
-                          {e.name}
-                        </span>
-                        <span class="muted small">{info(e)}</span>
-                      </div>
+                      <Show
+                        when={canPreview(e.name, e.size)}
+                        fallback={
+                          <div class="browse-name grow">
+                            <span class="browse-file" title={e.name}>
+                              {e.name}
+                            </span>
+                            <span class="muted small">{info(e)}</span>
+                          </div>
+                        }
+                      >
+                        {/* A click on the name previews it. */}
+                        <button
+                          class="browse-name browse-preview grow"
+                          onClick={() => (selecting() ? togglePick(e) : void openPreview(props.node, root(), inside(e), e.name, e.size))}
+                          aria-label={t("preview.label", { file: e.name })}
+                          title={e.name}
+                        >
+                          <span class="browse-file">{e.name}</span>
+                          <span class="muted small">{info(e)}</span>
+                        </button>
+                      </Show>
                     }
                   >
                     <button
@@ -825,15 +842,28 @@ function Browser(props: { node: string }) {
                   <Show when={!selecting()}>
                     <div class="bw-actions">
                       <Show when={!e.dir}>
+                        <Show when={previewKind(e.name) !== "none"}>
+                          <button
+                            class="btn btn-ghost btn-sm bw-icon"
+                            onClick={() =>
+                              canPreview(e.name, e.size)
+                                ? void openPreview(props.node, root(), inside(e), e.name, e.size)
+                                : toast(t("preview.tooBig", { file: e.name }), "info")
+                            }
+                            aria-label={t("preview.label", { file: e.name })}
+                            title={t("preview.label", { file: e.name })}
+                          >
+                            <Icon name="eye" />
+                          </button>
+                        </Show>
                         <button
-                          class="btn btn-ghost btn-sm"
+                          class="btn btn-ghost btn-sm bw-icon"
                           disabled={busy(e)}
                           onClick={() => download(e)}
-                          aria-label={t("browse.downloadLabel", { file: e.name })}
-                          title={t("browse.downloadLabel", { file: e.name })}
+                          aria-label={busy(e) ? t("browse.downloading") : t("browse.downloadLabel", { file: e.name })}
+                          title={busy(e) ? t("browse.downloading") : t("browse.downloadLabel", { file: e.name })}
                         >
-                          <Icon name="download" />
-                          {busy(e) ? t("browse.downloading") : t("browse.download")}
+                          <Icon name={busy(e) ? "link-connecting" : "download"} class={busy(e) ? "feat-spin" : undefined} />
                         </button>
                         <button
                           class="btn btn-ghost btn-sm bw-icon"

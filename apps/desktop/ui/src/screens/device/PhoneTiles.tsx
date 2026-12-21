@@ -24,7 +24,8 @@ import { commands } from "../../bindings";
 import { friendlyError, clockTime, shortDate } from "../../lib/words";
 import { toast } from "../../components/ui";
 import { Icon, type IconName } from "../../components/Icon";
-import { peerName, runAction, state } from "../../lib/core";
+import { copyText, peerName, runAction, sendMessage, state } from "../../lib/core";
+import { MenuButton, type MenuItem } from "../../components/Menu";
 import { callDo, callStatus, refreshCalls, watchCalls } from "../../lib/calls";
 import { t } from "../../i18n";
 
@@ -297,7 +298,8 @@ const PANE_OF: Record<string, PhonePane> = {
   "phone-contacts": "contacts",
 };
 const [phonePane, setPhonePaneAll] = createSignal<Record<string, PhonePane>>({});
-export const paneOf = (node: string): PhonePane => phonePane()[node] ?? "calls";
+const MOCK_PANE = import.meta.env.MODE === "mock" ? ((new URLSearchParams(location.search).get("pane") as PhonePane | null) ?? undefined) : undefined;
+export const paneOf = (node: string): PhonePane => phonePane()[node] ?? MOCK_PANE ?? "calls";
 /** Open one of the card's tabs (the page's own sub-tabs pick it). */
 export const setPhonePane = (node: string, pane: PhonePane) => setPhonePaneAll({ ...phonePane(), [node]: pane });
 
@@ -1205,15 +1207,45 @@ export function PhoneContactsTile(props: { node: string }) {
     const all = people.items();
     return [...all.filter((c) => c.starred), ...all.filter((c) => !c.starred)];
   };
+  /** A contact as plain text: the name, then each number (with its label). */
+  const asText = (c: Contact) =>
+    [c.name, ...c.numbers.map((n) => (n.label ? `${n.label}: ${n.number}` : n.number))].join("\n");
+  const copy = (text: string, what: string) =>
+    copyText(text).then(
+      () => toast(t("phone.copied", { what }), "ok"),
+      (e) => toast(friendlyError(e), "error"),
+    );
+  /** Share: copy it here, or send it to another of your devices as a
+   *  message (the phone it came from isn't listed). */
+  const shareItems = (c: Contact): MenuItem[] => [
+    { label: t("phone.copyContact"), icon: "copy", onSelect: () => void copy(asText(c), c.name) },
+    ...state.peers
+      .filter((p) => p.node_id !== props.node)
+      .map((p, i) => ({
+        label: t("phone.sendContactTo", { name: peerName(p.node_id) }),
+        icon: "send" as IconName,
+        divider: i === 0,
+        onSelect: () =>
+          void sendMessage(p.node_id, asText(c)).then(
+            () => toast(t("phone.contactSent", { who: c.name, name: peerName(p.node_id) }), "ok"),
+            (e) => toast(friendlyError(e), "error"),
+          ),
+      })),
+  ];
   const row = (c: Contact): JSX.Element => (
     <li class="phone-contact">
       <Avatar name={c.name} />
       <span class="phone-row-main">
-        <span class="phone-row-name">
-          {c.name}
-          <Show when={c.starred}>
-            <Icon name="star" size={12} class="phone-star" />
-          </Show>
+        <span class="phone-row-name phone-contact-head">
+          <span class="grow">
+            {c.name}
+            <Show when={c.starred}>
+              <Icon name="star" size={12} class="phone-star" />
+            </Show>
+          </span>
+          <MenuButton label={t("phone.shareContact", { name: c.name })} items={shareItems(c)} triggerClass="btn btn-ghost btn-icon phone-act">
+            <Icon name="share" size={16} />
+          </MenuButton>
         </span>
         <For each={c.numbers}>
           {(n) => (
@@ -1222,6 +1254,11 @@ export function PhoneContactsTile(props: { node: string }) {
                 {n.label ? n.label + " · " : ""}
                 {n.number}
               </span>
+              <RowButton
+                icon="copy"
+                label={t("phone.copyNumber", { number: n.number })}
+                onClick={() => void copy(n.number, n.number)}
+              />
               <RowButton
                 icon="sms"
                 label={

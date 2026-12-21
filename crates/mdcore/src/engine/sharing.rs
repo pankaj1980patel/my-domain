@@ -226,6 +226,8 @@ impl<P: Platform> Engine<P> {
     /// Where files from your other devices are saved. Until this is set,
     /// offers are declined.
     pub fn set_download_dir(&self, dir: &str) {
+        // Previews fetched in an earlier run are gone with it.
+        crate::features::files::clear_previews(std::path::Path::new(dir));
         *self.ctx.files.download_dir.lock() = Some(dir.into());
     }
 
@@ -432,6 +434,32 @@ impl<P: Platform> Engine<P> {
             resumed: false,
             batch: None,
         });
+        Ok(id)
+    }
+
+    /// Fetch file `path` of a device's shared folder `root` to preview it:
+    /// like `download_file`, but into a temporary folder (emptied at the
+    /// next start), and `PreviewReady` when it's in (not `FileReceived`).
+    /// `FileProgress` / `FileFailed` come with the returned id as usual. A
+    /// file bigger than `files::PREVIEW_MAX` is refused (`FileFailed`).
+    pub fn preview_file(&self, node_id: &str, root: &str, path: &str) -> crate::Result<String> {
+        crate::features::browse::path_parts(path)
+            .filter(|p| !p.is_empty() && !root.is_empty())
+            .ok_or_else(|| CoreError::from("not a file in a shared folder".to_string()))?;
+        if self.ctx.files.download_dir.lock().is_none() {
+            return Err("this device has no downloads folder".to_string().into());
+        }
+        let id = transport::outbox::new_id();
+        self.ctx.files.previews.lock().insert(id.clone(), node_id.to_string());
+        let me = self.ctx.identity.lock().node_id.clone();
+        let m = serde_json::json!({
+            "type": "fs_get", "from": me, "id": id, "root": root, "path": path,
+        })
+        .to_string();
+        if let Err(e) = self.send(node_id, &m) {
+            self.ctx.files.previews.lock().remove(&id);
+            return Err(e);
+        }
         Ok(id)
     }
 

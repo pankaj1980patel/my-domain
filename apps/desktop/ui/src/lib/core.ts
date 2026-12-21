@@ -4,6 +4,7 @@
 // Screens read `state` and call the functions here; they never talk to Tauri
 // directly.
 
+import { isPreview } from "./preview";
 import { createSignal, onCleanup } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
@@ -802,6 +803,7 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
     on<{ id: string; node_id: string; name: string; done: number; total: number; incoming: boolean; resumed?: boolean; batch?: string }>(
       "file-progress",
       ({ id, node_id, name, done, total, incoming, resumed, batch }) => {
+        if (isPreview(id)) return;
         const cur = state.transfers[id];
         if (cur && (cur.state === "sent" || cur.state === "saved" || cur.state === "failed")) return;
         // Speed: smoothed over the moves seen (not counting a resumed start).
@@ -932,6 +934,7 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
     on<{ id: string; node_id: string; name: string; incoming: boolean; reason: string }>(
       "file-failed",
       ({ id, node_id, name, incoming, reason }) => {
+        if (isPreview(id)) return;
         const cur = state.transfers[id];
         setState("transfers", id, {
           id,

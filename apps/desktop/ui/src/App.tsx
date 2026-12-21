@@ -62,6 +62,7 @@ import { HotspotAsk } from "./components/HotspotAsk";
 import { PrintAsk } from "./components/PrintAsk";
 import { PermissionAsk, PermissionNotice } from "./components/PeerPermissions";
 import { UnlockDialog } from "./components/PhoneUnlock";
+import { FilePreview } from "./components/FilePreview";
 
 /** Open at this part (a device's tab, a Settings section); `at` makes the
  *  same ask again count as new. */
@@ -762,6 +763,7 @@ export default function App() {
         <PermissionAsk />
         <PermissionNotice />
         <UnlockDialog />
+        <FilePreview />
         <NoteReminders onOpen={(id) => openNote(id)} />
         <TimerAlarm onOpen={() => go({ name: "timers" })} />
         </Show>

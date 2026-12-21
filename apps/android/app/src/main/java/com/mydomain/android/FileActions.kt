@@ -207,6 +207,7 @@ object FileActions {
     /** `file_progress`: a progress notification while receiving (with Cancel). */
     fun onProgress(ctx: Context, o: JSONObject) {
         if (!o.optBoolean("incoming")) return
+        if (com.mydomain.android.ui.FilePreview.isPreview(o.optString("id"))) return
         // A folder's or batch's files are one notice, said when they're all in.
         if (!o.isNull("batch") && o.optString("batch").isNotEmpty()) return
         val id = o.optString("id")
@@ -285,6 +286,7 @@ object FileActions {
     /** `file_failed`: drop the progress notification; say so unless cancelled. */
     fun onFailed(ctx: Context, o: JSONObject) {
         if (!o.optBoolean("incoming")) return
+        if (com.mydomain.android.ui.FilePreview.isPreview(o.optString("id"))) return
         val id = o.optString("id")
         end(ctx, id)
         val reason = o.optString("reason")

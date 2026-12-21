@@ -1784,6 +1784,13 @@ impl MdEngine {
         Ok(self.inner.download_file(&node_id, &root, &path)?)
     }
 
+    /// Fetch a file of a device's shared folder to preview it: into a
+    /// temporary folder (emptied at the next start), then `preview-ready`
+    /// with its path (`file-progress` / `file-failed` on the way).
+    pub fn preview_file(&self, node_id: String, root: String, path: String) -> MdResult<String> {
+        Ok(self.inner.preview_file(&node_id, &root, &path)?)
+    }
+
     // --- changing files on another device (needs its "files" permission) ---
 
     /// Ask a device to delete `path` in its shared folder `root`; a folder

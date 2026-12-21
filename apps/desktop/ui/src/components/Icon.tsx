@@ -20,6 +20,7 @@ import FingerprintIcon from "lucide-solid/icons/fingerprint-pattern";
 import Maximize2Icon from "lucide-solid/icons/maximize-2";
 import Minimize2Icon from "lucide-solid/icons/minimize-2";
 import CopyIcon from "lucide-solid/icons/copy";
+import Share2Icon from "lucide-solid/icons/share-2";
 import FoldVerticalIcon from "lucide-solid/icons/fold-vertical";
 import PanelLeftCloseIcon from "lucide-solid/icons/panel-left-close";
 import PanelLeftOpenIcon from "lucide-solid/icons/panel-left-open";
@@ -296,6 +297,7 @@ const ICONS = {
   maximize: Maximize2Icon,
   minimize: Minimize2Icon,
   copy: CopyIcon,
+  share: Share2Icon,
   "fit-tile": FoldVerticalIcon,
   "panel-close": PanelLeftCloseIcon,
   "panel-open": PanelLeftOpenIcon,

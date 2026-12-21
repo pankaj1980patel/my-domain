@@ -2296,6 +2296,14 @@
     <string name="rf_item_menu">More for %1$s</string>
     <string name="rf_open_there">Open on %1$s</string>
     <string name="rf_download">Download</string>
+    <string name="rf_preview">Preview</string>
+    <string name="preview_from">on %1$s</string>
+    <string name="preview_loading">Getting it from %1$s…</string>
+    <string name="preview_failed">Couldn\'t show it: %1$s</string>
+    <string name="preview_close">Close the preview</string>
+    <string name="preview_no_app">No app on this phone opens this kind of file</string>
+    <string name="preview_downloading">Downloading %1$s</string>
+    <string name="preview_too_big">%1$s is too big to preview: download it instead</string>
     <string name="rf_rename">Rename</string>
     <string name="rf_move">Move</string>
     <string name="rf_copy">Copy</string>

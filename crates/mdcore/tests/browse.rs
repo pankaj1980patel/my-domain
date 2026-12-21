@@ -501,3 +501,37 @@ fn a_folder_this_app_cant_read_tells_its_owner() {
         .unwrap();
     assert_eq!(who, (a.node_id(), "Docs".to_string()));
 }
+
+/// A file fetched to preview goes into the hidden preview folder (not the
+/// downloads) and ends with `PreviewReady`, never `FileReceived`; a new
+/// start empties that folder.
+#[test]
+fn a_file_is_fetched_to_preview_not_downloaded() {
+    let (a, b) = pair("browse-preview");
+    let (shared, dst) = (temp_dir("preview-shared"), temp_dir("preview-dst"));
+    let data: Vec<u8> = (0..300_000u32).map(|i| (i * 13 + i / 7) as u8).collect();
+    std::fs::write(shared.join("photo.jpg"), &data).unwrap();
+    share(&b, &[("Pictures", &shared)]);
+    a.engine.set_download_dir(dst.to_str().unwrap());
+
+    let id = a.engine.preview_file(&b.node_id(), "Pictures", "photo.jpg").unwrap();
+    let ready = a.sink.wait_until(BIG_WAIT, |e| match e {
+        CoreEvent::PreviewReady { id: got, path, name, size, .. } if *got == id => {
+            Some((path.clone(), name.clone(), *size))
+        }
+        CoreEvent::FileReceived { id: got, .. } if *got == id => panic!("a preview isn't a received file"),
+        _ => None,
+    });
+    let (path, name, size) = ready.expect("the preview arrives");
+    assert_eq!(name, "photo.jpg");
+    assert_eq!(size, data.len() as u64);
+    assert!(std::fs::read(&path).unwrap() == data, "content differs");
+    assert!(!dst.join("photo.jpg").exists(), "not in the downloads");
+    assert!(PathBuf::from(&path).starts_with(dst.join(".mydomain-partial").join("preview")));
+    // The next start forgets it.
+    a.engine.set_download_dir(dst.to_str().unwrap());
+    assert!(!PathBuf::from(&path).exists(), "cleared at the next start");
+    for d in [&shared, &dst] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

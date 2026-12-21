@@ -196,6 +196,8 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    // The preview of a file (a tap on a picture, video, song, PDF or text).
+    FilePreviewDialog()
     val name = Core.peerName(node)
     val st = Core.deviceStatus[node]
     val canChange = st?.fsops == true
@@ -335,6 +337,16 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
             } catch (ex: Exception) { toast(friendlyError(ex)) }
         }
     }
+    fun preview(e: RemoteFile) {
+        if (!FilePreview.canPreview(e.name, e.size)) {
+            android.widget.Toast.makeText(ctx, ctx.getString(R.string.preview_too_big, e.name), android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val r = lister.root
+        val p = full(e)
+        scope.launch { FilePreview.open(node, r, p, e.name, e.size) }
+    }
+
     fun openThere(e: RemoteFile) {
         val (r, p) = lister.root to full(e)
         runAll(ctx.getString(R.string.rf_progress_other), 1, ctx.getString(R.string.rf_opening, name)) { eng, _ -> eng.remoteOpen(node, r, p) }
@@ -457,6 +469,8 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
                             when {
                                 selectMode -> selected = if (isSel) selected - e.name else selected + e.name
                                 e.dir -> go(lister.root, full(e))
+                                // A picture, video, song, PDF or text: a tap previews it.
+                                FilePreview.canPreview(e.name, e.size) -> preview(e)
                                 else -> menuFor = e.name
                             }
                         }
@@ -473,6 +487,7 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
                                     onClick = { menuFor = null; onClick() },
                                 )
                                 if (!e.dir) {
+                                    if (FilePreview.kindOf(e.name) != FilePreview.Kind.None) Item(R.drawable.ic_lucide_eye, R.string.rf_preview) { preview(e) }
                                     if (canChange) Item(R.drawable.ic_lucide_external_link, R.string.rf_open_there) { openThere(e) }
                                     Item(R.drawable.ic_lucide_download, R.string.rf_download) { download(listOf(e)) }
                                 }

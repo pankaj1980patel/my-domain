@@ -146,6 +146,21 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 const STREAM_AAD: &[u8] = b"mydomain file v1";
 const STREAM_HDR_AAD: &[u8] = b"mydomain file hdr v1";
 pub(crate) const PARTIAL_DIR: &str = ".mydomain-partial";
+/// Files fetched to preview go into `<downloads>/PARTIAL_DIR/PREVIEW_DIR/<id>/`:
+/// out of sight, and emptied at every start (`clear_previews`).
+pub(crate) const PREVIEW_DIR: &str = "preview";
+/// The largest file fetched to preview; a bigger one is downloaded instead.
+pub const PREVIEW_MAX: u64 = 200 * 1024 * 1024;
+
+/// The folder previews go into, under the downloads folder `dir`.
+pub(crate) fn preview_root(dir: &Path) -> PathBuf {
+    dir.join(PARTIAL_DIR).join(PREVIEW_DIR)
+}
+
+/// Forget every preview fetched before (their files too).
+pub(crate) fn clear_previews(dir: &Path) {
+    let _ = std::fs::remove_dir_all(preview_root(dir));
+}
 /// Why a transfer whose file changed under it ends.
 const CHANGED: &str = "the file changed since it was offered";
 /// A file that arrived damaged is asked for again this many times.
@@ -240,6 +255,9 @@ struct Incoming {
     retries: u32,
     /// The batch it's part of.
     batch: Option<String>,
+    /// Fetched to preview (`preview_file`): into the preview folder, and
+    /// `PreviewReady` when it's in, not `FileReceived`.
+    preview: bool,
 }
 
 /// A failed outgoing transfer, to send again.
@@ -287,6 +305,8 @@ pub struct Files {
     /// Tests only: answer offers like a device from before resuming (no
     /// `offset` in the accept, the partial file thrown away).
     pub(crate) legacy_receiver: std::sync::atomic::AtomicBool,
+    /// Files asked for to preview: transfer id -> the device asked.
+    pub(crate) previews: Mutex<HashMap<String, String>>,
 }
 
 /// An outgoing transfer as kept in the platform's store.
@@ -1774,6 +1794,7 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
     }
     let mut placed = false;
     let mut place = None;
+    let mut preview = false;
     // A synced folder's file: received inside that folder.
     let sync = msg
         .json("sync")
@@ -1798,6 +1819,21 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
             Ok(dest) => (dir, dest),
             Err(why) => return reject(why),
         }
+    } else if ctx.files.previews.lock().get(&id).is_some_and(|n| n == from) {
+        // A file this device asked for to preview: into its own folder
+        // under the partial one, never the downloads.
+        let Some(dir) = ctx.files.download_dir.lock().clone() else {
+            return reject("this device can't receive files");
+        };
+        if size > PREVIEW_MAX {
+            ctx.files.previews.lock().remove(&id);
+            let why = "it's too big to preview: download it instead";
+            failed(ctx, &id, from, &name, true, why);
+            return reject(why);
+        }
+        preview = true;
+        let dest = preview_root(&dir).join(&id);
+        (dir, dest)
     } else {
         let Some(dir) = ctx.files.download_dir.lock().clone() else {
             return reject("this device can't receive files");
@@ -1964,6 +2000,7 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
                     paused: false,
                     retries: 0,
                     batch: batch.clone(),
+                    preview,
                 },
             );
             (len, len > 0)
@@ -2332,7 +2369,17 @@ fn finish<P: Platform>(ctx: &NetCtx<P>, id: &str) {
     ctx.files.finished(ctx, id, why);
     if moved {
         let path = dest.unwrap_or_default();
-        if let Some(pair) = &t.sync {
+        if t.preview {
+            // Asked for to preview: shown, not kept with the downloads.
+            ctx.files.previews.lock().remove(id);
+            ctx.sink.emit(CoreEvent::PreviewReady {
+                id: id.to_string(),
+                node_id: t.from.clone(),
+                name: t.name.clone(),
+                path: path.to_string_lossy().into_owned(),
+                size: t.size,
+            });
+        } else if let Some(pair) = &t.sync {
             // Into its place in the synced folder (which then says so).
             super::folder_sync::received(ctx, pair, id, path, &t.from, &t.name, t.size, &t.sha);
         } else if let Some(mode) = super::insert_capture::take_answer(ctx, id, &t.from) {

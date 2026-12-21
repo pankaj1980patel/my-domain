@@ -1136,6 +1136,11 @@ const FIXTURES: Record<string, Handler> = {
   remote_mkdir: (a) => mockOp(a, "mkdir"),
   remote_paste: (a) => mockOp(a, a.copy ? "copy" : "move"),
   remote_open: (a) => mockOp(a, "open"),
+  preview_file: (a) => {
+    const id = `prev${Math.random().toString(36).slice(2)}`;
+    later(() => emit("preview-ready", { id, node_id: a.nodeId, name: String(a.path), path: "/space.webp", size: 1 }), 400);
+    return id;
+  },
   upload_file: () => "up-1",
   take_send_request: () => (dialog() === "sendTo" ? { paths: ["/Users/sample/Desktop/Holiday photos.zip"], names: ["Holiday photos.zip"], size: 82 * MB } : null),
 };

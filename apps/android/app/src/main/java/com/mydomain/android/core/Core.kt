@@ -787,6 +787,8 @@ object Core {
         labLog(if (name.startsWith("code")) name else "$name ${redacted.take(200)}")
         val o = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return
         val kind = o.optString("kind")
+        // A preview's transfer is the viewer's, not a download.
+        if (com.mydomain.android.ui.FilePreview.onEvent(kind, o)) return
         // Progress is absolute (done/total), so a skipped tick loses nothing:
         // about 5 a second per transfer reach the screens; the last one always.
         if (kind == "file_progress" && !progressDue(o.optString("id"), o.optLong("done"), o.optLong("total"))) return
@@ -1413,6 +1415,11 @@ object Core {
      *  and is saved to Downloads/my-domain like any received file. */
     suspend fun downloadFile(node: String, root: String, path: String): String =
         call { it.downloadFile(node, root, path) }
+
+    /** Fetch a file of [node]'s shared folder to preview it (not saved to
+     *  Downloads): see [com.mydomain.android.ui.FilePreview]. */
+    suspend fun previewFile(node: String, root: String, path: String): String =
+        call { it.previewFile(node, root, path) }
 
     /** Ask [node] to change one of its files (`ask` returns the request id)
      *  and wait for its answer: ok, or why not (`not_allowed` when its

@@ -1905,6 +1905,20 @@ async fn remote_paste(
     .await
 }
 
+/// Fetch a file of a device's shared folder to preview it here: into a
+/// temporary folder, not Downloads. Returns the transfer id; then
+/// `file-progress`, and `preview-ready` (its path) or `file-failed`.
+#[tauri::command]
+#[specta::specta]
+async fn preview_file(
+    node_id: String,
+    root: String,
+    path: String,
+    app: AppHandle,
+) -> Result<String, CoreError> {
+    off_ui(move || app.state::<Eng>().preview_file(&node_id, &root, &path)).await
+}
+
 /// Open the file on the device itself with its default app. Returns the
 /// request id.
 #[tauri::command]
@@ -2241,6 +2255,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         remote_mkdir,
         remote_paste,
         remote_open,
+        preview_file,
         upload_file,
         shared_folders,
         pick_file,
@@ -2614,6 +2629,11 @@ pub fn run() {
                     let dir = download_dir(&handle);
                     if let Some(dir) = &dir {
                         engine.set_download_dir(&dir.to_string_lossy());
+                        // Files fetched to preview are shown from their
+                        // folder (the asset protocol reads only there).
+                        let _ = handle
+                            .asset_protocol_scope()
+                            .allow_directory(dir.join(".mydomain-partial").join("preview"), true);
                         // Your other devices may browse and fetch from it,
                         // and from your whole home folder ("Home", like a
                         // phone's "Storage"; hidden files stay hidden).
