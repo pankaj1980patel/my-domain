@@ -21,6 +21,11 @@ import Maximize2Icon from "lucide-solid/icons/maximize-2";
 import Minimize2Icon from "lucide-solid/icons/minimize-2";
 import CopyIcon from "lucide-solid/icons/copy";
 import Share2Icon from "lucide-solid/icons/share-2";
+import VideoIcon from "lucide-solid/icons/video";
+import FileTextIcon from "lucide-solid/icons/file-text";
+import EllipsisVerticalIcon from "lucide-solid/icons/ellipsis-vertical";
+import FolderPlusIcon from "lucide-solid/icons/folder-plus";
+import UploadIcon from "lucide-solid/icons/upload";
 import FoldVerticalIcon from "lucide-solid/icons/fold-vertical";
 import PanelLeftCloseIcon from "lucide-solid/icons/panel-left-close";
 import PanelLeftOpenIcon from "lucide-solid/icons/panel-left-open";
@@ -298,6 +303,11 @@ const ICONS = {
   minimize: Minimize2Icon,
   copy: CopyIcon,
   share: Share2Icon,
+  video: VideoIcon,
+  "file-text": FileTextIcon,
+  "more-vertical": EllipsisVerticalIcon,
+  "folder-plus": FolderPlusIcon,
+  upload: UploadIcon,
   "fit-tile": FoldVerticalIcon,
   "panel-close": PanelLeftCloseIcon,
   "panel-open": PanelLeftOpenIcon,

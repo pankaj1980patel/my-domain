@@ -27,7 +27,9 @@ use crate::{split, Joiner, FROM_PHONE, SERVICE, TO_PHONE};
 /// themselves; writes this big also work when they didn't (long writes).
 const PACKET: usize = 180;
 /// How often connections are checked (drop when direct, retry the rest).
-const CHECK_EVERY: Duration = Duration::from_secs(15);
+/// Often enough that a stream switched to Bluetooth only finds its link
+/// before the phone gives up offering (about 12 s).
+const CHECK_EVERY: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
@@ -64,6 +66,7 @@ pub fn start<P: Platform + 'static, E: EngineRef<P>>(engine: E) {
         else {
             return;
         };
+        eprintln!("[ble] looking for phones");
         if let Err(e) = rt.block_on(run(engine)) {
             eprintln!("[ble] stopped: {e}");
         }
@@ -96,12 +99,7 @@ async fn run<P: Platform + 'static, E: EngineRef<P>>(engine: E) -> Result<(), bt
                             maybe_connect(&engine, &adapter, &state, id);
                         }
                     }
-                    CentralEvent::DeviceDisconnected(id) => {
-                        let link = state.lock().links.remove(&id).flatten();
-                        if let Some(link) = link {
-                            engine.ble_closed(link);
-                        }
-                    }
+                    CentralEvent::DeviceDisconnected(id) => forget(&engine, &state, &id),
                     _ => {}
                 }
             }
@@ -150,11 +148,48 @@ async fn check<P: Platform + 'static, E: EngineRef<P>>(
     };
     for id in direct {
         if let Ok(p) = adapter.peripheral(&id).await {
-            let _ = p.disconnect().await; // DeviceDisconnected closes the link
+            eprintln!("[ble] direct link up: dropping Bluetooth");
+            let _ = p.disconnect().await;
+        }
+        // macOS doesn't always say DeviceDisconnected for a disconnect we
+        // asked for: close the link here, or it stays open in the core and
+        // is never made again (the phone has closed its end).
+        forget(engine, state, &id);
+    }
+    // Links whose phone is gone without a word (out of range, Bluetooth
+    // turned off): closed, so they're made again when it's back.
+    let open: Vec<PeripheralId> = state
+        .lock()
+        .links
+        .iter()
+        .filter(|(_, l)| l.is_some())
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in open {
+        let gone = match adapter.peripheral(&id).await {
+            Ok(p) => !p.is_connected().await.unwrap_or(false),
+            Err(_) => true,
+        };
+        if gone {
+            forget(engine, state, &id);
         }
     }
+    let retry: Vec<PeripheralId> = {
+        let s = state.lock();
+        retry.into_iter().filter(|id| !s.links.contains_key(id)).collect()
+    };
     for id in retry {
         maybe_connect(engine, adapter, state, id);
+    }
+}
+
+/// Close the link to phone `id`, if one is open (a second call does
+/// nothing).
+fn forget<P: Platform>(engine: &Engine<P>, state: &Arc<Mutex<State>>, id: &PeripheralId) {
+    let link = state.lock().links.remove(id).flatten();
+    if let Some(link) = link {
+        eprintln!("[ble] link {link} closed");
+        engine.ble_closed(link);
     }
 }
 
@@ -183,6 +218,7 @@ fn maybe_connect<P: Platform + 'static, E: EngineRef<P>>(
         let mut s = state.lock();
         match link {
             Some(link) => {
+                eprintln!("[ble] link {link} open");
                 s.links.insert(id, Some(link));
             }
             None => {

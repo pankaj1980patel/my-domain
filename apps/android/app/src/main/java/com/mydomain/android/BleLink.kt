@@ -177,7 +177,11 @@ object BleLink {
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    conns[device.address] = Conn(device)
+                    // The same computer again with no disconnect seen: its
+                    // old link is dead, close it (audio could pick it).
+                    conns.put(device.address, Conn(device))?.linkId?.let { id ->
+                        toCore.execute { ffi("bleClosed") { Core.engine()?.bleClosed(id.toULong()) } }
+                    }
                     Log.i(TAG, "computer connected")
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {

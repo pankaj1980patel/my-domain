@@ -156,6 +156,9 @@ export type DeviceStatus = {
   location?: { lat: number; lon: number; acc: number; at: number };
   /** How many folders it lets you browse (absent: it can't be browsed). */
   sharedFolders?: number;
+  /** It shares its whole storage ("All files access" on a phone); false:
+   *  only some folders (absent: it didn't say). */
+  storageFull?: boolean;
   /** Free and total bytes of its disk and memory. */
   storage?: Space;
   ram?: Space;
@@ -771,6 +774,7 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
         autoRotate: typeof status?.auto_rotate === "boolean" ? status.auto_rotate : undefined,
         writeSettings: typeof status?.write_settings === "boolean" ? status.write_settings : undefined,
         sharedFolders: typeof status?.shared_folders === "number" ? status.shared_folders : undefined,
+        storageFull: typeof status?.storage_full === "boolean" ? status.storage_full : undefined,
         storage: spaceOf(status?.storage),
         ram: spaceOf(status?.ram),
         cpu: typeof status?.cpu === "number" ? Math.min(100, Math.max(0, Math.round(status.cpu))) : undefined,

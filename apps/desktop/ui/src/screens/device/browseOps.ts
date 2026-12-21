@@ -2,6 +2,8 @@
 // name may be, and how a folder is sorted and filtered. Mirrors Android's
 // RemoteFilesPlan so both screens say the same things.
 
+import type { IconName } from "../../components/Icon";
+
 export type Entry = { name: string; dir: boolean; size: number; modified: number };
 
 export type SortKey = "name" | "date" | "size";
@@ -84,13 +86,79 @@ export function kindOf(e: Entry): Kind {
   return "other";
 }
 
-/** A program or script is never opened from afar (the device refuses). */
-export const ICON_OF: Record<Kind, "folder-open" | "image" | "screen" | "music" | "file" | "archive"> = {
-  folder: "folder-open",
+/** Each kind's icon and colour (the same colours as Android's file manager). */
+export const ICON_OF: Record<Kind, IconName> = {
+  folder: "files",
   image: "image",
-  video: "screen",
+  video: "video",
   audio: "music",
-  document: "file",
+  document: "file-text",
   archive: "archive",
   other: "file",
 };
+export const HUE_OF: Record<Kind, Hue> = {
+  folder: "cyan",
+  image: "violet",
+  video: "red",
+  audio: "amber",
+  document: "green",
+  archive: "blue",
+  other: "muted",
+};
+export type Hue = "cyan" | "violet" | "red" | "amber" | "green" | "blue" | "muted";
+
+/** The home view's coloured shortcuts. */
+export type Category = "downloads" | "images" | "camera" | "videos" | "audio" | "documents";
+export type Shortcut = { category: Category; root: string; path: string };
+export const CATEGORY_LOOK: Record<Category, { icon: IconName; hue: Hue }> = {
+  downloads: { icon: "download", hue: "blue" },
+  images: { icon: "image", hue: "violet" },
+  camera: { icon: "camera", hue: "cyan" },
+  videos: { icon: "video", hue: "red" },
+  audio: { icon: "music", hue: "amber" },
+  documents: { icon: "file-text", hue: "green" },
+};
+
+/** The shared folder that is a device's whole storage: a phone's "Storage"
+ *  (all files access) or a computer's "Home"; undefined if neither. */
+export function wholeRoot(roots: string[]): string | undefined {
+  return ["Storage", "Home"].find((r) => roots.includes(r));
+}
+
+/** Which shortcuts a device offers, from its shared folders (`roots`) and,
+ *  if it shares its whole storage, the folders at the top of it (`top`,
+ *  undefined while unknown). One whose folder isn't there is left out.
+ *  Mirrors Android's RemoteFilesPlan.shortcuts (plus Camera). */
+export function shortcuts(roots: string[], top: string[] | undefined): Shortcut[] {
+  const whole = wholeRoot(roots);
+  const find = (...names: string[]): { root: string; path: string } | undefined => {
+    for (const n of names) if (roots.includes(n)) return { root: n, path: "" };
+    if (whole && top) {
+      for (const n of names) {
+        const hit = top.find((t) => t.toLowerCase() === n.toLowerCase());
+        if (hit) return { root: whole, path: hit };
+      }
+    }
+    return undefined;
+  };
+  const camera = roots.includes("Camera")
+    ? { root: "Camera", path: "" }
+    : whole && top?.some((t) => t === "DCIM")
+      ? { root: whole, path: "DCIM/Camera" }
+      : undefined;
+  const list: Array<[Category, { root: string; path: string } | undefined]> = [
+    ["downloads", find("Downloads", "Download") ?? find("my-domain")],
+    ["images", find("Pictures", "Images")],
+    ["camera", camera],
+    ["videos", find("Videos", "Movies")],
+    ["audio", find("Music", "Audio")],
+    ["documents", find("Documents")],
+  ];
+  return list.filter((x): x is [Category, { root: string; path: string }] => !!x[1]).map(([category, at]) => ({ category, ...at }));
+}
+
+/** Percent of `total` used, given `free` (undefined: not known). */
+export function usedPercent(free: number | undefined, total: number | undefined): number | undefined {
+  if (free === undefined || total === undefined || total <= 0) return undefined;
+  return Math.round(((total - Math.min(Math.max(free, 0), total)) * 100) / total);
+}

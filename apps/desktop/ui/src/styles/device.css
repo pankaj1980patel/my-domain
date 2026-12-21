@@ -462,3 +462,25 @@
     scrollbar-width: thin;
   }
 }
+
+/* Wide windows: the device page uses the whole width (no 1180 px cap);
+   the side column grows a little, the feature groups take more columns. */
+.device-page {
+  max-width: none;
+}
+@media (min-width: 1500px) {
+  .dc {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 22vw, 400px);
+  }
+}
+
+/* All features in two columns: Screen, Files and Automation on the left,
+   Messages, Media and Find on the right (Messages starts the second). */
+.dc-dir > .dc-scroll {
+  container-type: inline-size;
+}
+@container (min-width: 600px) and (max-width: 1010px) {
+  .dc-group[data-group="talk"] {
+    break-before: column;
+  }
+}

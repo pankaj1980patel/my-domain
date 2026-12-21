@@ -1,5 +1,6 @@
 // One device: its status, then a tile per feature.
 
+import { isOnlineNow, isWaking, wake } from "../lib/wake";
 import { markReadIfSeen } from "../lib/msgRead";
 import { hidOf, isModifier, mapped, MEDIA } from "../lib/hidKeys";
 
@@ -487,6 +488,9 @@ export default function Device(props: {
     const to = normTab(id) ?? "overview";
     setTab(to);
     saveTab(props.node, to);
+    // A tab's features need the device: not connected, connect now (a
+    // phone is woken by push), then ask what it offers.
+    if (to !== "overview") connectFor(props.node);
   };
   // Messages & calls has three sub-tabs: Messages (the chat), Calls (the
   // phone's calls, texts and contacts) and Notifications (theirs, and
@@ -892,7 +896,7 @@ export default function Device(props: {
                     <p class="muted small">{t("layout.allHidden")}</p>
                   </Show>
                   <Show when={!state.status[props.node] && tabTiles().length > 0 && !tabTiles().some(offered)}>
-                    <p class="muted small tab-waiting">{t("device.tabWaiting", { name: peerName(props.node) })}</p>
+                    <TabWaiting node={props.node} />
                   </Show>
                 </div>
               </>
@@ -3873,5 +3877,35 @@ function DialRow(props: { node: string }) {
         {t("control.dial")}
       </button>
     </form>
+  );
+}
+
+/** Connect to `node` for a feature, unless it's connected or already being
+ *  woken; once it is, ask what it offers (its status fills the tabs). */
+export function connectFor(node: string) {
+  const ask = () => void requestStatus(node).catch(() => {});
+  if (isOnlineNow(node)) {
+    if (!state.status[node]) ask();
+    return;
+  }
+  if (!isWaking(node)) void wake(node, ask);
+}
+
+/** A tab whose features wait for the device: connecting, or a Connect. */
+function TabWaiting(props: { node: string }) {
+  const name = () => peerName(props.node);
+  const busy = () => isWaking(props.node) || isOnlineNow(props.node);
+  return (
+    <div class="tab-waiting">
+      <Icon name={busy() ? "link-connecting" : "link-offline"} class={busy() ? "feat-spin" : undefined} />
+      <strong>{busy() ? t("device.tabConnecting", { name: name() }) : t("device.tabOffline", { name: name() })}</strong>
+      <p class="muted small">{t("device.tabWaiting", { name: name() })}</p>
+      <Show when={!busy()}>
+        <button class="btn btn-primary" onClick={() => connectFor(props.node)}>
+          <Icon name="connect" />
+          {t("device.tabConnect")}
+        </button>
+      </Show>
+    </div>
   );
 }

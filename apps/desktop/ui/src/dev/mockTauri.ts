@@ -91,7 +91,7 @@ const STATUS: Record<string, Record<string, unknown>> = {
     platform: "android",
     battery: 76,
     charging: false,
-    actions: ["flashlight", "volume", "media", "ringer", "launch", "search", "dial", "keep_awake", "radio", "wifi", "locate", "key", "screen", "gallery", "screen_settings", "lost", "unlock"],
+    actions: ["flashlight", "volume", "media", "ringer", "launch", "search", "dial", "keep_awake", "radio", "wifi", "locate", "key", "screen", "gallery", "screen_settings", "lost", "unlock", "storage_access"],
     torch: false,
     phone_data: true,
     volume: 40,
@@ -128,6 +128,7 @@ const STATUS: Record<string, Record<string, unknown>> = {
     write_settings: true,
     dnd: false,
     shared_folders: 2,
+    storage_full: new URLSearchParams(location.search).get("full") === "1",
     storage: { free: 61 * GB, total: 128 * GB },
     ram: { free: 3.1 * GB, total: 8 * GB },
     sync: 1,
@@ -1118,8 +1119,15 @@ const FIXTURES: Record<string, Handler> = {
     const req = `req-folder-${Math.random().toString(36).slice(2)}`;
     const d = (name: string, m = 1) => ({ name, dir: true, size: 0, modified: 1_765_000_000 - m * 86_400 });
     const f = (name: string, size: number, m = 1) => ({ name, dir: false, size, modified: 1_765_000_000 - m * 86_400 });
+    const full = new URLSearchParams(location.search).get("full") === "1";
     const entries = !root
-      ? [d("Pictures"), d("Download"), d("Documents")]
+      ? full
+        ? [d("Storage"), d("Camera"), d("Pictures")]
+        : [d("Pictures"), d("Download"), d("Documents")]
+      : root === "Camera"
+        ? Array.from({ length: 60 }, (_, i) => f(`2025-05-11-23-${String(i).padStart(2, "0")}-03-090.${i % 7 ? "jpg" : "mp4"}`, (i % 7 ? 2.7 : 35) * MB, 200))
+      : root === "Storage" && !path
+        ? [d("Alarms"), d("DCIM"), d("Documents"), d("Download"), d("Movies"), d("Music"), d("Pictures"), d("Android")]
       : path
         ? [d("Trip"), f("IMG_2041.jpg", 3.2 * MB, 2), f("Holiday video.mp4", 84 * MB, 5), f("notes.txt", 2_100, 9), f("backup.zip", 1.4 * 1024 * MB, 20)]
         : [d("Camera"), d("Screenshots", 3), f("report.pdf", 420_000, 4), f("song.mp3", 5.5 * MB, 12)];

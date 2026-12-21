@@ -143,13 +143,12 @@ export default function PhotosTile(props: { node: string }) {
     });
     keep(offListing);
     keep(offThumb);
-    if (gone) return;
-    // The tab was chosen: show the photos without another click.
-    if (!open()) show();
+    // Closed until asked: the photos load (and the phone works) only when
+    // "Show photos" is clicked.
   });
   onCleanup(stopWaiting);
   // Another device's page: start again closed.
-  createEffect(on(() => props.node, () => (reset(), show()), { defer: true }));
+  createEffect(on(() => props.node, () => (reset(), setOpen(false)), { defer: true }));
 
   const show = () => {
     setOpen(true);
@@ -187,13 +186,17 @@ export default function PhotosTile(props: { node: string }) {
       <Show
         when={open()}
         fallback={
-          <button class="btn btn-primary" onClick={show}>
+          <button class="btn btn-soft" onClick={show}>
             <Icon name="image" />
             {t("photos.show")}
           </button>
         }
       >
         <div class="row photos-bar">
+          <button class="btn btn-ghost btn-sm" onClick={() => (stopWaiting(), setOpen(false))}>
+            <Icon name="eye-off" />
+            {t("photos.hide")}
+          </button>
           <button class="btn btn-ghost btn-sm" disabled={loading()} onClick={() => load(0)}>
             <Icon name="refresh" />
             {t("photos.refresh")}

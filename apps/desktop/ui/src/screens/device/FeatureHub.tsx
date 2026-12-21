@@ -280,7 +280,7 @@ export function FeatureDirectory(props: { node: string; pins: string[]; setPins:
         <div class="dc-groups" onKeyDown={arrows}>
           <For each={groups()}>
             {({ g, items }) => (
-              <section class="dc-group" aria-labelledby={`dc-g-${g.id}`}>
+              <section class="dc-group" data-group={g.id} aria-labelledby={`dc-g-${g.id}`}>
                 <h3 class="dc-group-title" id={`dc-g-${g.id}`}>
                   <Icon name={g.icon} size={15} />
                   {t(g.label)}

@@ -49,7 +49,7 @@ export const GROUPS: { id: FeatureGroup; icon: IconName; label: Key }[] = [
   { id: "settings", icon: "settings", label: "feat.group.settings" },
 ];
 /** The groups "All features" shows (settings features live in the header menu and Details drawer). */
-export const DIRECTORY_GROUPS: FeatureGroup[] = ["screen", "files", "talk", "media", "find", "automation"];
+export const DIRECTORY_GROUPS: FeatureGroup[] = ["screen", "files", "automation", "talk", "media", "find"];
 
 export type FeatureStateKind = "ok" | "offline" | "locked" | "permission" | "disabled" | "unsupported";
 export type FeatureFix = { label: string; run: () => unknown };

@@ -304,3 +304,42 @@ fn auto_takes_the_network_when_there_is_one_and_the_route_switches_mid_stream() 
         .collect();
     assert!(seqs.windows(2).all(|w| w[1] > w[0]), "{seqs:?}");
 }
+
+/// A pipe to nowhere: what a dead Bluetooth connection looks like to the
+/// core when the radio never said it closed.
+struct Dead;
+
+impl BleSender for Dead {
+    fn send(&self, _frame: Vec<u8>) {}
+}
+
+#[test]
+fn a_reconnect_replaces_a_dead_bluetooth_link_that_was_never_closed() {
+    let phone = TestNode::start_full(MockPlatform::new("ble-stale-phone"), offline(true));
+    let pc = TestNode::start_full(MockPlatform::new("ble-stale-pc"), offline(true));
+    TestNode::pair(&phone, &pc);
+    // The first connection: the computer's Hello arrives, then it goes
+    // silent (the phone never hears it left).
+    let old = phone.engine.ble_opened(Arc::new(Dead));
+    let hello = {
+        let to_phone = Arc::new(Pipe::default());
+        let id = pc.engine.ble_opened(to_phone.clone());
+        let frames = std::mem::take(&mut to_phone.0.lock().unwrap().waiting);
+        pc.engine.ble_closed(id);
+        frames
+    };
+    for f in &hello {
+        phone.engine.ble_frame(old, f);
+    }
+    // It reconnects: a new link, the old one still open on the phone.
+    let pipe = radio(&phone, &pc);
+    assert_eq!(phone.wait_connected(&pc, WAIT).as_deref(), Some("ble"));
+    streaming(&phone, &pc);
+    assert_eq!(
+        phone.engine.audio_offer(&pc.node_id(), true).unwrap(),
+        RATE_DIRECT
+    );
+    // Audio goes on the live link, not into the dead one.
+    send_and_wait(&phone, &pc, 0, 12);
+    assert!(pipe.records().0 > 0);
+}

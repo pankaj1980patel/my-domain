@@ -143,8 +143,22 @@ impl<P: Platform> Engine<P> {
         let ctx = &self.ctx;
         let peer = match frame {
             WsFrame::Hello { node_id, .. } => {
-                if let Some(link) = ctx.ble_links.lock().get_mut(&id) {
-                    link.peer = Some(node_id.clone());
+                // One Bluetooth link per device: a reconnect whose old link
+                // was never closed (the radio missed the disconnect) would
+                // otherwise leave a dead one that audio may pick.
+                let stale: Vec<u64> = {
+                    let mut links = ctx.ble_links.lock();
+                    if let Some(link) = links.get_mut(&id) {
+                        link.peer = Some(node_id.clone());
+                    }
+                    links
+                        .iter()
+                        .filter(|(k, l)| **k != id && l.peer.as_deref() == Some(node_id.as_str()))
+                        .map(|(k, _)| *k)
+                        .collect()
+                };
+                for old in stale {
+                    self.ble_closed(old);
                 }
                 node_id
             }
@@ -222,7 +236,12 @@ pub(crate) fn ble_send_media<P: Platform>(
         return Sent::NotBinary;
     };
     let links = ctx.ble_links.lock();
-    let Some(link) = links.values().find(|l| l.peer.as_deref() == Some(node)) else {
+    // The newest link to it, if a dead one lingers.
+    let Some((_, link)) = links
+        .iter()
+        .filter(|(_, l)| l.peer.as_deref() == Some(node))
+        .max_by_key(|(id, _)| **id)
+    else {
         return Sent::NotBinary;
     };
     if link.queued.load(Ordering::Relaxed) + link.sender.pending() >= MEDIA_QUEUE {

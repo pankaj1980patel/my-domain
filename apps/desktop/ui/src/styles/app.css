@@ -13036,6 +13036,8 @@ html, body, * {
   .device-tiles[data-tab="files"] > .icon-slot[data-tile="clipboard"] { grid-column: 1; grid-row: 3; }
   .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] { grid-column: 2; grid-row: 1 / span 4; align-self: stretch; }
   .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] > .tile { height: 100%; }
+  /* Its list scrolls inside: a long folder doesn't stretch the grid. */
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] { contain: size; min-height: 560px; }
   .device-tiles[data-tab="files"] > .icon-slot[data-tile="photos"] { grid-row: 5; }
   .device-tiles[data-tab="files"] > .icon-slot[data-tile="insert"] { grid-row: 6; }
 }
@@ -13400,3 +13402,27 @@ video.preview-media { width: 100%; height: 100%; background: #000; }
 .preview-body { display: flex; align-items: center; justify-content: center; }
 .preview-body > .preview-text { align-self: stretch; flex: 1; }
 .preview-body > .preview-frame { align-self: stretch; }
+
+/* A tab waiting for its device: connecting, or a Connect button. */
+.device-tiles > .tab-waiting {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 64px var(--s-4);
+  text-align: center;
+  color: var(--text-secondary);
+}
+.device-tiles > .tab-waiting > svg {
+  width: 36px;
+  height: 36px;
+  color: var(--accent);
+}
+.device-tiles > .tab-waiting strong {
+  color: var(--text);
+  font-size: 1.05rem;
+}
+.device-tiles > .tab-waiting p {
+  margin: 0;
+}
