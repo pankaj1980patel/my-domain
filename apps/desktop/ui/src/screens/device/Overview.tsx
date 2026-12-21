@@ -27,6 +27,8 @@ export default function Overview(props: {
   /** Open a tab of the page (at one of its tiles). */
   onGo: (tab: string, tile?: string) => void;
   onActivity: () => void;
+  /** The Find card (made by the device page). */
+  find?: JSX.Element;
 }) {
   const st = () => state.status[props.node];
   const s = () => linkStateOf(props.node);
@@ -153,6 +155,7 @@ export default function Overview(props: {
           />
           <ManageLink icon="info" tone="cyan" label={t("dc.deviceDetails")} node={props.node} panel="details" />
         </section>
+        {props.find}
       </aside>
     </div>
   );

@@ -50,6 +50,104 @@ pub fn is_openable(url: &str) -> bool {
         && !url.chars().any(char::is_control)
 }
 
+/// This device's status as `node` gets it: what the host pushed, plus what
+/// the core adds (see the module's notes).
+fn status_for<P: Platform>(ctx: &NetCtx<P>, from: &str) -> serde_json::Value {
+    let mut status: serde_json::Value =
+        serde_json::from_str(&ctx.device_status.lock()).unwrap_or_default();
+    if !status.is_object() {
+        status = serde_json::json!({});
+    }
+    status["platform"] = ctx.platform.platform_kind().into();
+    status["shared_folders"] = ctx.files.shared.lock().len().into();
+    if let Some(boot) = status.as_object_mut().and_then(|o| o.remove("boot_at")) {
+        if let Some(up) = uptime(boot.as_u64(), crate::transport::now_secs()) {
+            status["uptime_s"] = up.into();
+        }
+    }
+    // Whether it plays or sends a phone's audio.
+    super::audio_share::extend_status(ctx, &mut status);
+    // Whether it syncs folders.
+    super::folder_sync::extend_status(ctx, &mut status);
+    // Whether it shares device labels.
+    super::labels::extend_status(ctx, &mut status);
+    // Whether it keeps the removed devices.
+    super::revoke::extend_status(ctx, &mut status);
+    // Whether it shares notes.
+    super::notes::extend_status(ctx, &mut status);
+    // Whether it shares the read-later list.
+    super::read_later::extend_status(ctx, &mut status);
+    // Whether it answers pings and speed tests.
+    super::diag::extend_status(ctx, &mut status);
+    // Whether it shares its link list (the map).
+    super::links_map::extend_status(ctx, &mut status);
+    // Whether it knows nearby mode and the smaller audio.
+    super::nearby::extend_status(ctx, &mut status);
+    super::audio_share::extend_codec(ctx, &mut status);
+    // Whether it knows the camera messages.
+    super::camera::extend_status(ctx, &mut status);
+    // Whether it knows insert from phone.
+    super::insert_capture::extend_status(ctx, &mut status);
+    // Whether it shares timers.
+    super::timers::extend_status(ctx, &mut status);
+    // What it can do with Wi-Fi Direct.
+    super::wifi_direct::extend_status(ctx, &mut status);
+    // Whether it shares mouse and keyboard (and its OS).
+    super::kvm::extend_status(ctx, &mut status);
+    // Whether it prints for your phones.
+    super::print::extend_status(ctx, &mut status);
+    // Whether it downloads links for the others.
+    super::remote_download::extend_status(ctx, &mut status);
+    // Whether it knows rich notifications.
+    super::notif_rich::extend_status(ctx, &mut status);
+    // Whether it groups, pauses and re-checks transfers.
+    super::batches::extend_status(ctx, &mut status);
+    // Whether it takes media commands (and sends the fuller
+    // now-playing).
+    super::media::extend_status(ctx, &mut status);
+    // Whether it shows verification codes from your phone.
+    super::otp_relay::extend_status(ctx, &mut status);
+    // Which envelope version it reads.
+    crate::transport::envelope::extend_status(ctx, &mut status);
+    // Whether it says why it refused (per-device permissions).
+    super::perms::extend_status(ctx, &mut status);
+    // Whether it takes file operations and uploads into folders.
+    super::fsops::extend_status(ctx, &mut status);
+    // Whether it sends wake-ups for the others (and may be woken).
+    super::wake::extend_status(ctx, &mut status);
+    // What kind of device it is (its icon).
+    super::device_kind::extend_status(ctx, &mut status);
+    // Its wallpaper look, as a hash (the look goes on change).
+    super::wallpaper::extend_status(ctx, &mut status);
+    // Which app it runs (the health check's version line).
+    super::app_info::extend_status(ctx, &mut status);
+    let playing = super::media::current_for(ctx, from);
+    if !playing.is_null() {
+        status["now_playing"] = playing;
+    }
+    status
+}
+
+/// The host's status changed (`Engine::set_device_status`): every device
+/// that asked for it lately (`media::WATCH_FOR`) and has a live link hears
+/// the new one, as the same `status` message a reply is. So a computer
+/// showing this phone sees it unlocked, charging, ... as it happens,
+/// without asking again.
+pub fn push_status<P: Platform>(ctx: &NetCtx<P>) {
+    let me = ctx.identity.lock().node_id.clone();
+    for node in super::media::watchers(ctx) {
+        if !crate::transport::is_live(ctx, &node) {
+            continue;
+        }
+        let status = status_for(ctx, &node);
+        let msg = serde_json::json!({ "type": "status", "from": me, "status": status }).to_string();
+        let name = ctx.identity.lock().name.clone();
+        // Unasked, so best effort: a lost one is followed by the next change
+        // (or the next time it asks).
+        let _ = crate::transport::send_payload(ctx, &name, &node, &msg);
+    }
+}
+
 impl<P: Platform> ControlHandler<P> for DeviceHandler {
     fn kinds(&self) -> &'static [&'static str] {
         &["status_request", "status", "ring", "open_url", "action"]
@@ -62,81 +160,11 @@ impl<P: Platform> ControlHandler<P> for DeviceHandler {
         }
         match msg.kind() {
             "status_request" => {
-                let me = ctx.identity.lock().node_id.clone();
-                let mut status: serde_json::Value =
-                    serde_json::from_str(&ctx.device_status.lock()).unwrap_or_default();
-                if !status.is_object() {
-                    status = serde_json::json!({});
-                }
-                status["platform"] = ctx.platform.platform_kind().into();
-                status["shared_folders"] = ctx.files.shared.lock().len().into();
-                if let Some(boot) = status.as_object_mut().and_then(|o| o.remove("boot_at")) {
-                    if let Some(up) = uptime(boot.as_u64(), crate::transport::now_secs()) {
-                        status["uptime_s"] = up.into();
-                    }
-                }
-                // Whether it plays or sends a phone's audio.
-                super::audio_share::extend_status(ctx, &mut status);
-                // Whether it syncs folders.
-                super::folder_sync::extend_status(ctx, &mut status);
-                // Whether it shares device labels.
-                super::labels::extend_status(ctx, &mut status);
-                // Whether it keeps the removed devices.
-                super::revoke::extend_status(ctx, &mut status);
-                // Whether it shares notes.
-                super::notes::extend_status(ctx, &mut status);
-                // Whether it shares the read-later list.
-                super::read_later::extend_status(ctx, &mut status);
-                // Whether it answers pings and speed tests.
-                super::diag::extend_status(ctx, &mut status);
-                // Whether it shares its link list (the map).
-                super::links_map::extend_status(ctx, &mut status);
-                // Whether it knows nearby mode and the smaller audio.
-                super::nearby::extend_status(ctx, &mut status);
-                super::audio_share::extend_codec(ctx, &mut status);
-                // Whether it knows the camera messages.
-                super::camera::extend_status(ctx, &mut status);
-                // Whether it knows insert from phone.
-                super::insert_capture::extend_status(ctx, &mut status);
-                // Whether it shares timers.
-                super::timers::extend_status(ctx, &mut status);
-                // What it can do with Wi-Fi Direct.
-                super::wifi_direct::extend_status(ctx, &mut status);
-                // Whether it shares mouse and keyboard (and its OS).
-                super::kvm::extend_status(ctx, &mut status);
-                // Whether it prints for your phones.
-                super::print::extend_status(ctx, &mut status);
-                // Whether it downloads links for the others.
-                super::remote_download::extend_status(ctx, &mut status);
-                // Whether it knows rich notifications.
-                super::notif_rich::extend_status(ctx, &mut status);
-                // Whether it groups, pauses and re-checks transfers.
-                super::batches::extend_status(ctx, &mut status);
-                // Whether it takes media commands (and sends the fuller
-                // now-playing).
-                super::media::extend_status(ctx, &mut status);
-                // Whether it shows verification codes from your phone.
-                super::otp_relay::extend_status(ctx, &mut status);
-                // Which envelope version it reads.
-                crate::transport::envelope::extend_status(ctx, &mut status);
-                // Whether it says why it refused (per-device permissions).
-                super::perms::extend_status(ctx, &mut status);
-                // Whether it takes file operations and uploads into folders.
-                super::fsops::extend_status(ctx, &mut status);
-                // Whether it sends wake-ups for the others (and may be woken).
-                super::wake::extend_status(ctx, &mut status);
-                // What kind of device it is (its icon).
-                super::device_kind::extend_status(ctx, &mut status);
-                // Its wallpaper look, as a hash (the look goes on change).
-                super::wallpaper::extend_status(ctx, &mut status);
-                // Which app it runs (the health check's version line).
-                super::app_info::extend_status(ctx, &mut status);
-                // It's looking at this device: tell it when the song changes.
+                // It's looking at this device: tell it when the song (or
+                // anything in the status) changes, for a while.
                 super::media::watch(ctx, &from);
-                let playing = super::media::current_for(ctx, &from);
-                if !playing.is_null() {
-                    status["now_playing"] = playing;
-                }
+                let status = status_for(ctx, &from);
+                let me = ctx.identity.lock().node_id.clone();
                 let reply = serde_json::json!({ "type": "status", "from": me, "status": status })
                     .to_string();
                 // Reliably: a reply lost on a link that just died would

@@ -444,6 +444,13 @@ pub fn watch<P: Platform>(ctx: &NetCtx<P>, node: &str) {
     w.insert(node.to_string(), Instant::now());
 }
 
+/// The devices that asked for this one's status lately (`WATCH_FOR`).
+pub fn watchers<P: Platform>(ctx: &NetCtx<P>) -> Vec<String> {
+    let mut w = st(ctx).watchers.lock();
+    w.retain(|_, at| at.elapsed() < WATCH_FOR);
+    w.keys().cloned().collect()
+}
+
 /// Somebody looked at this device lately (a host can skip polling the OS
 /// for what's playing when nobody would hear it).
 pub fn watched<P: Platform>(ctx: &NetCtx<P>) -> bool {

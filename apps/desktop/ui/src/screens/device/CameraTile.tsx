@@ -2,7 +2,7 @@
 // `features::camera`): look at something across the room, or use the phone
 // as a document camera. "Ask to see its camera" asks the phone; its owner
 // says yes there (every time), and the phone shows that its camera is on
-// until it stops. While it shows: switch camera, torch, take a photo (a
+// until it stops. While it shows: switch camera, torch, zoom, take a photo (a
 // full-size picture that arrives in Downloads as a file), full screen,
 // stop. The pictures are drawn on a canvas and never kept.
 
@@ -18,6 +18,7 @@ import { t } from "../../i18n";
 import { NearbyBadge } from "../../components/NearbyBadge";
 import { focusSoon, rememberFocus, trapTab } from "../../lib/a11y";
 import { HelpLink } from "../../help/HelpLink";
+import { holdBusy } from "../../lib/busyButtons";
 
 type Offer = { from: string; on: boolean; front: boolean; torch: boolean | null; reason: string | null };
 
@@ -140,6 +141,7 @@ export default function CameraTile(props: { node: string }) {
           if (o.on) {
             setPhase("on");
             setFront(o.front);
+            switched?.();
             setTorch(o.torch);
           } else {
             stop(false);
@@ -156,11 +158,29 @@ export default function CameraTile(props: { node: string }) {
     }
   };
 
-  const control = (op: "switch" | "torch" | "photo", on = false) =>
+  const control = (op: "switch" | "torch" | "photo" | "zoom", on = false) =>
     commands.phoneCameraControl(props.node, op, on).then((r) => {
       if (r.status === "error") toast(friendlyError(r.error), "error");
       return r.status === "ok";
     });
+  // The other camera: the button spins until the phone says it's on (its
+  // offer names the camera), 8 s at most.
+  let switched: (() => void) | undefined;
+  const switchCamera = (e: MouseEvent) => {
+    const was = front();
+    const wait = new Promise<void>((done) => {
+      const timer = setTimeout(() => finish(), 8000);
+      const finish = () => {
+        clearTimeout(timer);
+        switched = undefined;
+        done();
+      };
+      switched = () => {
+        if (front() !== was) finish();
+      };
+    });
+    holdBusy(e.currentTarget as HTMLElement, control("switch").then((ok) => (ok ? wait : undefined)));
+  };
   const takePhoto = async () => {
     setState("cameraPhotos", props.node, Date.now());
     if (await control("photo")) toast(t("camera.taking", { name: name() }), "info");
@@ -177,8 +197,8 @@ export default function CameraTile(props: { node: string }) {
 
   const buttons = () => (
     <>
-      <button class="btn btn-ghost btn-sm" onClick={() => control("switch")} disabled={phase() !== "on"}>
-        <Icon name="rotate" />
+      <button class="btn btn-ghost btn-sm" onClick={switchCamera} disabled={phase() !== "on"}>
+        <Icon name="switch-camera" />
         {front() ? t("camera.useBack") : t("camera.useFront")}
       </button>
       <Show when={torch() !== null}>
@@ -188,12 +208,20 @@ export default function CameraTile(props: { node: string }) {
           onClick={() => control("torch", !torch())}
           disabled={phase() !== "on"}
         >
-          <Icon name="power" />
+          <Icon name={torch() ? "flashlight-off" : "flashlight"} />
           {torch() ? t("camera.torchOff") : t("camera.torchOn")}
         </button>
       </Show>
+      <span class="cam-zoom" role="group" aria-label={t("camera.zoom")}>
+        <button class="btn btn-ghost btn-sm btn-icon" onClick={() => control("zoom", false)} disabled={phase() !== "on"} aria-label={t("camera.zoomOut")} title={t("camera.zoomOut")}>
+          <Icon name="zoom-out" />
+        </button>
+        <button class="btn btn-ghost btn-sm btn-icon" onClick={() => control("zoom", true)} disabled={phase() !== "on"} aria-label={t("camera.zoomIn")} title={t("camera.zoomIn")}>
+          <Icon name="zoom-in" />
+        </button>
+      </span>
       <button class="btn btn-soft btn-sm" onClick={takePhoto} disabled={phase() !== "on"}>
-        <Icon name="camera" />
+        <Icon name="shutter" />
         {t("camera.photo")}
       </button>
     </>
@@ -222,11 +250,11 @@ export default function CameraTile(props: { node: string }) {
               <span class="grow" />
               {buttons()}
               <button class="btn btn-ghost btn-sm" ref={exitFullButton} onClick={exitFull}>
-                <Icon name="zoom-out" />
+                <Icon name="shrink" />
                 {t("phoneScreen.exitFull")}
               </button>
               <button class="btn btn-ghost btn-sm" onClick={() => stop()}>
-                <Icon name="close" />
+                <Icon name="video-off" />
                 {t("screen.stop")}
               </button>
             </div>
@@ -259,13 +287,13 @@ export default function CameraTile(props: { node: string }) {
       <div class="row">
         <Show when={phase() !== "off"}>
           <button class="btn btn-ghost btn-sm" onClick={enterFull} disabled={!hasFrame()}>
-            <Icon name="zoom-in" />
+            <Icon name="expand" />
             {t("phoneScreen.full")}
           </button>
         </Show>
         <Show when={phase() !== "off"}>
           <button ref={toggleButton} class="btn btn-ghost btn-sm" onClick={() => stop()}>
-            <Icon name="close" />
+            <Icon name="video-off" />
             {t("screen.stop")}
           </button>
         </Show>

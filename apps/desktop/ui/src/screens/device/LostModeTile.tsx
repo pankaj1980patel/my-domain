@@ -10,11 +10,14 @@ import { toast } from "../../components/ui";
 import { t } from "../../i18n";
 import { focusSoon } from "../../lib/a11y";
 import { Icon } from "../../components/Icon";
+import { CtlRow } from "../../components/CtlRow";
+import { HelpLink } from "../../help/HelpLink";
 
 /** The phone keeps this much of the message. */
 const MAX_MESSAGE = 500;
 
-export default function LostModeTile(props: { node: string }) {
+/** [bare]: its rows only, inside another card (Overview's Find card). */
+export default function LostModeTile(props: { node: string; bare?: boolean }) {
   const st = () => state.status[props.node];
   const name = () => peerName(props.node);
   const [open, setOpen] = createSignal(false);
@@ -70,11 +73,14 @@ export default function LostModeTile(props: { node: string }) {
 
   return (
     <Show when={st()?.actions.includes("lost")}>
-      <section class="tile control-group">
-        <div class="dash-head">
-          <Icon name="lock" tone="red" />
-          <h3>{t("lost.title")}</h3>
-        </div>
+      <section class={props.bare ? "lost-rows" : "tile control-group"} aria-label={props.bare ? t("lost.title") : undefined}>
+        <Show when={!props.bare}>
+          <div class="dash-head">
+            <Icon name="lock" tone="red" />
+            <h3>{t("lost.title")}</h3>
+            <HelpLink topic="ring-lock-lost" />
+          </div>
+        </Show>
         <Show
           when={st()?.lost}
           fallback={
@@ -82,7 +88,12 @@ export default function LostModeTile(props: { node: string }) {
               when={open()}
               fallback={
                 <>
-                  <p class="muted small">{t("lost.hint", { name: name() })}</p>
+                  <CtlRow icon={props.bare ? "lock" : "sms"} label={props.bare ? t("lost.title") : t("lost.rowLabel")} hint={props.bare ? t("lost.bareHint") : t("lost.hint", { name: name() })}>
+                    <button class="btn btn-soft btn-sm" ref={openButton} onClick={openForm}>
+                      <Icon name="lock" />
+                      {t("lost.open")}
+                    </button>
+                  </CtlRow>
                   <Show when={pending() === "on"}>
                     <div class="lost-banner row" role="status">
                       <span class="grow">
@@ -94,12 +105,6 @@ export default function LostModeTile(props: { node: string }) {
                       </button>
                     </div>
                   </Show>
-                  <div class="row">
-                    <button class="btn btn-soft" ref={openButton} onClick={openForm}>
-                      <Icon name="lock" />
-                      {t("lost.open")}
-                    </button>
-                  </div>
                 </>
               }
             >

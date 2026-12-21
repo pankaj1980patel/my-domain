@@ -85,6 +85,21 @@ class CameraFramesTest {
     }
 
     @Test
+    fun interleavedPlanesAreCopiedARowAtATime() {
+        // 4 x 4: Y rows padded to 5; one V U V U… buffer, rows padded to 6,
+        // the V plane a view of it from byte 0 and U from byte 1, each a
+        // byte short of the whole (as the camera gives them).
+        val y = ByteBuffer.wrap(ByteArray(5 * 4) { (it % 5).let { c -> if (c == 4) 9 else it / 5 * 4 + c }.toByte() })
+        val vu = byteArrayOf(100, 50, 101, 51, 0, 0, 102, 52, 103, 53)
+        val v = ByteBuffer.wrap(vu, 0, vu.size - 1).slice()
+        val u = ByteBuffer.wrap(vu, 1, vu.size - 1).slice()
+        assertArrayEquals(
+            byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 100, 50, 101, 51, 102, 52, 103, 53),
+            CameraFrames.toNv21(4, 4, y, 5, u, v, 6, 2),
+        )
+    }
+
+    @Test
     fun yuvPlanesBecomeNv21WhateverTheirStrides() {
         // 4 x 2, Y rows padded to 6, U and V interleaved (pixel stride 2)
         // in one row padded to 6, as many phones give them.
@@ -115,5 +130,19 @@ class CameraFramesTest {
         } finally {
             TimeZone.setDefault(was)
         }
+    }
+
+    @Test
+    fun zoomStepsInAndOutWithinTheCamerasLimit() {
+        assertEquals(1.5f, CameraFrames.nextZoom(1f, 8f, true), 0.001f)
+        assertEquals(8f, CameraFrames.nextZoom(6f, 8f, true), 0.001f)
+        assertEquals(8f, CameraFrames.nextZoom(8f, 8f, true), 0.001f)
+        // A limit between steps is a step of its own.
+        assertEquals(2.5f, CameraFrames.nextZoom(2f, 2.5f, true), 0.001f)
+        assertEquals(2f, CameraFrames.nextZoom(2.5f, 2.5f, false), 0.001f)
+        assertEquals(1f, CameraFrames.nextZoom(1.5f, 8f, false), 0.001f)
+        assertEquals(1f, CameraFrames.nextZoom(1f, 8f, false), 0.001f)
+        // No zoom at all on this camera.
+        assertEquals(1f, CameraFrames.nextZoom(1f, 1f, true), 0.001f)
     }
 }

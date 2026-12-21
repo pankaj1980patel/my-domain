@@ -107,7 +107,8 @@ object CameraShare {
     }
 
     /** The computer watching asks the camera to [op] ("switch", "torch"
-     *  with [on], "photo"). Only from a computer it's shown to. */
+     *  with [on], "photo", "zoom" in with [on] or out). Only from a
+     *  computer it's shown to. */
     fun onControl(from: String, op: String, on: Boolean) {
         val svc = CameraShareService.current ?: return
         if (!svc.isViewer(from)) return
@@ -115,6 +116,7 @@ object CameraShare {
             "switch" -> svc.switchCamera()
             "torch" -> svc.setTorch(on)
             "photo" -> svc.takePhoto(from)
+            "zoom" -> svc.zoomStep(on)
         }
     }
 
@@ -244,6 +246,13 @@ class CameraShareService : Service() {
     @Volatile private var front = false
     @Volatile private var torch = false
     @Volatile private var hasFlash = false
+    /** The zoom asked from the computer (1 = none), and this camera's limit. */
+    @Volatile private var zoom = 1f
+    @Volatile private var maxZoom = 1f
+    /** How to zoom: the zoom ratio (Android 11+, may use another lens),
+     *  else a crop of the sensor's active area. */
+    private var zoomRatio = false
+    private var activeArray: android.graphics.Rect? = null
     @Volatile private var sensorDeg = 90
     /** The preview's frame rate range ([CameraFrames.pickFpsRange]). */
     @Volatile private var fpsRange: Pair<Int, Int>? = null
@@ -346,13 +355,86 @@ class CameraShareService : Service() {
         if (viewers.isEmpty()) stop(null) else changed()
     }
 
+    /** One picture is made at a time, off the camera's thread. */
+    private val encoder = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "camera-jpeg") }
+    private val encoding = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** A switch waiting for the old camera to close (on the handler thread). */
+    private var afterClose: Runnable? = null
+
+    /** The other camera. Closing one that is streaming can take this phone's
+     *  camera service many seconds when done in one go (and opening the next
+     *  before it has closed can fail), so: stop the stream, close it without
+     *  waiting, and open the other once it says it closed (or after
+     *  [SWITCH_WAIT_MS] at most). */
     fun switchCamera() {
-        handler?.post {
+        val h = handler ?: return
+        h.post {
+            if (afterClose != null) return@post // a switch is under way
             front = !front
             torch = false
-            closeCamera()
-            open()
+            val d = device ?: run {
+                closeCamera()
+                open()
+                return@post
+            }
+            Log.i(TAG, "switching to the ${if (front) "front" else "back"} camera")
+            val s = session
+            session = null
+            device = null
+            runCatching { s?.stopRepeating() }
+            runCatching { s?.abortCaptures() }
+            runCatching { s?.close() }
+            // Its pictures' buffers stay until the camera has let go of them.
+            val oldPreview = preview
+            val oldStill = still
+            preview = null
+            still = null
+            val asked = android.os.SystemClock.elapsedRealtime()
+            val next = object : Runnable {
+                override fun run() {
+                    if (afterClose !== this) return
+                    afterClose = null
+                    h.removeCallbacks(this)
+                    Log.i(TAG, "old camera closed after ${android.os.SystemClock.elapsedRealtime() - asked} ms")
+                    runCatching { oldPreview?.close() }
+                    runCatching { oldStill?.close() }
+                    if (current === this@CameraShareService && viewers.isNotEmpty()) open()
+                }
+            }
+            afterClose = next
+            h.postDelayed(next, SWITCH_WAIT_MS)
+            closing = d
+            Thread({ runCatching { d.close() } }, "camera-close").start()
         }
+    }
+
+    /** The camera being closed by a switch. */
+    @Volatile private var closing: CameraDevice? = null
+
+    /** One zoom step in ([inward]) or out, up to what this camera can. */
+    fun zoomStep(inward: Boolean) {
+        handler?.post {
+            val next = com.mydomain.android.core.CameraFrames.nextZoom(zoom, maxZoom, inward)
+            if (next == zoom) return@post
+            zoom = next
+            repeat()
+        }
+    }
+
+    /** The zoom on a request: the ratio, or the sensor's middle cropped. */
+    private fun applyZoom(b: CaptureRequest.Builder) {
+        if (zoomRatio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            b.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom)
+            return
+        }
+        val a = activeArray ?: return
+        if (zoom <= 1f) return
+        val w = (a.width() / zoom).toInt()
+        val h = (a.height() / zoom).toInt()
+        val l = a.left + (a.width() - w) / 2
+        val t = a.top + (a.height() - h) / 2
+        b.set(CaptureRequest.SCALER_CROP_REGION, android.graphics.Rect(l, t, l + w, t + h))
     }
 
     fun setTorch(on: Boolean) {
@@ -379,6 +461,7 @@ class CameraShareService : Service() {
                 b.set(CaptureRequest.FLASH_MODE, if (torch) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF)
                 b.set(CaptureRequest.JPEG_ORIENTATION, CameraFrames.rotation(sensorDeg, held, front))
                 b.set(CaptureRequest.JPEG_QUALITY, PHOTO_QUALITY)
+                applyZoom(b)
                 s.capture(b.build(), null, handler)
             }.onFailure {
                 Log.w(TAG, "photo: $it")
@@ -403,6 +486,12 @@ class CameraShareService : Service() {
         front = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
         sensorDeg = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        // A new camera starts unzoomed.
+        zoom = 1f
+        activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        val ratio = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE) else null
+        zoomRatio = ratio != null && ratio.upper > 1f
+        maxZoom = (if (zoomRatio) ratio!!.upper else chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f).coerceIn(1f, 10f)
         // About a dozen pictures a second go out: no need for the camera to make 30.
         fpsRange = CameraFrames.pickFpsRange(
             chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty().map { it.lower to it.upper },
@@ -426,6 +515,13 @@ class CameraShareService : Service() {
                     if (current !== this@CameraShareService) return d.close()
                     device = d
                     configure(d)
+                }
+
+                override fun onClosed(d: CameraDevice) {
+                    if (closing === d) {
+                        closing = null
+                        afterClose?.run()
+                    }
                 }
 
                 override fun onDisconnected(d: CameraDevice) {
@@ -483,6 +579,7 @@ class CameraShareService : Service() {
             b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
             b.set(CaptureRequest.FLASH_MODE, if (torch) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF)
             fpsRange?.let { (lo, hi) -> b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(lo, hi)) }
+            applyZoom(b)
             s.setRepeatingRequest(b.build(), null, handler)
         }.onFailure { Log.w(TAG, "preview: $it") }
     }
@@ -522,18 +619,36 @@ class CameraShareService : Service() {
                 lastOnceKept = now
                 to.forEach { PeerPerms.cameraLockedNow(it) }
             }
+            // The encoder is still on the last one: this one goes, the
+            // next comes 1/15 s later (no queue, so no lag builds up).
+            if (!encoding.compareAndSet(false, true)) return
             val (w, h) = image.width to image.height
             val pl = image.planes
-            val nv21 = CameraFrames.toNv21(
-                w, h, pl[0].buffer, pl[0].rowStride,
-                pl[1].buffer, pl[2].buffer, pl[1].rowStride, pl[1].pixelStride,
-            )
+            val nv21 = try {
+                CameraFrames.toNv21(
+                    w, h, pl[0].buffer, pl[0].rowStride,
+                    pl[1].buffer, pl[2].buffer, pl[1].rowStride, pl[1].pixelStride,
+                )
+            } catch (e: Exception) {
+                encoding.set(false)
+                throw e
+            }
             val deg = CameraFrames.rotation(sensorDeg, held, front)
-            val turned = CameraFrames.rotateNv21(nv21, w, h, deg)
-            val (tw, th) = CameraFrames.rotatedSize(w, h, deg)
-            val out = ByteArrayOutputStream()
-            YuvImage(turned, ImageFormat.NV21, tw, th, null).compressToJpeg(Rect(0, 0, tw, th), QUALITY, out)
-            runCatching { engine.cameraFrameTo(out.toByteArray(), to) }
+            // Turned and made a JPEG off the camera's thread, which then
+            // keeps up with the camera.
+            encoder.execute {
+                try {
+                    val turned = CameraFrames.rotateNv21(nv21, w, h, deg)
+                    val (tw, th) = CameraFrames.rotatedSize(w, h, deg)
+                    val out = ByteArrayOutputStream(64 * 1024)
+                    YuvImage(turned, ImageFormat.NV21, tw, th, null).compressToJpeg(Rect(0, 0, tw, th), QUALITY, out)
+                    runCatching { engine.cameraFrameTo(out.toByteArray(), to) }
+                } catch (e: Exception) {
+                    Log.w(TAG, "frame: $e")
+                } finally {
+                    encoding.set(false)
+                }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "frame: $e")
         } finally {
@@ -628,6 +743,7 @@ class CameraShareService : Service() {
 
     override fun onDestroy() {
         if (current === this) stop("stopped")
+        encoder.shutdown()
         super.onDestroy()
     }
 
@@ -637,9 +753,11 @@ class CameraShareService : Service() {
         private const val QUALITY = 60
         private const val PHOTO_QUALITY: Byte = 92
         /** About 12 pictures a second. */
-        private const val EVERY_MS = 80L
+        private const val EVERY_MS = 66L
         /** Time for the computer to (re)start watching after you allowed it. */
         private const val START_GRACE_MS = 20_000L
+        /** A switch opens the other camera by then even if the old one never said it closed. */
+        private const val SWITCH_WAIT_MS = 3_000L
         /** Stop this long after the computers stopped watching (a watch that
          *  isn't renewed runs out after 25 s: a lost link ends here too). */
         private const val IDLE_MS = 5_000L

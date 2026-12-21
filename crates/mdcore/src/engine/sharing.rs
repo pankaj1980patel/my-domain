@@ -80,10 +80,20 @@ impl<P: Platform> Engine<P> {
 
     /// Set this device's status, a JSON object such as
     /// `{"battery": 80, "charging": true}`, pushed by the host whenever it
-    /// changes. Sent to devices that call `request_status`.
+    /// changes. Sent to devices that call `request_status`, and pushed to
+    /// those that did lately (`features::device::push_status`).
     pub fn set_device_status(&self, status_json: &str) {
-        *self.ctx.device_status.lock() = status_json.to_string();
+        let changed = {
+            let mut now = self.ctx.device_status.lock();
+            let changed = *now != status_json;
+            *now = status_json.to_string();
+            changed
+        };
         crate::features::battery::on_status(&self.ctx, status_json);
+        // The devices looking at this one hear it at once (unlocked, ...).
+        if changed {
+            crate::features::device::push_status(&self.ctx);
+        }
     }
 
     /// What's playing on this device, as a JSON object `{title, artist,

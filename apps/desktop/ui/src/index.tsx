@@ -7,8 +7,23 @@ import "./styles/device.css";
 import { initLanguage } from "./i18n";
 import { followThemeChanges, initTheme } from "./lib/theme";
 import { installTooltips } from "./lib/tooltips";
+import { installBusyButtons } from "./lib/busyButtons";
 
 initTheme();
+// A spinner on any button while what it asked for runs.
+installBusyButtons();
+
+// No web-page menu (Reload, Inspect Element...) on a right-click: the app
+// is not a web page. Kept where it helps: in a text box, and on selected
+// text (Copy, Look Up...). A part of the app with its own right-click
+// (file rows, the screen view) handles it first.
+document.addEventListener("contextmenu", (e) => {
+  if (e.defaultPrevented) return;
+  const el = e.target as HTMLElement | null;
+  const editable = !!el?.closest("input, textarea, [contenteditable=''], [contenteditable='true']");
+  const selected = (window.getSelection()?.toString() ?? "").trim() !== "";
+  if (!editable && !selected) e.preventDefault();
+});
 
 // The same bundle draws the menu-bar icon's quick panel in its own window
 // (quick_panel.rs), told apart by the window's label.

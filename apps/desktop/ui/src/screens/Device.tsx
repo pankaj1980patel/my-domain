@@ -97,6 +97,7 @@ import DropToSend from "./device/DropToSend";
 import ScheduleTile from "./device/ScheduleTile";
 import CommandsTile from "./device/CommandsTile";
 import LostModeTile from "./device/LostModeTile";
+import { HelpLink } from "../help/HelpLink";
 import NotificationHistory from "./device/NotificationHistory";
 import { foundId, foundTarget, isFound } from "../lib/search";
 import ClipHistoryTile from "./device/ClipHistoryTile";
@@ -117,20 +118,20 @@ import { RemoveDeviceConfirm } from "../components/RemovedDevices";
 import { askConfirm } from "../components/Confirm";
 import { PermissionsTile } from "../components/PeerPermissions";
 import { CallDialPad } from "../components/CallsSetting";
-import { PhoneTile, showPhonePane } from "./device/PhoneTiles";
+import { PhoneTile, setPhonePane, showPhonePane, type PhonePane } from "./device/PhoneTiles";
 import { SwitchRow } from "../components/SettingRow";
 
 /** The page's tabs, in order. A tile lives in one (its `tab`); Overview is
  *  the device's dashboard (device/Overview.tsx). A tab with nothing this
  *  device offers isn't shown. */
-const TAB_IDS = ["overview", "talk", "phone", "files", "remote", "media", "find", "settings"] as const;
+const TAB_IDS = ["overview", "talk", "files", "camera", "remote", "media", "settings"] as const;
 type DeviceTab = (typeof TAB_IDS)[number];
 /** "settings" isn't in the tab bar: it is Device settings, opened from the
  *  header's menu (with a way back to Overview). */
 const HIDDEN_TABS: DeviceTab[] = ["settings"];
 /** Tab ids from before the redesign (saved ones, links). Calls & texts
  *  ("phone") is its own tab again, beside Messages ("talk"). */
-const TAB_ALIAS: Record<string, DeviceTab> = { messages: "talk", tools: "find" };
+const TAB_ALIAS: Record<string, DeviceTab> = { messages: "talk", phone: "talk", tools: "overview", find: "overview" };
 const normTab = (id: string | null | undefined): DeviceTab | null => {
   const v = TAB_ALIAS[id ?? ""] ?? id ?? "";
   return (TAB_IDS as readonly string[]).includes(v) ? (v as DeviceTab) : null;
@@ -138,26 +139,24 @@ const normTab = (id: string | null | undefined): DeviceTab | null => {
 const TAB_ICON: Record<DeviceTab, IconName> = {
   overview: "home",
   talk: "chat",
-  phone: "call",
   files: "files",
+  camera: "camera",
   remote: "screen",
-  find: "locate",
   media: "media",
   settings: "settings",
 };
 const TAB_LABEL: Record<DeviceTab, Key> = {
   overview: "device.tab.overview",
-  talk: "chat.title",
-  phone: "device.tab.calls",
+  talk: "feat.group.talk",
   files: "feat.group.files",
+  camera: "feat.group.camera",
   remote: "feat.group.screen",
-  find: "feat.group.find",
   media: "feat.group.media",
   settings: "nav.settings",
 };
 /** Tabs whose features need the phone unlocked: opening one while it's
  *  locked opens the Unlock window. */
-const NEEDS_UNLOCK: DeviceTab[] = ["phone", "files", "remote", "find", "settings"];
+const NEEDS_UNLOCK: DeviceTab[] = ["files", "camera", "remote", "settings"];
 
 /** The tabs a device's page had when its status last came: shown at once
  *  next time, so Phone or Media don't pop in when its status arrives. */
@@ -175,6 +174,26 @@ function saveTabs(node: string, tabs: DeviceTab[]) {
     localStorage.setItem(TABS_STORE + node, JSON.stringify(tabs));
   } catch {
     /* no storage: the tabs come with the status, as before */
+  }
+}
+
+/** The tiles a device's page offered when its status last came: their
+ *  tabs and sub-tabs stay while it's offline (each says how to connect),
+ *  instead of coming and going with the link. */
+const TILES_STORE = "md.deviceTiles.";
+function savedTiles(node: string): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(TILES_STORE + node) ?? "[]");
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveTiles(node: string, ids: string[]) {
+  try {
+    localStorage.setItem(TILES_STORE + node, JSON.stringify(ids));
+  } catch {
+    /* no storage: tabs follow the status, as before */
   }
 }
 
@@ -199,14 +218,31 @@ function saveTab(node: string, tab: DeviceTab) {
 /** Every tile a device's page can show, in default order. A new tile is one
  *  entry here (its `id` is kept in saved layouts: never rename one); a saved
  *  layout that predates it shows it at this place. */
-type TalkSub = "messages" | "notifications";
-const TALK_SUBS: TalkSub[] = ["messages", "notifications"];
+type TalkSub = "messages" | "notifications" | "calls" | "texts" | "contacts";
+const TALK_SUBS: TalkSub[] = ["messages", "notifications", "calls", "texts", "contacts"];
+/** The sub-tabs the phone's card (Calls, Texts, Contacts) shows, one at a time. */
+const PHONE_SUBS: TalkSub[] = ["calls", "texts", "contacts"];
 /** Mock UI only: `?sub=calls` opens that sub-tab (for screenshots). */
 const MOCK_SUB = import.meta.env.MODE === "mock" ? ((new URLSearchParams(location.search).get("sub") as TalkSub | null) ?? undefined) : undefined;
-/** Which sub-tab of Messages & calls a tile is on (others: Notifications). */
-const TALK_SUB: Record<string, TalkSub> = { chat: "messages", notifications: "notifications", notify: "notifications" };
-const TALK_SUB_ICON: Record<TalkSub, IconName> = { messages: "chat", notifications: "notifications" };
-const TALK_SUB_LABEL: Record<TalkSub, Key> = { messages: "chat.title", notifications: "notifications.title" };
+/** Which sub-tab of Messages & calls a tile is on (others: Notifications;
+ *  the phone's card is on Calls, Texts and Contacts). */
+const TALK_SUB: Record<string, TalkSub> = {
+  chat: "messages",
+  notifications: "notifications",
+  notify: "notifications",
+  dial: "calls",
+  "phone-call": "calls",
+  "phone-sms": "texts",
+  "phone-contacts": "contacts",
+};
+const TALK_SUB_ICON: Record<TalkSub, IconName> = { messages: "chat", notifications: "notifications", calls: "call", texts: "sms", contacts: "contact" };
+const TALK_SUB_LABEL: Record<TalkSub, Key> = {
+  messages: "chat.title",
+  notifications: "notifications.title",
+  calls: "phone.calls.title",
+  texts: "phone.sms.title",
+  contacts: "phone.contacts.title",
+};
 
 const TILES: TileDef[] = [
   { id: "chat", icon: "chat", tab: "talk", title: () => t("chat.title"), wide: true, render: (n) => <ChatTile node={n} /> },
@@ -215,7 +251,7 @@ const TILES: TileDef[] = [
   { id: "notifications", icon: "notifications", tab: "talk", title: () => t("notifications.title"), wide: true, render: (n) => <TileStack><NotificationsTile node={n} /><StackItem icon="history"><Compact><NotificationHistory node={n} /></Compact></StackItem></TileStack> },
   // A phone's Phone tab: call, texts, call history, contacts (status
   // `phone_data`; the phone asks its owner before it shows any).
-  { id: "phone", icon: "call", tab: "phone", title: () => t("device.tab.phone"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneTile node={n} /> },
+  { id: "phone", icon: "call", tab: "talk", title: () => t("device.tab.phone"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneTile node={n} bare /> },
   { id: "files", icon: "files", tab: "files", title: () => t("files.title"), render: (n) => <FilesTile node={n} /> },
   // Browse files; the phone's photos are their own card, across the page.
   {
@@ -237,7 +273,7 @@ const TILES: TileDef[] = [
   },
   { id: "sync", icon: "folder-sync", tab: "files", title: () => t("sync.title"), render: (n) => <SyncTile node={n} /> },
   // Clipboard last in Files (send files, browse, photos, synced folders first).
-  { id: "clipboard", icon: "clipboard", tab: "files", title: () => t("clipboard.title"), wide: true, render: (n) => <TileStack><ClipboardTile node={n} /><StackItem icon="history"><Compact><ClipHistoryTile node={n} /></Compact></StackItem></TileStack> },
+  { id: "clipboard", icon: "clipboard", tab: "remote", title: () => t("clipboard.title"), wide: true, render: (n) => <TileStack><ClipboardTile node={n} /><StackItem icon="history"><Compact><ClipHistoryTile node={n} /></Compact></StackItem></TileStack> },
   {
     id: "screen",
     icon: "screen",
@@ -251,8 +287,35 @@ const TILES: TileDef[] = [
     available: (n) => !!state.status[n]?.actions.includes("screen"),
     render: (n) => <ScreenTile node={n} />,
   },
-  // Find & lock: ring, where it is, lost mode, calling, the phone's keys.
-  { id: "control", icon: "locate", tab: "find", title: () => t("control.title"), wide: true, render: (n) => <ControlTile node={n} /> },
+  // The phone's keys (back, home, recents, lock), by the screen they work on.
+  {
+    id: "keys",
+    icon: "keyboard",
+    tab: "remote",
+    title: () => t("control.group.keys"),
+    available: (n) => !!state.status[n]?.actions.includes("key"),
+    render: (n) => (
+      <Show when={state.status[n]}>
+        {(x) => (
+          <Group icon="keyboard" tone="violet" title={t("control.group.keys")}>
+            <KeyRow node={n} st={x()} />
+          </Group>
+        )}
+      </Show>
+    ),
+  },
+  // Calling, for a phone without Calls & texts' own (find & power is on Overview).
+  {
+    id: "dial",
+    icon: "call",
+    tab: "talk",
+    title: () => t("control.dial"),
+    available: (n) => {
+      const x = state.status[n];
+      return !!x && !x.phoneData && (x.actions.includes("dial") || pageKind(n) === "phone");
+    },
+    render: (n) => <DialTile node={n} />,
+  },
   // Its settings from here: radios, sound, screen and light, keep awake.
   {
     id: "phone-settings",
@@ -277,7 +340,7 @@ const TILES: TileDef[] = [
     // A phone that can show its camera here (it says camera_view).
     id: "camera",
     icon: "camera",
-    tab: "remote",
+    tab: "camera",
     title: () => t("camera.title"),
     kinds: ["phone"],
     available: (n) => !!state.status[n]?.cameraView && state.status[n]?.platform === "android",
@@ -288,7 +351,7 @@ const TILES: TileDef[] = [
     // Downloads and the clipboard here (it says insert_capture).
     id: "insert",
     icon: "scan",
-    tab: "files",
+    tab: "camera",
     title: () => t("insert.title"),
     kinds: ["phone"],
     available: (n) => !!state.status[n]?.insertCapture && state.status[n]?.platform === "android",
@@ -445,8 +508,15 @@ export default function Device(props: {
   // apply inside each). A tab with nothing the device offers is left out.
   const inTab = (d: TileDef, tab: DeviceTab) => d.tab === tab;
   const offered = (d: TileDef) => d.available?.(props.node) ?? true;
+  // What it offered last time, while there is no status: kept in the tabs
+  // and sub-tabs (the tab says how to connect).
+  const remembered = createMemo(() => savedTiles(props.node));
+  createEffect(() => {
+    if (state.status[props.node]) saveTiles(props.node, kindTiles().filter(offered).map((d) => d.id));
+  });
+  const listed = (d: TileDef) => offered(d) || (!state.status[props.node] && remembered().has(d.id));
   const liveTabs = () =>
-    TAB_IDS.filter((tab) => tab === "overview" || shownTiles().some((d) => inTab(d, tab) && offered(d)));
+    TAB_IDS.filter((tab) => tab === "overview" || shownTiles().some((d) => inTab(d, tab) && listed(d)));
   // Until its status comes (just after starting), the tabs it had last time.
   const tabs = createMemo(() => {
     const live = liveTabs();
@@ -496,17 +566,24 @@ export default function Device(props: {
   // phone's calls, texts and contacts) and Notifications (theirs, and
   // sending one). Only those with something to show are offered.
   const subOfTile = (id: string): TalkSub => TALK_SUB[id] ?? "notifications";
+  // The phone's card is on each of Calls, Texts and Contacts.
+  const onSub = (id: string, x: TalkSub) => (id === "phone" ? PHONE_SUBS.includes(x) : subOfTile(id) === x);
   const [talkPick, setTalkPick] = createSignal<Partial<Record<string, TalkSub>>>({});
   const talkSubs = () =>
-    TALK_SUBS.filter((x) => shownTiles().some((d) => inTab(d, "talk") && offered(d) && subOfTile(d.id) === x));
+    TALK_SUBS.filter((x) => shownTiles().some((d) => inTab(d, "talk") && listed(d) && onSub(d.id, x)));
   const talkSub = (): TalkSub => {
     const want = talkPick()[props.node] ?? MOCK_SUB ?? "messages";
     const have = talkSubs();
     return have.includes(want) ? want : (have[0] ?? "messages");
   };
   const pickTalk = (x: TalkSub) => setTalkPick({ ...talkPick(), [props.node]: x });
+  // Calls, Texts or Contacts: the phone's card shows that one.
+  createEffect(() => {
+    const x = talkSub();
+    if (current() === "talk" && PHONE_SUBS.includes(x)) setPhonePane(props.node, x as PhonePane);
+  });
   const tabTiles = () =>
-    shownTiles().filter((d) => inTab(d, current()) && (current() !== "talk" || subOfTile(d.id) === talkSub()));
+    shownTiles().filter((d) => inTab(d, current()) && (current() !== "talk" || onSub(d.id, talkSub())));
   // A tab whose features need the phone unlocked, while it's locked: the
   // Unlock window (on opening the tab, and when the phone locks; closed,
   // it stays closed until one of those happens again).
@@ -841,7 +918,7 @@ export default function Device(props: {
                 />
                 <Show when={current() === "overview"}>
                   <div class="tab-panel" {...panelProps("device", "overview")}>
-                    <Overview node={props.node} how={seen()?.how} onGo={goTo} onActivity={() => props.onActivity?.()} />
+                    <Overview node={props.node} how={seen()?.how} onGo={goTo} onActivity={() => props.onActivity?.()} find={<FindCard node={props.node} />} />
                   </div>
                 </Show>
                 <div class="tiles tab-panel device-tiles" data-tab={current()} hidden={current() === "overview"} {...panelProps("device", current())} data-sub={current() === "talk" ? talkSub() : undefined}>
@@ -1327,9 +1404,23 @@ export function ChatTile(props: { node: string }) {
       setLoading(false);
     }
   };
+  // At the newest messages (until the reader scrolls up): kept there when
+  // the chat appears (it may load while its tab is hidden, with nothing to
+  // scroll) or changes size.
+  let atEnd = true;
   const onScroll = () => {
-    if (list && list.scrollTop < 40) loadOlder();
+    if (!list) return;
+    if (list.clientHeight > 0) atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    if (list.scrollTop < 40 && list.clientHeight > 0 && !atEnd) loadOlder();
   };
+  onMount(() => {
+    if (!list || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (atEnd && list && list.clientHeight > 0) list.scrollTop = list.scrollHeight;
+    });
+    ro.observe(list);
+    onCleanup(() => ro.disconnect());
+  });
   // A message opened from a search: step back until it's in the chat.
   createEffect(
     on(foundTarget, async (x) => {
@@ -1910,9 +2001,14 @@ function ScreenTile(props: { node: string }) {
     if (!stage) return;
     const area = stage.closest("main") ?? document.documentElement;
     setTallLeft(Math.round(area.getBoundingClientRect().left));
-    const tools = stage.querySelector<HTMLElement>(".screen-tools")?.offsetHeight ?? 0;
-    const keys = stage.querySelector<HTMLElement>(".screen-keys")?.offsetHeight ?? 0;
-    setTallH(Math.max(240, window.innerHeight - tools - keys - 48));
+    // Everything above and below the picture (tools, keys, a warning, the
+    // stale note...), not just the tools: one left out pushed the picture
+    // past the window, and its frame cut the top off.
+    let around = 0;
+    for (const c of Array.from(stage.children) as HTMLElement[]) {
+      if (!c.classList.contains("screen-scroll")) around += c.offsetHeight + 8;
+    }
+    setTallH(Math.max(240, window.innerHeight - around - 32));
   };
   const toggleTall = () => {
     const on = !tall();
@@ -3045,12 +3141,16 @@ function ScreenTile(props: { node: string }) {
   );
 }
 
-function ControlTile(props: { node: string }) {
+/** Overview's Find card: ring it, where it is, lost mode, and
+ *  waking or locking it. */
+function FindCard(props: { node: string }) {
   const [busy, setBusy] = createSignal(false);
   const name = () => peerName(props.node);
   const st = () => state.status[props.node];
   const has = (x: string) => !!st()?.actions.includes(x);
   const phone = () => pageKind(props.node) === "phone";
+  const s = () => linkStateOf(props.node);
+  const live = () => s() === "direct" || s() === "relay";
 
   const ring = async () => {
     setBusy(true);
@@ -3063,45 +3163,61 @@ function ControlTile(props: { node: string }) {
       setBusy(false);
     }
   };
+  const lock = () =>
+    runAction(props.node, "lock", {})
+      .then(() => toast(t("feat.a.locking", { name: name() }), "ok"))
+      .catch((e) => toast(friendlyError(e), "error"));
 
   return (
-    // Find & lock: what's needed when the phone isn't in hand. Cards flow
-    // into columns (no holes); each keeps its own height.
-    <div class="control-groups ctl-cols ctl-flow tile-wide">
-      <Group icon="find" tone="violet" title={t("control.group.find")}>
-        <CtlRow icon="ring" label={t("control.ringRow")} hint={t("control.ringHint")}>
-          <button class="btn btn-soft btn-sm" disabled={busy()} onClick={ring}>
-            <Icon name="ring" />
-            {t("control.ring")}
+    <section class="dc-card dc-find control-group" aria-labelledby="dc-find">
+      <div class="dash-head">
+        <Icon name="find" tone="violet" />
+        <h2 id="dc-find">{t("findPower.title")}</h2>
+        <HelpLink topic="find" />
+      </div>
+      <CtlRow icon="ring" label={t("control.ringRow")} hint={t("control.ringHint")}>
+        <button class="btn btn-soft btn-sm" disabled={busy()} classList={{ "is-busy": busy() }} onClick={ring}>
+          <Icon name="ring" />
+          {t("control.ring")}
+        </button>
+      </CtlRow>
+      <Show when={has("locate") && st()}>{(x) => <LocateRow node={props.node} st={x()} phone={phone()} />}</Show>
+      <Show when={phone() && has("lost")}>
+        <LostModeTile node={props.node} bare />
+      </Show>
+      <Show when={!live()}>
+        <CtlRow icon="power" label={t("findPower.wake")} hint={t("findPower.wakeHint")}>
+          <WakeButton node={props.node} class="btn btn-soft btn-sm" />
+        </CtlRow>
+      </Show>
+      <Show when={live() && has("lock") && !phone()}>
+        <CtlRow icon="lock" label={t("findPower.lock")} hint={t("findPower.lockHint")}>
+          <button class="btn btn-soft btn-sm" onClick={lock}>
+            <Icon name="lock" />
+            {t("feat.a.lockScreen")}
           </button>
         </CtlRow>
-        {/* Where it is: a phone's, or a computer that has reported one. */}
-        <Show when={has("locate") && st()}>{(x) => <LocateRow node={props.node} st={x()} phone={phone()} />}</Show>
+      </Show>
+    </section>
+  );
+}
+
+/** Calling from here, for a phone without Calls & texts' call list. */
+function DialTile(props: { node: string }) {
+  const st = () => state.status[props.node];
+  const has = (x: string) => !!st()?.actions.includes(x);
+  return (
+    <div class="control-groups ctl-cols ctl-find tile-wide">
+      <Group icon="call" tone="green" title={t("control.dial")}>
+        <CallDialPad
+          name={peerName(props.node)}
+          fallback={
+            <Show when={has("dial")} fallback={<p class="muted small">{t("calls.dialNeedsLink")}</p>}>
+              <DialRow node={props.node} />
+            </Show>
+          }
+        />
       </Group>
-      <Show when={phone() && has("lost")}>
-        <LostModeTile node={props.node} />
-      </Show>
-      {/* Phone keys (back, home, recents, lock). */}
-      <Show when={has("key") && st()}>
-        {(x) => (
-          <Group icon="keyboard" tone="violet" title={t("control.group.keys")}>
-            <KeyRow node={props.node} st={x()} />
-          </Group>
-        )}
-      </Show>
-      {/* Calling lives on Calls & texts when the phone has it. */}
-      <Show when={(has("dial") || phone()) && !st()?.phoneData}>
-        <Group icon="call" tone="green" title={t("control.dial")}>
-          <CallDialPad
-            name={name()}
-            fallback={
-              <Show when={has("dial")} fallback={<p class="muted small">{t("calls.dialNeedsLink")}</p>}>
-                <DialRow node={props.node} />
-              </Show>
-            }
-          />
-        </Group>
-      </Show>
     </div>
   );
 }
@@ -3200,12 +3316,13 @@ function OpenLinkTile(props: { node: string }) {
 }
 
 /** One card of Find & control: an icon, a title, its controls. */
-function Group(props: { icon: IconName; tone: Tone; title: string; children: JSX.Element }) {
+function Group(props: { icon: IconName; tone: Tone; title: string; help?: string; children: JSX.Element }) {
   return (
     <section class="tile control-group">
       <div class="dash-head">
         <Icon name={props.icon} tone={props.tone} />
         <h3>{props.title}</h3>
+        <Show when={props.help}>{(h) => <HelpLink topic={h()} />}</Show>
       </div>
       {props.children}
     </section>

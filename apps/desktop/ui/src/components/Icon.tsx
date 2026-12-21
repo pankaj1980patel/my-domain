@@ -10,6 +10,12 @@ import type { LucideProps } from "lucide-solid";
 import ActivityIcon from "lucide-solid/icons/activity";
 import ListIcon from "lucide-solid/icons/list";
 import ZoomInIcon from "lucide-solid/icons/zoom-in";
+import SwitchCameraIcon from "lucide-solid/icons/switch-camera";
+import ApertureIcon from "lucide-solid/icons/aperture";
+import FlashlightOffIcon from "lucide-solid/icons/flashlight-off";
+import ExpandIcon from "lucide-solid/icons/expand";
+import ShrinkIcon from "lucide-solid/icons/shrink";
+import VideoOffIcon from "lucide-solid/icons/video-off";
 import ZoomOutIcon from "lucide-solid/icons/zoom-out";
 import UnfoldVerticalIcon from "lucide-solid/icons/unfold-vertical";
 import FullscreenIcon from "lucide-solid/icons/fullscreen";
@@ -292,6 +298,12 @@ const ICONS = {
   pause: PauseIcon,
   file: FileIcon,
   "zoom-in": ZoomInIcon,
+  "switch-camera": SwitchCameraIcon,
+  shutter: ApertureIcon,
+  "flashlight-off": FlashlightOffIcon,
+  expand: ExpandIcon,
+  shrink: ShrinkIcon,
+  "video-off": VideoOffIcon,
   "zoom-out": ZoomOutIcon,
   "fit-height": UnfoldVerticalIcon,
   fullscreen: FullscreenIcon,

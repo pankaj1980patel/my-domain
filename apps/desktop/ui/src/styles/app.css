@@ -2538,6 +2538,12 @@ main:has(.screen-stage-tall, .screen-stage-full) > .topbar {
 }
 .screen-stage-tall .screen-scroll {
   max-height: var(--screen-tall-h);
+  /* It takes what's left of the window, whatever sits above it. */
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.screen-stage-tall .screen-scroll:not(.screen-zoomed) .screen-view {
+  max-height: 100%;
 }
 .screen-stage-tall .screen-view {
   height: var(--screen-tall-h);
@@ -12640,15 +12646,15 @@ button.phone-route:hover { color: var(--text); }
 /* A narrow page: the panes stack and take the height they need (the
    fixed Phone-tab heights above come later and would squeeze them). */
 @container (max-width: 760px) {
-  .device-tiles[data-tab="phone"] .phone-calls,
-  .device-tiles[data-tab="phone"] .phone-sms { height: auto; }
-  .device-tiles[data-tab="phone"] .phone-recents,
-  .device-tiles[data-tab="phone"] .phone-sms-list { max-height: 420px; }
-  .device-tiles[data-tab="phone"] .phone-sms-thread { min-height: 420px; max-height: 560px; }
-  .device-tiles[data-tab="phone"] .phone-thread-back { display: inline-flex; }
+  .device-tiles[data-tab="talk"] .phone-calls,
+  .device-tiles[data-tab="talk"] .phone-sms { height: auto; }
+  .device-tiles[data-tab="talk"] .phone-recents,
+  .device-tiles[data-tab="talk"] .phone-sms-list { max-height: 420px; }
+  .device-tiles[data-tab="talk"] .phone-sms-thread { min-height: 420px; max-height: 560px; }
+  .device-tiles[data-tab="talk"] .phone-thread-back { display: inline-flex; }
   /* An open chat takes the list's place; Back brings the list again. */
-  .device-tiles[data-tab="phone"] .phone-sms:has(.phone-thread-head) .phone-sms-list { display: none; }
-  .device-tiles[data-tab="phone"] .phone-sms:not(:has(.phone-thread-head)) .phone-sms-thread { display: none; }
+  .device-tiles[data-tab="talk"] .phone-sms:has(.phone-thread-head) .phone-sms-list { display: none; }
+  .device-tiles[data-tab="talk"] .phone-sms:not(:has(.phone-thread-head)) .phone-sms-thread { display: none; }
 }
 
 /* --- clipboard tile: one list, readable rows ----------------------------------- */
@@ -12947,9 +12953,9 @@ button.phone-route:hover { color: var(--text); }
   backdrop-filter: none;
 }
 .phone-card-pane > .tile > h2 { display: none; }
-.device-tiles[data-tab="phone"] .phone-card .phone-calls,
-.device-tiles[data-tab="phone"] .phone-card .phone-sms,
-.device-tiles[data-tab="phone"] .phone-card .phone-contacts {
+.device-tiles[data-tab="talk"] .phone-card .phone-calls,
+.device-tiles[data-tab="talk"] .phone-card .phone-sms,
+.device-tiles[data-tab="talk"] .phone-card .phone-contacts {
   flex: 1 1 0;
   min-height: 0;
   height: auto;
@@ -12959,16 +12965,16 @@ button.phone-route:hover { color: var(--text); }
   .content > .device-page > .tab-panel:not([hidden]):has([data-tile="phone"]) {
     container-type: size;
   }
-  .device-tiles[data-tab="phone"] > .icon-slot[data-tile="phone"] .phone-card {
+  .device-tiles[data-tab="talk"] > .icon-slot[data-tile="phone"] .phone-card {
     height: calc(100cqh - 4px);
     min-height: 460px;
   }
 }
 /* A narrow page: the panes take the height they need (see the Phone rules). */
 @container (max-width: 760px) {
-  .device-tiles[data-tab="phone"] .phone-card { height: auto; }
-  .device-tiles[data-tab="phone"] .phone-card .phone-calls,
-  .device-tiles[data-tab="phone"] .phone-card .phone-sms { flex: none; }
+  .device-tiles[data-tab="talk"] .phone-card { height: auto; }
+  .device-tiles[data-tab="talk"] .phone-card .phone-calls,
+  .device-tiles[data-tab="talk"] .phone-card .phone-sms { flex: none; }
 }
 .device-tiles > .icon-slot[data-tile="phone"] > .slot-icon { display: none; }
 
@@ -13020,7 +13026,7 @@ html, body, * {
 
 /* Files */
 .device-tiles[data-tab="files"] .tile-stack { gap: var(--s-4); }
-.device-tiles[data-tab="files"] > .icon-slot:is([data-tile="photos"], [data-tile="insert"]) { grid-column: 1 / -1; }
+.device-tiles[data-tab="files"] > .icon-slot[data-tile="photos"] { grid-column: 1 / -1; }
 .device-tiles[data-tab="files"] .photos-grid {
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   max-height: max(420px, calc(100dvh - 300px));
@@ -13030,16 +13036,21 @@ html, body, * {
 @media (min-width: 1001px) {
   /* The left cards sit one under the other; Browse spans them, and its
      extra height goes to the last (flexible) row. */
-  .device-tiles[data-tab="files"] { grid-template-rows: auto auto auto 1fr; grid-auto-flow: row; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="files"] { grid-column: 1; grid-row: 1; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="sync"] { grid-column: 1; grid-row: 2; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="clipboard"] { grid-column: 1; grid-row: 3; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] { grid-column: 2; grid-row: 1 / span 4; align-self: stretch; }
+  /* Browse files on the left; Files and the phone's camera on the right,
+     one under the other; the rest below, full width. */
+  .device-tiles[data-tab="files"] { grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); grid-template-rows: auto 1fr; grid-auto-flow: row; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] { grid-column: 1; grid-row: 1 / span 2; align-self: stretch; }
   .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] > .tile { height: 100%; }
   /* Its list scrolls inside: a long folder doesn't stretch the grid. */
   .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] { contain: size; min-height: 560px; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="photos"] { grid-row: 5; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="insert"] { grid-row: 6; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="files"] { grid-column: 2; grid-row: 1; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="sync"] { grid-column: 1 / -1; grid-row: 3; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="photos"] { grid-column: 1 / -1; grid-row: 4; }
+  /* No camera (a computer): Files alone on the right, as tall as Browse. */
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="files"] { grid-row: 1 / span 2; align-self: start; }
+  /* Camera: the phone's camera and Insert from phone side by side, one height. */
+  .device-tiles[data-tab="camera"] > .icon-slot { align-self: stretch; }
+  .device-tiles[data-tab="camera"] > .icon-slot > .tile { height: 100%; }
 }
 
 /* A photo's Download: a small button on the picture, shown on hover or
@@ -13078,16 +13089,26 @@ html, body, * {
 }
 .control-groups.ctl-flow > .tile { display: flex; flex-direction: column; }
 .device-tiles > .icon-slot:has(> .control-groups.ctl-flow) { grid-column: 1 / -1; }
+/* Find: Find and Lost mode side by side at one height (a grid, so their
+   tops and bottoms line up); one column when narrow. */
+.control-groups.ctl-find { align-items: stretch; }
+.control-groups.ctl-find > .tile { margin: 0; display: flex; flex-direction: column; }
+.device-tiles > .icon-slot:has(> .control-groups.ctl-find) { grid-column: 1 / -1; }
 .open-link-tile { display: flex; flex-direction: column; gap: var(--s-2); }
 .open-link-tile .composer { display: flex; gap: var(--s-2); width: 100%; }
 .open-link-tile .composer > input { flex: 1; min-width: 0; max-width: none; }
 
-/* Media: the two phone cards side by side at one height; Computer audio
-   across under them. */
+/* Media: Now playing across the top, at its own height; Phone audio and
+   This computer's sound side by side under it, at one height. */
 @media (min-width: 1001px) {
-  .device-tiles[data-tab="media"] > .icon-slot:is([data-tile="now-playing"], [data-tile="phone-audio"]) { align-self: stretch; }
-  .device-tiles[data-tab="media"] > .icon-slot:is([data-tile="now-playing"], [data-tile="phone-audio"]) > .tile { height: 100%; }
-  .device-tiles[data-tab="media"] > .icon-slot[data-tile="computer-audio"] { grid-column: 1 / -1; }
+  .device-tiles[data-tab="media"] { grid-auto-flow: row; }
+  .device-tiles[data-tab="media"] > .icon-slot[data-tile="now-playing"] { grid-column: 1 / -1; grid-row: 1; align-self: start; }
+  .device-tiles[data-tab="media"] > .icon-slot[data-tile="phone-audio"] { grid-column: 1; grid-row: 2; }
+  .device-tiles[data-tab="media"] > .icon-slot[data-tile="computer-audio"] { grid-column: 2; grid-row: 2; }
+  .device-tiles[data-tab="media"] > .icon-slot:is([data-tile="phone-audio"], [data-tile="computer-audio"]) { align-self: stretch; }
+  .device-tiles[data-tab="media"] > .icon-slot:is([data-tile="phone-audio"], [data-tile="computer-audio"]) > .tile { height: 100%; }
+  .device-tiles[data-tab="media"]:not(:has(> [data-tile="computer-audio"])) > .icon-slot[data-tile="phone-audio"],
+  .device-tiles[data-tab="media"]:not(:has(> [data-tile="phone-audio"])) > .icon-slot[data-tile="computer-audio"] { grid-column: 1 / -1; }
 }
 
 /* Settings: a readable width, not stretched across a wide window. */
@@ -13308,13 +13329,13 @@ html, body, * {
    stays put; the phone's Calls / Texts / Contacts card, Notifications and
    Send & apps are a column beside it. The phone card is sized by its own
    column, so its narrow layout (a list, or an open thread) applies there. */
-.device-tiles[data-tab="phone"] > .icon-slot[data-tile="phone"] { container-type: inline-size; }
+.device-tiles[data-tab="talk"] > .icon-slot[data-tile="phone"] { container-type: inline-size; }
 @media (min-width: 1001px) {
-  .device-tiles[data-tab="phone"]:has(> [data-tile="phone"]) { grid-template-columns: minmax(0, 1fr) minmax(360px, 1fr); }
+  .device-tiles[data-tab="talk"]:has(> [data-tile="phone"]) { grid-template-columns: minmax(0, 1fr) minmax(360px, 1fr); }
   .device-tiles[data-tab="talk"] > .icon-slot:not([data-tile="chat"]) { grid-column: 2; }
 }
 @media (min-width: 1001px) and (min-height: 640px) {
-  .device-tiles[data-tab="phone"] > .icon-slot[data-tile="phone"] .phone-card { height: calc(100cqh - 4px); min-height: 460px; }
+  .device-tiles[data-tab="talk"] > .icon-slot[data-tile="phone"] .phone-card { height: calc(100cqh - 4px); min-height: 460px; }
 }
 /* The "kept on this computer" note stays one line; the whole of it is in
    the tooltip when the card is narrow. */
@@ -13330,8 +13351,8 @@ html, body, * {
    switch on its own row above them. Messages and Calls fill the tab's
    height; Notifications puts its two cards side by side. */
 
-.device-tiles[data-tab="talk"]:is([data-sub="messages"], [data-sub="calls"]) { grid-template-columns: minmax(0, 1fr); }
-.device-tiles[data-tab="talk"]:is([data-sub="messages"], [data-sub="calls"]) > .icon-slot { grid-column: 1; grid-row: auto; position: static; }
+.device-tiles[data-tab="talk"]:is([data-sub="messages"], [data-sub="calls"], [data-sub="texts"], [data-sub="contacts"]) { grid-template-columns: minmax(0, 1fr); }
+.device-tiles[data-tab="talk"]:is([data-sub="messages"], [data-sub="calls"], [data-sub="texts"], [data-sub="contacts"]) > .icon-slot { grid-column: 1; grid-row: auto; position: static; }
 @media (min-width: 1001px) {
   .device-tiles[data-tab="talk"][data-sub="notifications"] { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); }
   .device-tiles[data-tab="talk"][data-sub="notifications"] > .icon-slot[data-tile="notifications"] { grid-column: 1; }
@@ -13339,8 +13360,8 @@ html, body, * {
 }
 @media (min-width: 1001px) and (min-height: 640px) {
   .content > .device-page > .tab-panel:not([hidden])[data-tab="talk"] { container-type: size; }
-  .device-tiles[data-tab="talk"]:has(> .talk-subtabs) > .icon-slot[data-tile="chat"] .chat-tile,
-  .device-tiles[data-tab="phone"]:has(> .talk-subtabs) > .icon-slot[data-tile="phone"] .phone-card {
+  .device-tiles[data-tab="talk"]:has(> .talk-subbar) > .icon-slot[data-tile="chat"] .chat-tile,
+  .device-tiles[data-tab="talk"]:has(> .talk-subbar) > .icon-slot[data-tile="phone"] .phone-card {
     height: calc(100cqh - 62px);
     min-height: 420px;
   }
@@ -13426,3 +13447,43 @@ video.preview-media { width: 100%; height: 100%; background: #000; }
 .device-tiles > .tab-waiting p {
   margin: 0;
 }
+/* Screen & clipboard: the screen first, the clipboard after it. */
+.device-tiles[data-tab="remote"] > .icon-slot[data-tile="clipboard"] { order: 10; grid-column: 1 / -1; }
+.cam-zoom { display: inline-flex; gap: 2px; }
+
+/* Screen & clipboard: the phone's keys across, under the screen, in one row. */
+.device-tiles[data-tab="remote"] > .icon-slot[data-tile="keys"] { grid-column: 1 / -1; }
+@media (min-width: 1001px) {
+  .device-tiles[data-tab="remote"] > .icon-slot[data-tile="keys"] .key-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+/* A button whose action is running (lib/busyButtons.ts): a circular
+   spinner in place of its icon (or before its label), and no second click. */
+@keyframes md-busy-spin { to { transform: rotate(360deg); } }
+.is-busy { pointer-events: none; }
+button.is-busy,
+[role="button"].is-busy,
+[role="menuitem"].is-busy { display: inline-flex; align-items: center; gap: var(--s-2); }
+.is-busy > svg:first-child { display: none; }
+.is-busy::before {
+  content: "";
+  flex: none;
+  width: 1em;
+  height: 1em;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: md-busy-spin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-busy::before { animation-duration: 2s; }
+}
+
+/* Overview's Find card (the narrow side column): a row with more than
+   one button puts them under its words, so neither gets squeezed. */
+.dc-find { gap: 0; }
+.dc-find > .dash-head { margin-bottom: var(--s-1); }
+.dc-find .ctl-row:has(> .ctl-ctrl > :nth-child(2)) { grid-template-columns: 20px minmax(0, 1fr); }
+.dc-find .ctl-row:has(> .ctl-ctrl > :nth-child(2)) > .ctl-ctrl { grid-column: 2; justify-self: start; display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
+.dc-find .lost-rows { display: contents; }

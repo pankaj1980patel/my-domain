@@ -142,6 +142,7 @@ class NetService : Service() {
         watchBattery()
         // Your computers hear when this phone goes into Do Not Disturb.
         DndWatch.start(this)
+        LockWatch.start(this)
         startNetworking()
         BleLink.start(this)
         serviceUp = true
@@ -855,6 +856,7 @@ class NetService : Service() {
         PhotoBackup.stop()
         PowerSaver.stop()
         DndWatch.stop(this)
+        LockWatch.stop(this)
         PhoneAutomations.stop(this)
         LostMode.unwatchScreen(this)
     }

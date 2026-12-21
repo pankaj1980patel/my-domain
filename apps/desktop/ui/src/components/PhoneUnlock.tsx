@@ -3,7 +3,7 @@
 // phone's helper enters it), and the adb commands for sharing its screen
 // without Android's prompt.
 
-import { createEffect, createResource, createSignal, For, Show } from "solid-js";
+import { createEffect, createResource, createRoot, createSignal, For, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Icon } from "./Icon";
 import { copyText, peerName, requestStatus, runAction, state, unwrap } from "../lib/core";
@@ -12,6 +12,9 @@ import { bioName, canUnlock, closeUnlock, openUnlock, phoneLocked, unlockAsking 
 import { toast } from "./ui";
 import { friendlyError } from "../lib/words";
 import { t } from "../i18n";
+
+/** How long an unlock may take on the phone (waking, the helper entering it). */
+const UNLOCK_WAIT_MS = 15_000;
 
 type Kind = "pin" | "pattern" | "password";
 
@@ -23,27 +26,39 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
   const [remember, setRemember] = createSignal(false);
   const reason = () => t("unlock.bioReason", { name: peerName(props.node) });
   /** Did it take? Ask the phone, then say so (and keep it, when asked). */
-  const check = (keep?: { kind: Kind; secret: string }) =>
-    setTimeout(() => {
-      requestStatus(props.node).catch(() => {});
-      setTimeout(async () => {
-        if (state.status[props.node]?.locked) {
-          toast(t("unlock.stillLocked"), "error");
-          return;
+  // The phone's core sends its status to the computers that asked for it
+  // lately, whenever it changes (features::device::push_status): one ask
+  // now puts this one on that list, then `locked` is only watched. It gives
+  // up after UNLOCK_WAIT_MS: by then the helper has tried and said so.
+  const check = (keep?: { kind: Kind; secret: string }) => {
+    requestStatus(props.node).catch(() => {});
+    const done = async () => {
+      toast(t("unlock.done"), "ok");
+      if (keep) {
+        try {
+          if (await unwrap(commands.unlockSave(props.node, keep.kind, keep.secret, t("unlock.bioKeepReason", { name: peerName(props.node) }))))
+            toast(t("unlock.bioKept", { bio: bioName() }), "ok");
+          else toast(t("unlock.bioNotKept", { bio: bioName() }), "info");
+        } catch (e) {
+          toast(friendlyError(e), "error");
         }
-        toast(t("unlock.done"), "ok");
-        if (keep) {
-          try {
-            if (await unwrap(commands.unlockSave(props.node, keep.kind, keep.secret, t("unlock.bioKeepReason", { name: peerName(props.node) }))))
-              toast(t("unlock.bioKept", { bio: bioName() }), "ok");
-          } catch (e) {
-            toast(friendlyError(e), "error");
-          }
-          refetch();
-        }
-        props.onDone?.();
-      }, 1500);
-    }, 2000);
+        refetch();
+      }
+      props.onDone?.();
+    };
+    createRoot((dispose) => {
+      const timer = setTimeout(() => {
+        dispose();
+        toast(t("unlock.stillLocked"), "error");
+      }, UNLOCK_WAIT_MS);
+      createEffect(() => {
+        if (state.status[props.node]?.locked !== false) return;
+        clearTimeout(timer);
+        dispose();
+        void done();
+      });
+    });
+  };
   const withFinger = async () => {
     setBusy(true);
     try {
@@ -57,6 +72,14 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
       setBusy(false);
     }
   };
+  // One is kept: ask for the fingerprint as soon as this opens (once; the
+  // button stays for another try, typing for when it won't do).
+  let asked = false;
+  createEffect(() => {
+    if (asked || !kept()?.saved || busy()) return;
+    asked = true;
+    void withFinger();
+  });
   const forget = async () => {
     await commands.unlockForget(props.node);
     refetch();
@@ -346,16 +369,24 @@ export function LockBadge(props: { node: string }) {
   const locked = () => phoneLocked(props.node);
   const can = () => canUnlock(props.node);
   const name = () => peerName(props.node);
+  // Unlocked: a click locks it (its helper presses the lock key).
+  const canLock = () => !!state.status[props.node]?.actions.includes("key") && state.status[props.node]?.helper !== false;
   const label = () =>
-    !locked() ? t("unlock.headUnlocked", { name: name() }) : can() ? t("unlock.headLocked", { name: name() }) : t("unlock.headLockedNoHelper", { name: name() });
+    !locked()
+      ? canLock() ? t("unlock.headLockIt", { name: name() }) : t("unlock.headUnlocked", { name: name() })
+      : can() ? t("unlock.headLocked", { name: name() }) : t("unlock.headLockedNoHelper", { name: name() });
+  const lock = () =>
+    runAction(props.node, "key", { key: "lock" })
+      .then(() => toast(t("unlock.locking", { name: name() }), "ok"))
+      .catch((e) => toast(friendlyError(e), "error"));
   return (
     <button
       class="btn btn-soft btn-icon lock-badge"
-      classList={{ "lock-badge-locked": locked(), "lock-badge-off": locked() && !can() }}
+      classList={{ "lock-badge-locked": locked(), "lock-badge-off": locked() ? !can() : !canLock() }}
       aria-label={label()}
       title={label()}
-      aria-disabled={!locked() || !can()}
-      onClick={() => locked() && can() && openUnlock(props.node)}
+      aria-disabled={locked() ? !can() : !canLock()}
+      onClick={() => (locked() ? can() && openUnlock(props.node) : canLock() && void lock())}
     >
       <Icon name={locked() ? "lock" : "unlock"} />
     </button>

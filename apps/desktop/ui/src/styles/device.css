@@ -237,19 +237,32 @@
   color: var(--text);
   font: inherit;
 }
-/* Groups flow into columns, each its own height: a short group (Messages
-   & calls) sits right above the next one instead of leaving a hole beside
-   a tall one (Files & clipboard), as rows of a grid would. */
+/* Groups in columns of even height: FeatureHub measures each group and
+   splits them, in order, so the tallest column is as short as it can be. */
 .dc-groups {
-  columns: 320px;
-  column-gap: var(--card-gap);
+  display: flex;
+  align-items: flex-start;
+  gap: 20px; /* FeatureHub's COL_GAP */
 }
+.dc-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px; /* FeatureHub's COL_GAP */
+}
+/* Each group a panel of its own: its border sets it apart from the next. */
 .dc-group {
-  break-inside: avoid;
-  margin-bottom: var(--card-gap);
+  padding: var(--s-2) var(--s-2) var(--s-1);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface-raised, var(--card-bg)) 55%, transparent);
 }
-.dc-group:last-child {
-  margin-bottom: 0;
+.dc-group > .dc-group-title {
+  padding: var(--s-1) var(--s-2) var(--s-2);
+  margin: 0 calc(-1 * var(--s-2)) var(--s-1);
+  padding-inline: var(--s-3);
+  border-bottom: var(--border-w) solid var(--divider);
 }
 .dc-group ul {
   list-style: none;
@@ -474,13 +487,8 @@
   }
 }
 
-/* All features in two columns: Screen, Files and Automation on the left,
-   Messages, Media and Find on the right (Messages starts the second). */
+/* All features: its columns are worked out from this width (FeatureHub). */
 .dc-dir > .dc-scroll {
   container-type: inline-size;
 }
-@container (min-width: 600px) and (max-width: 1010px) {
-  .dc-group[data-group="talk"] {
-    break-before: column;
-  }
-}
+

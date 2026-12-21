@@ -30,8 +30,8 @@ object CameraFrames {
         }
     }
 
-    /** Pictures a second sent to the computers (CameraShare sends one every 80 ms). */
-    const val SEND_FPS = 12
+    /** Pictures a second sent to the computers (CameraShare sends one every 66 ms). */
+    const val SEND_FPS = 15
 
     /**
      * The camera's frame rate range for the preview ([ranges]: the
@@ -97,9 +97,27 @@ object CameraFrames {
     ): ByteArray {
         val out = ByteArray(w * h * 3 / 2)
         var o = 0
+        // Y: a row at a time (a bulk copy, not a call per byte).
+        val yb = y.duplicate()
         for (row in 0 until h) {
-            val base = row * yRowStride
-            for (col in 0 until w) out[o++] = y.get(base + col)
+            yb.position(row * yRowStride)
+            yb.get(out, o, w)
+            o += w
+        }
+        // Most phones' V plane is already V U V U… (pixel stride 2, U one
+        // byte after it): a row of it is a row of NV21 as it is. The V
+        // plane's last row ends a byte short (the last U), taken from U.
+        if (uvPixelStride == 2 && sameBytes(u, v, 1)) {
+            val vb = v.duplicate()
+            for (row in 0 until h / 2) {
+                val start = row * uvRowStride
+                val n = minOf(w, vb.limit() - start)
+                vb.position(start)
+                vb.get(out, o, n)
+                if (n < w) out[o + w - 1] = u.get(start + w - 2)
+                o += w
+            }
+            return out
         }
         for (row in 0 until h / 2) {
             val base = row * uvRowStride
@@ -110,6 +128,14 @@ object CameraFrames {
             }
         }
         return out
+    }
+
+    /** [u] is [v] one byte on (interleaved planes): checked by content. */
+    private fun sameBytes(u: ByteBuffer, v: ByteBuffer, offset: Int): Boolean {
+        val n = minOf(u.limit(), v.limit() - offset, 64)
+        if (n <= 0) return false
+        for (i in 0 until n) if (u.get(i) != v.get(i + offset)) return false
+        return true
     }
 
     /**
@@ -159,4 +185,16 @@ object CameraFrames {
      *  knows a photo it asked for by the "camera-" start). */
     fun photoName(epochMs: Long): String =
         "camera-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(epochMs)) + ".jpg"
+
+    /** The zoom steps a computer moves through (1× is no zoom). */
+    val ZOOM_STEPS = listOf(1f, 1.5f, 2f, 3f, 4f, 6f, 8f, 10f)
+
+    /** The next zoom from [now], a step in ([inward]) or out, never past
+     *  [max] (the camera's own limit; past the last step it stops there). */
+    fun nextZoom(now: Float, max: Float, inward: Boolean): Float {
+        val top = max.coerceAtLeast(1f)
+        val steps = (ZOOM_STEPS.filter { it < top } + top).distinct()
+        return if (inward) steps.firstOrNull { it > now + 0.01f } ?: top
+        else steps.lastOrNull { it < now - 0.01f } ?: 1f
+    }
 }

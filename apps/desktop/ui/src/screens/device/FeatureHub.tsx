@@ -210,6 +210,43 @@ export function PinnedActions(props: { node: string; pins: string[]; setPins: (i
   );
 }
 
+/** All features' columns: at least this wide, this far apart (px). */
+const COL_MIN = 360;
+const COL_GAP = 20;
+
+/** [heights] in order, split into at most [n] runs (columns) so the
+ *  tallest run is as short as it can be; each run's indexes. An exact
+ *  answer (the groups are few): best[k][i] is the least tallest column
+ *  for the first i in k columns. */
+export function balancedColumns(heights: number[], n: number): number[][] {
+  const m = heights.length;
+  if (m === 0) return [];
+  const k = Math.max(1, Math.min(n, m));
+  const pre = [0];
+  for (const h of heights) pre.push(pre[pre.length - 1] + h + COL_GAP);
+  const span = (a: number, b: number) => pre[b] - pre[a] - COL_GAP;
+  const best: number[][] = Array.from({ length: k + 1 }, () => Array(m + 1).fill(Infinity));
+  const cut: number[][] = Array.from({ length: k + 1 }, () => Array(m + 1).fill(0));
+  best[0][0] = 0;
+  for (let c = 1; c <= k; c++)
+    for (let i = c; i <= m; i++)
+      for (let j = c - 1; j < i; j++) {
+        const v = Math.max(best[c - 1][j], span(j, i));
+        if (v < best[c][i]) {
+          best[c][i] = v;
+          cut[c][i] = j;
+        }
+      }
+  const cols: number[][] = [];
+  let i = m;
+  for (let c = k; c > 0; c--) {
+    const j = cut[c][i];
+    cols.unshift(Array.from({ length: i - j }, (_, x) => j + x));
+    i = j;
+  }
+  return cols;
+}
+
 /** Every feature the device offers, by group, with its state; a pin on
  *  each row; a search over names and the words people use. */
 export function FeatureDirectory(props: { node: string; pins: string[]; setPins: (ids: string[]) => void; onGo: Go }) {
@@ -219,6 +256,37 @@ export function FeatureDirectory(props: { node: string; pins: string[]; setPins:
   );
   const groups = () =>
     DIRECTORY_GROUPS.map((id) => ({ g: GROUPS.find((x) => x.id === id)!, items: list().filter((f) => f.group === id) })).filter((x) => x.g && x.items.length);
+  // Columns of even height: as many 320 px columns as fit; the groups, in
+  // order, split between them so the tallest column is as short as it can
+  // be (each group's height is measured, and again when it changes).
+  const [width, setWidth] = createSignal(0);
+  const [heights, setHeights] = createSignal<Record<string, number>>({});
+  const sizes = new ResizeObserver((all) => {
+    const next = { ...heights() };
+    let changed = false;
+    for (const e of all) {
+      const el = e.target as HTMLElement;
+      if (el.classList.contains("dc-scroll")) {
+        setWidth(e.contentRect.width);
+        continue;
+      }
+      const id = el.dataset.group;
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (id && next[id] !== h) {
+        next[id] = h;
+        changed = true;
+      }
+    }
+    if (changed) setHeights(next);
+  });
+  onCleanup(() => sizes.disconnect());
+  const columns = createMemo(() => {
+    const gs = groups();
+    const n = Math.max(1, Math.min(gs.length, Math.floor((width() + COL_GAP) / (COL_MIN + COL_GAP)) || 1));
+    // A group not measured yet: its rows' guess.
+    const h = gs.map(({ g, items }) => heights()[g.id] ?? 52 + items.length * 41);
+    return balancedColumns(h, n).map((idx) => idx.map((i) => gs[i]));
+  });
   const togglePin = (f: Feature) => {
     if (props.pins.includes(f.id)) props.setPins(props.pins.filter((x) => x !== f.id));
     else if (props.pins.length >= MAX_PINS) toast(t("feat.pinsFull", { n: MAX_PINS }), "info");
@@ -276,11 +344,17 @@ export function FeatureDirectory(props: { node: string; pins: string[]; setPins:
         </button>
       </div>
       <Show when={groups().length} fallback={<p class="muted small">{t("feat.none")}</p>}>
-        <div class="dc-scroll">
+        <div class="dc-scroll" ref={(el) => sizes.observe(el)}>
         <div class="dc-groups" onKeyDown={arrows}>
-          <For each={groups()}>
+          <For each={columns()}>
+            {(col) => (
+          <div class="dc-col">
+          <For each={col}>
             {({ g, items }) => (
-              <section class="dc-group" data-group={g.id} aria-labelledby={`dc-g-${g.id}`}>
+              <section class="dc-group" data-group={g.id} aria-labelledby={`dc-g-${g.id}`} ref={(el) => {
+                sizes.observe(el);
+                onCleanup(() => sizes.unobserve(el));
+              }}>
                 <h3 class="dc-group-title" id={`dc-g-${g.id}`}>
                   <Icon name={g.icon} size={15} />
                   {t(g.label)}
@@ -340,6 +414,9 @@ export function FeatureDirectory(props: { node: string; pins: string[]; setPins:
                   </For>
                 </ul>
               </section>
+            )}
+          </For>
+          </div>
             )}
           </For>
         </div>

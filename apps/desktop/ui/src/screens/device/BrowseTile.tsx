@@ -1048,6 +1048,17 @@ function Browser(props: { node: string }) {
                     <Show when={busy(e)}>
                       <Icon name="link-connecting" class="feat-spin fm-busy" />
                     </Show>
+                    {/* A file's download, in sight (not only in its menu). */}
+                    <Show when={!selecting() && !e.dir && !busy(e)}>
+                      <button
+                        class="btn btn-ghost btn-sm btn-icon fm-dl"
+                        onClick={() => void download(e)}
+                        aria-label={t("browse.downloadLabel", { file: e.name })}
+                        title={t("browse.downloadLabel", { file: e.name })}
+                      >
+                        <Icon name="download" />
+                      </button>
+                    </Show>
                     <Show when={!selecting()}>
                       <MenuButton label={t("browse.moreFor", { file: e.name })} items={itemsFor(e)} triggerClass="btn btn-ghost btn-sm btn-icon fm-more">
                         <Icon name="more-vertical" />

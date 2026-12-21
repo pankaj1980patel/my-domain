@@ -38,10 +38,11 @@ import { friendlyError } from "./words";
 import type { IconName, Tone } from "../components/Icon";
 import { t, type Key } from "../i18n";
 
-export type FeatureGroup = "screen" | "files" | "talk" | "media" | "find" | "automation" | "settings";
+export type FeatureGroup = "screen" | "files" | "camera" | "talk" | "media" | "find" | "automation" | "settings";
 export const GROUPS: { id: FeatureGroup; icon: IconName; label: Key }[] = [
   { id: "screen", icon: "screen", label: "feat.group.screen" },
   { id: "files", icon: "files", label: "feat.group.files" },
+  { id: "camera", icon: "camera", label: "feat.group.camera" },
   { id: "talk", icon: "chat", label: "feat.group.talk" },
   { id: "media", icon: "music", label: "feat.group.media" },
   { id: "find", icon: "locate", label: "feat.group.find" },
@@ -49,7 +50,7 @@ export const GROUPS: { id: FeatureGroup; icon: IconName; label: Key }[] = [
   { id: "settings", icon: "settings", label: "feat.group.settings" },
 ];
 /** The groups "All features" shows (settings features live in the header menu and Details drawer). */
-export const DIRECTORY_GROUPS: FeatureGroup[] = ["screen", "files", "automation", "talk", "media", "find"];
+export const DIRECTORY_GROUPS: FeatureGroup[] = ["screen", "files", "camera", "automation", "talk", "media", "find"];
 
 export type FeatureStateKind = "ok" | "offline" | "locked" | "permission" | "disabled" | "unsupported";
 export type FeatureFix = { label: string; run: () => unknown };
@@ -107,26 +108,26 @@ export const FEATURES: Feature[] = [
     offered: (n) => has(n, "screen") && st(n)?.screenNeeds !== "unsupported", go: () => ({ tab: "remote", tile: "screen" }), online: true, unlock: true, blocked: screenBlocked,
   },
   {
-    id: "camera", icon: "camera", tone: "cyan", group: "screen", keywords: "feat.kw.camera", interaction: "workspace", label: () => t("camera.title"),
-    offered: (n) => !!st(n)?.cameraView && android(n), go: () => ({ tab: "remote", tile: "camera" }), online: true, unlock: true,
+    id: "camera", icon: "camera", tone: "cyan", group: "camera", keywords: "feat.kw.camera", interaction: "workspace", label: () => t("camera.title"),
+    offered: (n) => !!st(n)?.cameraView && android(n), go: () => ({ tab: "camera", tile: "camera" }), online: true, unlock: true,
   },
   {
     id: "tv-remote", icon: "remote", tone: "violet", group: "screen", keywords: "feat.kw.tvRemote", interaction: "workspace", label: () => t("feat.a.tvRemote"),
-    offered: (n) => isTv(n) && has(n, "key"), go: () => ({ tab: "find", tile: "control" }), online: true, blocked: helperOff,
+    offered: (n) => isTv(n) && has(n, "key"), go: () => ({ tab: "remote", tile: "keys" }), online: true, blocked: helperOff,
   },
   {
     id: "keys", icon: "keyboard", tone: "violet", group: "screen", keywords: "feat.kw.keys", interaction: "workspace", label: () => t("control.group.keys"),
-    offered: (n) => has(n, "key") && !isTv(n), go: () => ({ tab: "find", tile: "control" }), online: true, unlock: true, blocked: helperOff,
+    offered: (n) => has(n, "key") && !isTv(n), go: () => ({ tab: "remote", tile: "keys" }), online: true, unlock: true, blocked: helperOff,
   },
   {
     id: "launch-app", icon: "apps", tone: "blue", group: "screen", keywords: "feat.kw.launchApp", interaction: "workspace", label: () => t("feat.a.launchApp"),
     offered: (n) => has(n, "launch"), go: () => ({ tab: "talk", tile: "notify" }), online: true, unlock: true,
   },
-  // Files & clipboard
+  // Files (the clipboard is under Screen & clipboard, the camera on Camera)
   { id: "send-file", icon: "send-file", tone: "blue", group: "files", keywords: "feat.kw.sendFile", interaction: "instant", label: () => t("quick.sendFile"), offered: () => true, run: quickSendFile },
   { id: "send-folder", icon: "send-folder", tone: "blue", group: "files", keywords: "feat.kw.sendFolder", interaction: "instant", label: () => t("feat.a.sendFolder"), offered: () => true, run: quickSendFolder },
-  { id: "send-clip", icon: "send-clip", tone: "cyan", group: "files", keywords: "feat.kw.clipboard", interaction: "instant", label: () => t("quick.sendClipboard"), offered: () => true, run: quickSendClipboard },
-  { id: "get-clip", icon: "get-clip", tone: "cyan", group: "files", keywords: "feat.kw.clipboard", interaction: "instant", label: () => t("quick.getClipboard"), offered: () => true, run: quickGetClipboard, online: true },
+  { id: "send-clip", icon: "send-clip", tone: "cyan", group: "screen", keywords: "feat.kw.clipboard", interaction: "instant", label: () => t("quick.sendClipboard"), offered: () => true, run: quickSendClipboard },
+  { id: "get-clip", icon: "get-clip", tone: "cyan", group: "screen", keywords: "feat.kw.clipboard", interaction: "instant", label: () => t("quick.getClipboard"), offered: () => true, run: quickGetClipboard, online: true },
   {
     id: "browse", icon: "folder-open", tone: "blue", group: "files", keywords: "feat.kw.browse", interaction: "workspace", label: () => t("browse.title"), offered: () => true,
     go: () => ({ tab: "files", tile: "browse" }), online: true, unlock: true,
@@ -135,8 +136,8 @@ export const FEATURES: Feature[] = [
   { id: "photos", icon: "image", tone: "violet", group: "files", keywords: "feat.kw.photos", interaction: "workspace", label: () => t("photos.title"), offered: (n) => has(n, "gallery"), go: () => ({ tab: "files", tile: "photos" }), online: true, unlock: true },
   { id: "sync", icon: "folder-sync", tone: "green", group: "files", keywords: "feat.kw.sync", interaction: "dialog", label: () => t("sync.title"), offered: () => true, go: () => ({ tab: "files", tile: "sync" }) },
   {
-    id: "insert", icon: "scan", tone: "amber", group: "files", keywords: "feat.kw.insert", interaction: "workspace", label: () => t("insert.title"),
-    offered: (n) => !!st(n)?.insertCapture && android(n), go: () => ({ tab: "files", tile: "insert" }), online: true, unlock: true,
+    id: "insert", icon: "scan", tone: "amber", group: "camera", keywords: "feat.kw.insert", interaction: "workspace", label: () => t("insert.title"),
+    offered: (n) => !!st(n)?.insertCapture && android(n), go: () => ({ tab: "camera", tile: "insert" }), online: true, unlock: true,
   },
   { id: "open-link", icon: "connect", tone: "cyan", group: "files", keywords: "feat.kw.link", interaction: "workspace", label: () => t("control.openLink"), offered: () => true, go: () => ({ tab: "find", tile: "open-link" }) },
   // Messages & calls
@@ -145,7 +146,7 @@ export const FEATURES: Feature[] = [
   {
     id: "call", icon: "call", tone: "green", group: "talk", keywords: "feat.kw.call", interaction: "drawer", panel: "dialpad", label: () => t("control.dial"),
     offered: (n) => has(n, "dial") || !!st(n)?.phoneData,
-    go: (n) => (st(n)?.phoneData ? { tab: "talk", tile: "phone-call" } : { tab: "find", tile: "control" }), online: true, unlock: true,
+    go: (n) => (st(n)?.phoneData ? { tab: "talk", tile: "phone-call" } : { tab: "talk", tile: "dial" }), online: true, unlock: true,
   },
   { id: "texts", icon: "sms", tone: "green", group: "talk", keywords: "feat.kw.texts", interaction: "workspace", label: () => t("feat.texts"), offered: (n) => !!st(n)?.phoneData, go: () => ({ tab: "talk", tile: "phone-sms" }), online: true, unlock: true },
   { id: "contacts", icon: "contact", tone: "green", group: "talk", keywords: "feat.kw.contacts", interaction: "workspace", label: () => t("feat.contacts"), offered: (n) => !!st(n)?.phoneData, go: () => ({ tab: "talk", tile: "phone-contacts" }), online: true, unlock: true },
@@ -157,7 +158,7 @@ export const FEATURES: Feature[] = [
   },
   { id: "phone-audio", icon: "mic", tone: "violet", group: "media", keywords: "feat.kw.phoneAudio", interaction: "workspace", label: () => t("phoneAudio.title"), offered: (n) => !!st(n)?.audioSource && android(n), go: () => ({ tab: "media", tile: "phone-audio" }), online: true },
   { id: "computer-audio", icon: "speaker", tone: "violet", group: "media", keywords: "feat.kw.computerAudio", interaction: "workspace", label: () => t("computerAudio.title"), offered: (n) => !!st(n)?.audioSink && android(n), go: () => ({ tab: "media", tile: "computer-audio" }), online: true },
-  // Find & power
+  // Find (ring, where it is, waking, locking)
   { id: "ring", icon: "ring", tone: "amber", group: "find", keywords: "feat.kw.ring", interaction: "instant", label: () => t("control.ring"), offered: () => true, run: quickRing },
   {
     id: "locate", icon: "find", tone: "violet", group: "find", keywords: "feat.kw.locate", interaction: "instant", label: () => t("quick.find"),
@@ -171,7 +172,7 @@ export const FEATURES: Feature[] = [
     disabled: (n) => (isOnlineNow(n) ? t("feat.a.alreadyOnline", { name: peerName(n) }) : undefined),
   },
   { id: "lock-screen", icon: "lock", tone: "red", group: "find", keywords: "feat.kw.lockScreen", interaction: "instant", label: () => t("feat.a.lockScreen"), offered: (n) => has(n, "lock") && !android(n), run: lockNow, online: true },
-  { id: "lost", icon: "lock", tone: "red", group: "find", keywords: "feat.kw.lost", interaction: "workspace", label: () => t("palette.lost"), offered: (n) => has(n, "lost") && android(n), go: () => ({ tab: "find", tile: "control" }), online: true },
+  { id: "lost", icon: "lock", tone: "red", group: "find", keywords: "feat.kw.lost", interaction: "workspace", label: () => t("palette.lost"), offered: (n) => has(n, "lost") && android(n), go: () => ({ tab: "overview" }), online: true },
   { id: "keep-awake", icon: "clock", tone: "amber", group: "find", keywords: "feat.kw.keepAwake", interaction: "workspace", label: () => t("keepAwake.label"), offered: (n) => has(n, "keep_awake"), go: () => ({ tab: "find", tile: "phone-settings" }), online: true },
   {
     id: "radios", icon: "wifi", tone: "blue", group: "find", keywords: "feat.kw.radios", interaction: "workspace", label: () => t("control.group.radios"),

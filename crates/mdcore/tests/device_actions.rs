@@ -48,6 +48,33 @@ fn a_device_reports_its_status() {
 }
 
 #[test]
+fn a_status_change_reaches_a_device_that_asked_without_it_asking_again() {
+    let (a, b) = pair("status-push");
+    b.engine.set_device_status(r#"{"locked":true}"#);
+    a.engine.request_status(&b.node_id()).unwrap();
+    a.sink
+        .wait_until(WAIT, |e| match e {
+            CoreEvent::DeviceStatus { status, .. } if status["locked"] == true => Some(()),
+            _ => None,
+        })
+        .expect("no first status");
+    // Unlocked on the phone: the computer hears it, unasked.
+    b.engine.set_device_status(r#"{"locked":false}"#);
+    a.sink
+        .wait_until(WAIT, |e| match e {
+            CoreEvent::DeviceStatus { from, status } if *from == b.node_id() && status["locked"] == false => Some(()),
+            _ => None,
+        })
+        .expect("the change wasn't pushed");
+    // The same status again is not sent again.
+    let before = a.sink.all().iter().filter(|e| matches!(e, CoreEvent::DeviceStatus { .. })).count();
+    b.engine.set_device_status(r#"{"locked":false}"#);
+    std::thread::sleep(Duration::from_millis(300));
+    let after = a.sink.all().iter().filter(|e| matches!(e, CoreEvent::DeviceStatus { .. })).count();
+    assert_eq!(before, after);
+}
+
+#[test]
 fn ring_reaches_the_device_once_and_is_not_shown_as_chat() {
     let (a, b) = pair("ring");
     a.engine.ring(&b.node_id()).unwrap();

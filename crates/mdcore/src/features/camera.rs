@@ -13,7 +13,8 @@
 //!   screen_frame { from, seq, data, source: "camera" }  phone → computer
 //!   camera_ctl   { from, op, on }                    computer → phone: "switch"
 //!                                                    camera, "torch" on/off,
-//!                                                    take a "photo"
+//!                                                    take a "photo", "zoom"
+//!                                                    a step in (on) or out
 //!
 //! - Only between devices that said `camera_view: 1` (in their status, or
 //!   in the `addr_update` every link starts with): an older phone would take
@@ -51,7 +52,8 @@ const VERSION: u64 = 1;
 /// The `source` of the screen messages that are about the camera.
 pub const SOURCE: &str = "camera";
 /// What a computer may ask a phone's camera to do (`camera_ctl`'s `op`).
-pub const OPS: &[&str] = &["switch", "torch", "photo"];
+/// "zoom": one step in (`on`) or out; an older phone ignores it.
+pub const OPS: &[&str] = &["switch", "torch", "photo", "zoom"];
 
 const OLD_PEER: &str = "this device's app is too old to show its camera: update it";
 
