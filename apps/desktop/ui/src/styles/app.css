@@ -2519,6 +2519,9 @@ input[type="checkbox"][role="switch"]:checked::after {
   filter: none !important;
   contain: none !important;
   will-change: auto !important;
+  /* An entrance animation of transform (the cards' fade-rise, kept with
+     fill-mode both) pins it to the card the same way. */
+  animation: none !important;
 }
 /* The search bar is drawn above the page: out of the way meanwhile. */
 main:has(.screen-stage-tall, .screen-stage-full) > .topbar {

@@ -1215,6 +1215,53 @@ function listen(args: Args): number {
   return id;
 }
 
+// --- a phone's screen (?screen=1): its picture on the media channel ----------
+
+let mediaChannel: number | undefined;
+let mediaIndex = 0;
+FIXTURES["media_stream_open"] = (a) => {
+  mediaChannel = (a.channel as { id: number }).id;
+  return null;
+};
+/** A phone-shaped picture (1080 x 2400), a bar at its top edge and its
+ *  bottom so a cut edge shows. */
+async function phoneJpeg(): Promise<Uint8Array> {
+  const c = new OffscreenCanvas(1080, 2400);
+  const g = c.getContext("2d")!;
+  const grad = g.createLinearGradient(0, 0, 0, 2400);
+  grad.addColorStop(0, "#3a4a8a");
+  grad.addColorStop(1, "#141a33");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 1080, 2400);
+  g.fillStyle = "#e04848";
+  g.fillRect(0, 0, 1080, 90);
+  g.fillRect(0, 2310, 1080, 90);
+  g.fillStyle = "#fff";
+  g.font = "bold 64px sans-serif";
+  g.fillText("TOP EDGE 12:30", 40, 66);
+  g.fillText("BOTTOM EDGE", 40, 2376);
+  const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.8 });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+function sendScreen(node: string, jpeg: Uint8Array) {
+  if (mediaChannel === undefined) return;
+  const from = new TextEncoder().encode(node);
+  const buf = new ArrayBuffer(10 + from.length + jpeg.length);
+  const v = new DataView(buf);
+  v.setUint8(0, 1);
+  v.setUint8(1, from.length);
+  v.setUint32(2, mediaIndex, true);
+  new Uint8Array(buf, 10, from.length).set(from);
+  new Uint8Array(buf, 10 + from.length).set(jpeg);
+  callbacks.get(mediaChannel)?.({ message: buf, index: mediaIndex++ });
+}
+for (const cmd of ["screen_watch", "screen_watch_with"]) {
+  FIXTURES[cmd] = (a) => {
+    if (a.on) void phoneJpeg().then((j) => [100, 600, 1500].forEach((ms) => later(() => sendScreen(String(a.nodeId), j), ms)));
+    return null;
+  };
+}
+
 // --- install -----------------------------------------------------------------
 
 async function invoke(cmd: string, args: Args = {}): Promise<unknown> {

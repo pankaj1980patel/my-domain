@@ -1991,6 +1991,8 @@ function ScreenTile(props: { node: string }) {
   const [landscape, setLandscape] = createSignal(false);
   // "Use the full height": the picture as tall as the page's visible area
   // (below the tools), kept between visits. [tallH]: that height, measured.
+  // Mock UI only: `?tall=1` (screenshots).
+  if (import.meta.env.MODE === "mock" && new URLSearchParams(location.search).has("tall")) localStorage.setItem("screen.tall", "1");
   const [tall, setTall] = createSignal(localStorage.getItem("screen.tall") === "1");
   const [tallH, setTallH] = createSignal(0);
   // It covers the page's whole area (top of the window to the bottom, the
@@ -2651,6 +2653,8 @@ function ScreenTile(props: { node: string }) {
       toast(friendlyError(err), "error");
     }
   };
+  // Mock UI only: `?screen=1` starts watching (screenshots).
+  if (import.meta.env.MODE === "mock" && new URLSearchParams(location.search).has("screen")) onMount(() => void start());
   // The phone stopped sharing (its screen went off, or Stop there): say
   // that at once, instead of "lost the picture" 8 s later.
   createEffect(
