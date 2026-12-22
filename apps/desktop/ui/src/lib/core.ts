@@ -81,6 +81,9 @@ export type DeviceStatus = {
   ringer?: string;
   /** Radios it reported, on or off: wifi, bluetooth, airplane, data, hotspot. */
   radios: Partial<Record<Radio, boolean>>;
+  /** Its paired Bluetooth devices (`bt_devices`): connect or disconnect
+   *  them from here (`bt_connect` / `bt_disconnect {id}`). */
+  btDevices: BtDevice[];
   /** Radios it switches with no tap on it (Accessibility or Shizuku). */
   radioDirect: Radio[];
   /** Its Wi-Fi network now, if connected. */
@@ -236,6 +239,19 @@ function locationOf(v: unknown): DeviceStatus["location"] {
 
 export const RADIOS = ["wifi", "bluetooth", "data", "hotspot", "location", "airplane"] as const;
 export type Radio = (typeof RADIOS)[number];
+
+/** A device paired with another of yours: `id` is its Bluetooth address;
+ *  `kind`: audio, phone, computer, input, wearable or other. */
+export type BtDevice = { id: string; name: string; kind: string; connected: boolean };
+
+function btDevicesOf(v: unknown): BtDevice[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((d) => {
+    const o = d as Record<string, unknown>;
+    if (typeof o?.id !== "string" || !o.id) return [];
+    return [{ id: o.id, name: typeof o.name === "string" && o.name ? o.name : o.id, kind: typeof o.kind === "string" ? o.kind : "other", connected: o.connected === true }];
+  });
+}
 
 /** The radios in a device's status (Wi-Fi is an object, mobile data is
  *  `mobile_data`). */
@@ -742,6 +758,7 @@ export async function startEvents(opts: { panel?: boolean } = {}) {
         muted: typeof status?.muted === "boolean" ? status.muted : undefined,
         ringer: typeof status?.ringer === "string" ? status.ringer : undefined,
         radios: radiosOf(status),
+        btDevices: btDevicesOf(status?.bt_devices),
         wifiSsid: typeof (status?.wifi as { ssid?: unknown })?.ssid === "string" ? (status.wifi as { ssid: string }).ssid : undefined,
         wifiNetworks: wifiNetworksOf(status?.wifi_networks),
         wifiScanNeeds: typeof status?.wifi_scan_needs === "string" ? status.wifi_scan_needs : undefined,

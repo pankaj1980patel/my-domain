@@ -69,6 +69,7 @@ object PhoneUnlock {
         helper.enterUnlock(kind, secret, dots) { ok ->
             note(if (ok) "unlocked" else "still locked")
             misses = if (ok) 0 else misses + 1
+            if (ok) stayAwake(ctx.applicationContext)
             Controls.onChange()
         }
         return true
@@ -98,6 +99,23 @@ object PhoneUnlock {
         runCatching {
             app.startActivity(Intent(app, UnlockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { note("can't wake: $it") }
+    }
+
+    /** Unlocked from a computer: keep the screen on for [AWAKE_MS], so it
+     *  can be used from there without going dark and locking again at
+     *  once; after that the phone's own screen timeout counts as usual
+     *  (ON_AFTER_RELEASE restarts it from the release). */
+    private const val AWAKE_MS = 60_000L
+    private fun stayAwake(app: Context) {
+        runCatching {
+            val pm = app.getSystemService(android.os.PowerManager::class.java)
+            @Suppress("DEPRECATION")
+            pm?.newWakeLock(
+                android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ON_AFTER_RELEASE,
+                "mydomain:unlocked",
+            )?.acquire(AWAKE_MS)
+            note("awake for ${AWAKE_MS / 1000}s")
+        }.onFailure { note("stay awake: $it") }
     }
 
     /** "1,2,5,8" → [1, 2, 5, 8]: 2 to 9 distinct dots, 1-9. */

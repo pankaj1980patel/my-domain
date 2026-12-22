@@ -492,3 +492,20 @@
   container-type: inline-size;
 }
 
+
+/* A device's paired Bluetooth devices (BtList): icon, name and state, and
+   Connect / Disconnect at the end of each row. */
+.bt-list { display: flex; flex-direction: column; gap: 2px; }
+.bt-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 0;
+  color: var(--text-2, var(--muted));
+}
+.bt-row.on { color: var(--accent); }
+.bt-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bt-name strong { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.bt-row .btn { flex: none; }
+.bt-row + .bt-row { border-top: 1px solid var(--border); }

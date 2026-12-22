@@ -21,6 +21,7 @@ mod activity;
 mod automations;
 mod away_lock;
 mod battery_log;
+mod bluetooth;
 mod calls;
 mod chat_history;
 mod clip_history;

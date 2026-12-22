@@ -679,6 +679,16 @@
     <string name="radio_turn_off_title">%1$s: turn off %2$s</string>
     <string name="radio_bt_prompt_title">Turn on Bluetooth</string>
     <string name="radio_body">Tap to open the switch.</string>
+    <string name="bt_title">Bluetooth</string>
+    <string name="bt_none">No paired devices there.</string>
+    <string name="bt_off_hint">Bluetooth is off there: turn it on to connect.</string>
+    <string name="bt_connected">Connected</string>
+    <string name="bt_not_connected">Not connected</string>
+    <string name="bt_connect">Connect</string>
+    <string name="bt_disconnect">Disconnect</string>
+    <string name="bt_connect_title">%1$s: connect %2$s</string>
+    <string name="bt_disconnect_title">%1$s: disconnect %2$s</string>
+    <string name="bt_body">Tap to open Bluetooth, then tap the device.</string>
     <string name="shizuku_title">Switch radios from your computers</string>
     <string name="shizuku_hint">With Shizuku, your computers can turn this phone\'s Wi-Fi, Bluetooth, mobile data and airplane mode on or off without you tapping here. Without it, the phone opens the switch for you.</string>
     <string name="shizuku_not_installed">Shizuku isn\'t installed.</string>

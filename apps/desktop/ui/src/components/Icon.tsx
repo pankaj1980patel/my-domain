@@ -57,6 +57,10 @@ import BatteryMediumIcon from "lucide-solid/icons/battery-medium";
 import BellIcon from "lucide-solid/icons/bell";
 import BellRingIcon from "lucide-solid/icons/bell-ring";
 import BluetoothIcon from "lucide-solid/icons/bluetooth";
+import HeadphonesIcon from "lucide-solid/icons/headphones";
+import Link2Icon from "lucide-solid/icons/link-2";
+import Unlink2Icon from "lucide-solid/icons/unlink-2";
+import WatchIcon from "lucide-solid/icons/watch";
 import BookmarkIcon from "lucide-solid/icons/bookmark";
 import CalendarClockIcon from "lucide-solid/icons/calendar-clock";
 import CameraIcon from "lucide-solid/icons/camera";
@@ -247,6 +251,10 @@ const ICONS = {
   health: HeartPulseIcon,
   wifi: WifiIcon,
   bluetooth: BluetoothIcon,
+  headphones: HeadphonesIcon,
+  link: Link2Icon,
+  unlink: Unlink2Icon,
+  watch: WatchIcon,
   clock: ClockIcon,
   "link-direct": ZapIcon,
   "link-relay": GlobeIcon,

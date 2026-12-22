@@ -85,6 +85,8 @@ data class DeviceStatus(
     val batteryTemp: Int? = null, val batteryHealth: String? = null,
     val wifiOn: Boolean? = null, val wifiConnected: Boolean? = null, val ssid: String? = null, val wifiSignal: Int? = null,
     val bluetooth: Boolean? = null,
+    /** Its paired Bluetooth devices (`bt_devices`), for connect/disconnect. */
+    val btDevices: List<BtDevice> = emptyList(),
     val ramFree: Long? = null, val ramTotal: Long? = null,
     /** Why a computer has no slide remote: "accessibility" (macOS
      *  permission), "xdotool" or "wtype" (tool to install). */
@@ -153,6 +155,11 @@ data class DeviceStatus(
     val audioBlocked: Boolean = false,
     val seenAt: Long = System.currentTimeMillis(),
 )
+
+/** A device paired with another of yours: [id] is its Bluetooth address
+ *  (sent back to connect or disconnect it); [kind]: audio, phone, computer,
+ *  input, wearable or other. */
+data class BtDevice(val id: String, val name: String, val kind: String, val connected: Boolean)
 
 /** A command a computer lets your devices run: only its [id] is sent. */
 data class RemoteCommand(val id: String, val name: String)
@@ -234,6 +241,13 @@ private fun parseDeviceStatus(st: JSONObject): DeviceStatus {
         ssid = st.optJSONObject("wifi")?.optString("ssid")?.ifEmpty { null },
         wifiSignal = st.optJSONObject("wifi")?.let { if (it.has("signal")) it.optInt("signal") else null },
         bluetooth = if (st.has("bluetooth")) st.optBoolean("bluetooth") else null,
+        btDevices = st.optJSONArray("bt_devices")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val d = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = d.optString("id").ifEmpty { return@mapNotNull null }
+                BtDevice(id, d.optString("name").ifEmpty { id }, d.optString("kind", "other"), d.optBoolean("connected"))
+            }
+        } ?: emptyList(),
         slidesNeeds = st.optString("slides_needs").ifEmpty { null },
         inputNeeds = st.optString("input_needs").ifEmpty { null },
         screenNeeds = st.optString("screen_needs").ifEmpty { null },

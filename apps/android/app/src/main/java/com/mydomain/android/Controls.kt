@@ -91,6 +91,8 @@ object Controls {
         if (torchId != null) put("flashlight")
         if (!volumeFixed) put("volume")
         put("media"); put("ringer"); put("launch"); put("search"); put("screen_control"); put("storage_access")
+        // Its paired Bluetooth devices, (dis)connected from a computer.
+        put("bt_connect"); put("bt_disconnect")
         if (hasPhone) put("dial")
         put("keep_awake")
         put("radio")
@@ -118,6 +120,7 @@ object Controls {
         val am = ctx.getSystemService(AudioManager::class.java)
         val o = JSONObject()
         Radios.state(ctx, o)
+        BtDevices.state(ctx, o)
         WifiNetworks.state(o)
         PhoneLocation.state(ctx, o)
         ScreenSettings.state(ctx, o)
@@ -295,6 +298,8 @@ object Controls {
                 "search" -> DeviceActions.search(ctx, fromName, args.optString("app"), args.optString("query"))
                 "keep_awake" -> DeviceActions.keepAwake(ctx, args.optInt("minutes", 0))
                 "radio" -> args.has("on") && Radios.set(ctx, fromName, args.optString("what"), args.optBoolean("on"))
+                "bt_connect" -> BtDevices.setConnected(ctx, fromName, args.optString("id"), true)
+                "bt_disconnect" -> BtDevices.setConnected(ctx, fromName, args.optString("id"), false)
                 // A viewer of this screen asks to control it (its "Control it").
                 "screen_control" -> ScreenShare.controlAsked(ctx, from)
                 // Another device's Files tab asks to browse all of this storage.

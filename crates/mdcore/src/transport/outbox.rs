@@ -111,6 +111,9 @@ fn max_age_of(text: &str) -> u64 {
                     | "brightness"
                     | "slides"
                     | "ringer"
+                    | "radio"
+                    | "bt_connect"
+                    | "bt_disconnect"
             )
         ),
         _ => false,

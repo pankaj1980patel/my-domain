@@ -130,6 +130,7 @@ class NetService : Service() {
         Controls.onChange = { serviceScope.launch { pushStatus() } }
         Controls.init(this)
         Radios.init(this)
+        BtDevices.init(this)
         ScreenSettings.init(this)
         WifiNetworks.init(this)
         // Lost mode survives a restart of the app: its screen comes back now
@@ -848,6 +849,7 @@ class NetService : Service() {
         ClipSync.onLocal = null
         for (l in listOf("default network", "battery", "clipboard")) ResourceLedger.release(ResourceBook.Kind.LISTENER, "NetService: $l")
         Radios.stop(this)
+        BtDevices.stop(this)
         WifiNetworks.stop(this)
         ScreenSettings.stop(this)
         netCallback?.let { runCatching { connectivityManager?.unregisterNetworkCallback(it) } }

@@ -77,6 +77,10 @@ fn actions(app: &AppHandle, status: &mut serde_json::Value) -> Vec<&'static str>
     if screen::can_lock() {
         actions.push("lock");
     }
+    // Its Bluetooth: on/off, and its paired devices to (dis)connect.
+    if crate::bluetooth::extend(status) {
+        actions.extend(["radio", "bt_connect", "bt_disconnect"]);
+    }
     // Searches open in the browser here (YouTube, Spotify's web player, the web).
     actions.push("search");
     status["search_apps"] = serde_json::json!(["youtube", "spotify", "web"]);
@@ -149,6 +153,31 @@ pub fn on_action(app: &AppHandle, from: &str, name: &str, args: &serde_json::Val
             _ => {}
         },
         "lock" => screen::lock(),
+        // Bluetooth: takes up to seconds, so off this thread; the status
+        // (with the new state) goes out when it's done.
+        "radio" | "bt_connect" | "bt_disconnect" => {
+            let what = args["what"].as_str().unwrap_or_default().to_string();
+            let on = args["on"].as_bool();
+            let id = args["id"].as_str().unwrap_or_default().to_string();
+            let name = name.to_string();
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let done = match name.as_str() {
+                    "radio" if what == "bluetooth" => match on {
+                        Some(on) => crate::bluetooth::set_power(on),
+                        None => Err("on or off?".into()),
+                    },
+                    "radio" => Err(format!("{what} can't be switched from another device here")),
+                    "bt_connect" => crate::bluetooth::set_connected(&id, true),
+                    _ => crate::bluetooth::set_connected(&id, false),
+                };
+                if let Err(why) = done {
+                    eprintln!("[bluetooth] {name}: {why}");
+                }
+                push_status(&app);
+            });
+            return;
+        }
         "search" => {
             let q = args["query"].as_str().unwrap_or_default();
             if let Some(url) = search_url(args["app"].as_str().unwrap_or_default(), q) {

@@ -16,7 +16,7 @@ if (typeof VideoDecoder !== "undefined") {
 /** This computer is a Mac (for swapping Command and Control). */
 const HERE_MAC = /mac/i.test(navigator.platform || navigator.userAgent);
 import DeviceArt, { frameOf } from "../components/DeviceArt";
-import { createEffect, createMemo, createRoot, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, For, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import { Portal } from "solid-js/web";
 import { topbarSlot } from "../lib/topbarSlot";
@@ -126,9 +126,9 @@ import { SwitchRow } from "../components/SettingRow";
  *  device offers isn't shown. */
 const TAB_IDS = ["overview", "talk", "files", "camera", "remote", "media", "settings"] as const;
 type DeviceTab = (typeof TAB_IDS)[number];
-/** "settings" isn't in the tab bar: it is Device settings, opened from the
- *  header's menu (with a way back to Overview). */
-const HIDDEN_TABS: DeviceTab[] = ["settings"];
+/** Tabs kept out of the tab bar (none now: Settings is the last tab, and
+ *  the header's menu still opens it). */
+const HIDDEN_TABS: DeviceTab[] = [];
 /** Tab ids from before the redesign (saved ones, links). Calls & texts
  *  ("phone") is its own tab again, beside Messages ("talk"). */
 const TAB_ALIAS: Record<string, DeviceTab> = { messages: "talk", phone: "talk", tools: "overview", find: "overview" };
@@ -409,7 +409,7 @@ const tileId = (id: string) => TILE_ALIAS[id] ?? id;
 const tabOfTile = (tile?: string): DeviceTab | undefined =>
   tile ? (TILES.find((d) => d.id === tileId(tile))?.tab as DeviceTab | undefined) : undefined;
 /** What the Phone settings card can hold. */
-const SETTING_ACTIONS = ["radio", "wifi", "volume", "mute", "media", "ringer", "flashlight", "screen_settings", "keep_awake"];
+const SETTING_ACTIONS = ["radio", "bt_connect", "wifi", "volume", "mute", "media", "ringer", "flashlight", "screen_settings", "keep_awake"];
 
 /** Merged tiles, one under the other. */
 function TileStack(props: { children: JSX.Element }) {
@@ -585,11 +585,12 @@ export default function Device(props: {
   const tabTiles = () =>
     shownTiles().filter((d) => inTab(d, current()) && (current() !== "talk" || onSub(d.id, talkSub())));
   // A tab whose features need the phone unlocked, while it's locked: the
-  // Unlock window (on opening the tab, and when the phone locks; closed,
-  // it stays closed until one of those happens again).
+  // Unlock window on opening the tab (you asked for it). Not when the phone
+  // locks meanwhile: that is the phone going to sleep, not a request, and
+  // the window would ask for Touch ID out of nowhere.
   createEffect(
-    on([() => props.node, current, () => phoneLocked(props.node)], ([node, tab, locked]) => {
-      if (locked && NEEDS_UNLOCK.includes(tab)) needUnlocked(node);
+    on([() => props.node, current], ([node, tab]) => {
+      if (untrack(() => phoneLocked(node)) && NEEDS_UNLOCK.includes(tab)) needUnlocked(node);
     }),
   );
   // Every tile of a tab is on the page at once (no row of sub-tabs). `sub`
@@ -900,15 +901,6 @@ export default function Device(props: {
             when={arranging()}
             fallback={
               <>
-                <Show when={current() === "settings"}>
-                  <div class="dc-settings-bar">
-                    <button class="btn btn-ghost btn-sm" onClick={() => choose("overview")}>
-                      <Icon name="arrow-left" size={14} />
-                      {t("dc.backOverview")}
-                    </button>
-                    <h2 class="dc-settings-title">{t("dc.deviceSettings")}</h2>
-                  </div>
-                </Show>
                 <Tabs
                   label={t("device.tabsLabel", { name: peerName(props.node) })}
                   idBase="device"
@@ -1947,28 +1939,44 @@ function ScreenTile(props: { node: string }) {
   let bannerTimer: ReturnType<typeof setTimeout> | undefined;
   const [fullOn, setFullOn] = createSignal(false);
   const full = fullOn;
-  // Full screen: the stage moves onto <body> meanwhile (a marker keeps its
-  // place), so no card around it (glass blur, a rising animation) can hold
-  // it inside the page; it goes back before the page changes it again.
+  // Full screen and "Use the full height": the stage moves onto <body>
+  // meanwhile (a marker keeps its place), so nothing on the page around it
+  // (a card's blur or rising animation, the tab's own box, the page's
+  // scroll) can hold it inside the page, cut it or draw over it; it goes
+  // back before the page changes it again.
   let stageHome: Comment | undefined;
-  const setFull = (on: boolean) => {
-    if (on && stage && !stageHome && stage.parentNode) {
+  let outside: HTMLDivElement | undefined;
+  const placeStage = (out: boolean) => {
+    if (out && stage && !stageHome && stage.parentNode) {
       stageHome = document.createComment("screen stage");
       stage.parentNode.insertBefore(stageHome, stage);
       document.body.appendChild(stage);
-    } else if (!on && stageHome) {
-      if (stage) stageHome.replaceWith(stage);
-      else stageHome.remove();
+      outside = stage;
+    } else if (!out && stageHome) {
+      // Back in its place; one the page has already let go of (watching
+      // stopped meanwhile) is dropped instead of coming back.
+      if (outside && stageHome.parentNode && outside === stage && watching()) stageHome.replaceWith(outside);
+      else outside?.remove();
+      stageHome.remove();
       stageHome = undefined;
+      outside = undefined;
     }
+  };
+  const tallOut = () => tall() && tallH() > 0 && watching();
+  const setFull = (on: boolean) => {
+    placeStage(on || tallOut());
     setFullOn(on);
   };
-  onCleanup(() => setFull(false));
+  onCleanup(() => {
+    setFullOn(false);
+    placeStage(false);
+  });
   /** Full screen's floating bar stays out (pinned) or slides away. */
   const [barPinned, setBarPinned] = createSignal(localStorage.getItem("screen.barPinned") === "1");
   createEffect(() => localStorage.setItem("screen.barPinned", barPinned() ? "1" : "0"));
   // "Control" (a phone's screen): kept per device between shares.
   const controlKey = `screen.control.${props.node}`;
+  if (import.meta.env.MODE === "mock" && new URLSearchParams(location.search).has("control")) localStorage.setItem(controlKey, "1");
   const [control, setControlNow] = createSignal(localStorage.getItem(controlKey) === "1");
   const setControl = (on: boolean) => {
     setControlNow(on);
@@ -2001,7 +2009,8 @@ function ScreenTile(props: { node: string }) {
   let tallObserver: ResizeObserver | undefined;
   const measureTall = () => {
     if (!stage) return;
-    const area = stage.closest("main") ?? document.documentElement;
+    // The stage may already be on <body>: the page's area is <main>.
+    const area = stage.closest("main") ?? document.querySelector<HTMLElement>("main.content") ?? document.documentElement;
     setTallLeft(Math.round(area.getBoundingClientRect().left));
     // Everything above and below the picture (tools, keys, a warning, the
     // stale note...), not just the tools: one left out pushed the picture
@@ -2012,6 +2021,11 @@ function ScreenTile(props: { node: string }) {
     }
     setTallH(Math.max(240, window.innerHeight - around - 32));
   };
+  // Full height on: out onto <body> (as full screen); off: back in its tile.
+  createEffect(() => {
+    const out = full() || tallOut();
+    placeStage(out);
+  });
   const toggleTall = () => {
     const on = !tall();
     setTall(on);
@@ -2550,6 +2564,16 @@ function ScreenTile(props: { node: string }) {
     pointer = undefined;
     placePointer();
   };
+  // The phone locks while its screen is watched: the watch ends (a lock
+  // screen is nothing to watch, and going on would keep asking to unlock).
+  createEffect(
+    on(
+      () => isPhone() && !!st()?.locked,
+      (locked, was) => {
+        if (locked && was === false && untrack(watching)) stop();
+      },
+    ),
+  );
   /** The picture as it is now, onto the clipboard (to paste anywhere). */
   const copyPicture = () => {
     if (!canvas) return;
@@ -3242,6 +3266,11 @@ function DeviceSettingsTile(props: { node: string }) {
           </Show>
         </Group>
       </Show>
+      <Show when={st() && has("bt_connect")}>
+        <Group icon="bluetooth" tone="blue" title={t("bt.title")}>
+          <BtList node={props.node} st={st()!} />
+        </Group>
+      </Show>
       <Show when={st() && (has("volume") || has("mute") || has("media") || has("ringer"))}>
         <Group icon="speaker" tone="green" title={t("control.group.sound")}>
           <SoundControls node={props.node} st={st()!} />
@@ -3678,6 +3707,70 @@ function RadioRow(props: { node: string; st: DeviceStatus }) {
         {props.st.radioDirect.length > 0 ? t("control.radioDirectHint") : t("control.radioPanelHint")}
       </p>
     </>
+  );
+}
+
+/** How long a connect or disconnect waits for the device's status to show
+ *  it (the device pushes its status when it changes). */
+const BT_WAIT_MS = 20_000;
+
+/** A device's paired Bluetooth devices: connected first, each with Connect
+ *  or Disconnect, spinning until its status says it changed. */
+function BtList(props: { node: string; st: DeviceStatus }) {
+  // Asked to change: id → wanted state.
+  const [waiting, setWaiting] = createSignal<Record<string, boolean>>({});
+  createEffect(() => {
+    const w = untrack(waiting);
+    const done = props.st.btDevices.filter((d) => w[d.id] === d.connected).map((d) => d.id);
+    if (done.length) setWaiting((m) => Object.fromEntries(Object.entries(m).filter(([id]) => !done.includes(id))));
+  });
+  const stopWaiting = (id: string, want: boolean) =>
+    setWaiting((m) => (m[id] === want ? Object.fromEntries(Object.entries(m).filter(([k]) => k !== id)) : m));
+  const list = () =>
+    [...props.st.btDevices].sort((a, b) => Number(b.connected) - Number(a.connected) || a.name.localeCompare(b.name));
+  const icon = (kind: string): IconName =>
+    kind === "audio" ? "headphones" : kind === "phone" ? "smartphone" : kind === "computer" ? "laptop" : kind === "input" ? "keyboard" : kind === "wearable" ? "watch" : "bluetooth";
+  const off = () => props.st.radios.bluetooth === false;
+  const toggle = (id: string, want: boolean) => {
+    setWaiting((m) => ({ ...m, [id]: want }));
+    runAction(props.node, want ? "bt_connect" : "bt_disconnect", { id }).catch((e) => {
+      stopWaiting(id, want);
+      toast(friendlyError(e), "error");
+    });
+    setTimeout(() => stopWaiting(id, want), BT_WAIT_MS);
+  };
+  return (
+    <div class="bt-list">
+      <Show when={props.st.btDevices.length === 0}>
+        <p class="ctl-note">{t("bt.none")}</p>
+      </Show>
+      <Show when={off() && props.st.btDevices.length > 0}>
+        <p class="ctl-note">{t("bt.offHint")}</p>
+      </Show>
+      <For each={list()}>
+        {(d) => (
+          <div class="bt-row" classList={{ on: d.connected }}>
+            <Icon name={icon(d.kind)} size={18} />
+            <div class="bt-name">
+              <strong>{d.name}</strong>
+              <span class="muted small">{t(d.connected ? "bt.connected" : "bt.notConnected")}</span>
+            </div>
+            <Show when={d.connected || !off()}>
+              <button
+                class="btn btn-ghost btn-sm"
+                classList={{ "is-busy": waiting()[d.id] !== undefined }}
+                disabled={waiting()[d.id] !== undefined}
+                aria-busy={waiting()[d.id] !== undefined}
+                onClick={() => toggle(d.id, !d.connected)}
+              >
+                <Icon name={d.connected ? "unlink" : "link"} size={16} />
+                {t(d.connected ? "bt.disconnect" : "bt.connect")}
+              </button>
+            </Show>
+          </div>
+        )}
+      </For>
+    </div>
   );
 }
 

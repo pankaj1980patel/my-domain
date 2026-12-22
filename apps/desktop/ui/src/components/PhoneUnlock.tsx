@@ -21,7 +21,10 @@ type Kind = "pin" | "pattern" | "password";
 /** Unlock: the phone is locked; what you enter goes to it once. With a
  *  fingerprint reader here it can be kept behind the fingerprint (after it
  *  worked once), and then one touch unlocks the phone. */
-export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
+/** [ask]: ask for Touch ID at once when one is kept (the Unlock window,
+ *  opened by you); the panel that shows on a page whenever the phone is
+ *  locked waits for its button. */
+export function PhoneUnlock(props: { node: string; onDone?: () => void; ask?: boolean }) {
   const [kept, { refetch }] = createResource(() => props.node, (n) => commands.unlockSaved(n));
   const [remember, setRemember] = createSignal(false);
   const reason = () => t("unlock.bioReason", { name: peerName(props.node) });
@@ -31,8 +34,10 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
   // now puts this one on that list, then `locked` is only watched. It gives
   // up after UNLOCK_WAIT_MS: by then the helper has tried and said so.
   const check = (keep?: { kind: Kind; secret: string }) => {
+    setPhase("unlocking");
     requestStatus(props.node).catch(() => {});
     const done = async () => {
+      setPhase(null);
       toast(t("unlock.done"), "ok");
       if (keep) {
         try {
@@ -49,6 +54,7 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
     createRoot((dispose) => {
       const timer = setTimeout(() => {
         dispose();
+        setPhase(null);
         toast(t("unlock.stillLocked"), "error");
       }, UNLOCK_WAIT_MS);
       createEffect(() => {
@@ -61,12 +67,12 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
   };
   const withFinger = async () => {
     setBusy(true);
+    setPhase("bio");
     try {
-      if (await unwrap(commands.unlockWithSaved(props.node, reason()))) {
-        toast(t("unlock.sent"), "ok");
-        check();
-      }
+      if (await unwrap(commands.unlockWithSaved(props.node, reason()))) check();
+      else setPhase(null);
     } catch (e) {
+      setPhase(null);
       toast(friendlyError(e), "error");
     } finally {
       setBusy(false);
@@ -74,9 +80,12 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
   };
   // One is kept: ask for the fingerprint as soon as this opens (once; the
   // button stays for another try, typing for when it won't do).
+  // Only with this window in front: a prompt over another app is a
+  // fingerprint request out of nowhere (the button is there for later).
   let asked = false;
   createEffect(() => {
-    if (asked || !kept()?.saved || busy()) return;
+    if (!props.ask || asked || !kept()?.saved || busy()) return;
+    if (document.hidden || !document.hasFocus()) return;
     asked = true;
     void withFinger();
   });
@@ -96,10 +105,14 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
   const [secret, setSecret] = createSignal("");
   const [dots, setDots] = createSignal<number[]>([]);
   const [busy, setBusy] = createSignal(false);
+  /** What's happening now, shown under the title: Touch ID is asking, or
+   *  it went to the phone and we wait for it to say it's unlocked. */
+  const [phase, setPhase] = createSignal<"bio" | "unlocking" | null>(null);
+  const working = () => busy() || phase() !== null;
 
   const ready = () => (kind() === "pattern" ? dots().length >= 4 : secret().length >= (kind() === "pin" ? 4 : 1));
   const send = async () => {
-    if (!ready() || busy()) return;
+    if (!ready() || working()) return;
     const value = kind() === "pattern" ? dots().join(",") : secret();
     const keep = remember() && kept()?.biometrics ? { kind: kind(), secret: value } : undefined;
     // Cleared at once: nothing stays on this side.
@@ -107,11 +120,12 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
     setDots([]);
     setBusy(true);
     try {
+      setPhase("unlocking");
       await runAction(props.node, "unlock", { kind: kind(), secret: value });
-      toast(t("unlock.sent"), "ok");
       // Did it work? Ask the phone how it is now (and keep it if it did).
       check(keep);
     } catch (e) {
+      setPhase(null);
       // A link or offline problem says so; anything else is the helper.
       const msg = String((e as Error)?.message ?? e);
       toast(/not connected|offline|no link|connecting|unreachable/i.test(msg) ? friendlyError(e) : t("unlock.failed"), "error");
@@ -126,9 +140,17 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
         <Icon name="lock" size={18} />
         <strong>{t("unlock.title")}</strong>
       </div>
+      <Show when={phase()}>
+        {(p) => (
+          <div class="row unlock-status" role="status" aria-live="polite">
+            <span class="unlock-spin" aria-hidden="true" />
+            {p() === "bio" ? t("unlock.askingBio", { bio: bioName() }) : t("unlock.unlocking", { name: peerName(props.node) })}
+          </div>
+        )}
+      </Show>
       <Show when={kept()?.saved}>
         <div class="row unlock-bio">
-          <button class="btn btn-primary" disabled={busy()} onClick={withFinger}>
+          <button class="btn btn-primary" classList={{ "is-busy": phase() !== null }} disabled={working()} onClick={withFinger}>
             <Icon name="fingerprint" />
             {t("unlock.withBio", { bio: bioName() })}
           </button>
@@ -160,7 +182,7 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
             maxLength={64}
             onInput={(e) => setSecret(kind() === "pin" ? e.currentTarget.value.replace(/\D/g, "") : e.currentTarget.value)}
           />
-          <button class="btn btn-primary btn-sm" type="submit" disabled={!ready() || busy()}>
+          <button class="btn btn-primary btn-sm" type="submit" classList={{ "is-busy": phase() === "unlocking" }} disabled={!ready() || working()}>
             <Icon name="unlock" />
             {t("unlock.go")}
           </button>
@@ -171,7 +193,7 @@ export function PhoneUnlock(props: { node: string; onDone?: () => void }) {
           <button class="btn btn-ghost btn-sm" disabled={dots().length === 0} onClick={() => setDots([])}>
             {t("unlock.clear")}
           </button>
-          <button class="btn btn-primary btn-sm" disabled={!ready() || busy()} onClick={send}>
+          <button class="btn btn-primary btn-sm" classList={{ "is-busy": phase() === "unlocking" }} disabled={!ready() || working()} onClick={send}>
             <Icon name="unlock" />
             {t("unlock.go")}
           </button>
@@ -349,7 +371,7 @@ export function UnlockDialog() {
               }}
             >
               <p class="muted small">{t("unlock.needed", { name: peerName(n()) })}</p>
-              <PhoneUnlock node={n()} onDone={closeUnlock} />
+              <PhoneUnlock node={n()} onDone={closeUnlock} ask />
               <div class="row unlock-dialog-foot">
                 <button class="btn btn-ghost btn-sm" onClick={closeUnlock}>
                   {t("unlock.close")}

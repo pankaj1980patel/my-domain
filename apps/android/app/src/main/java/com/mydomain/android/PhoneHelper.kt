@@ -111,6 +111,58 @@ class PhoneHelper : AccessibilityService() {
 
     /** Open [panel], tap the switch for radio [what] so it's [on], check,
      *  close. [done] gets whether it worked (on the main thread). */
+    /**
+     * Connect or disconnect paired device [name] in Bluetooth settings
+     * ([settings]): a tap on its row, and on the "Disconnect" / OK that some
+     * phones ask first; then back once [connected] says it changed. Only
+     * ever taps in Settings, and only that device's row or that question.
+     */
+    fun tapBtDevice(name: String, on: Boolean, settings: Intent, connected: () -> Boolean, done: (Boolean) -> Unit) {
+        markUse()
+        main.post {
+            if (runCatching { startActivity(settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure) {
+                done(false)
+                return@post
+            }
+            val start = System.currentTimeMillis()
+            var tapped = false
+            var confirmed = false
+            val step = object : Runnable {
+                override fun run() {
+                    if (connected() == on) {
+                        main.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, CLOSE_DELAY_MS)
+                        done(true)
+                        return
+                    }
+                    if (System.currentTimeMillis() - start > BT_TIMEOUT_MS) {
+                        Log.w(TAG, "bluetooth $name: row not found or no change; left open")
+                        done(false)
+                        return
+                    }
+                    val root = rootInActiveWindow?.takeIf { isSettings(it.packageName) }
+                    if (root != null) {
+                        if (!tapped) {
+                            val row = findText(root, name)
+                            if (row != null) {
+                                tapped = clickable(row)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                                Log.i(TAG, "bluetooth $name: row tapped=$tapped")
+                            }
+                        } else if (!on && !confirmed) {
+                            // "Disconnect <name>?" — its button.
+                            val yes = findButton(root, DISCONNECT_WORDS)
+                            if (yes != null) {
+                                confirmed = clickable(yes)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                                Log.i(TAG, "bluetooth $name: confirmed=$confirmed (\"${yes.text ?: ""}\")")
+                            }
+                        }
+                    }
+                    main.postDelayed(this, STEP_MS)
+                }
+            }
+            main.postDelayed(step, FIRST_LOOK_MS)
+        }
+    }
+
     fun switchRadio(what: String, on: Boolean, panel: Intent, done: (Boolean) -> Unit) {
         markUse()
         main.post {
@@ -619,6 +671,44 @@ class PhoneHelper : AccessibilityService() {
             switches.firstOrNull { says(ownText(it)) }?.let { return it }
             switches.firstOrNull { says(rowText(it)) }?.let { return it }
             return if (what == "wifi" || what == "bluetooth" || what == "location") switches.firstOrNull() else null
+        }
+
+        private const val BT_TIMEOUT_MS = 15_000L
+
+        /** A confirm button for disconnecting (English, then the usual OK). */
+        private val DISCONNECT_WORDS = listOf("disconnect", "ok", "yes")
+
+        /** The node whose own text is exactly [text] (a device's row). */
+        fun findText(root: AccessibilityNodeInfo, text: String): AccessibilityNodeInfo? {
+            val want = text.trim().lowercase()
+            fun walk(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+                if (n.text?.toString()?.trim()?.lowercase() == want) return n
+                for (i in 0 until n.childCount) n.getChild(i)?.let { c -> walk(c)?.let { return it } }
+                return null
+            }
+            return walk(root)
+        }
+
+        /** A button whose text is one of [words], in that order of preference.
+         *  Some makers' buttons (vivo's) are plain text in a clickable box:
+         *  text with a clickable parent counts too, but never a dialog's
+         *  title ("Disconnect" over "Disconnect"). */
+        fun findButton(root: AccessibilityNodeInfo, words: List<String>): AccessibilityNodeInfo? {
+            val found = mutableListOf<AccessibilityNodeInfo>()
+            fun pressable(n: AccessibilityNodeInfo): Boolean {
+                if (n.isClickable || n.className?.contains("Button") == true) return true
+                if (n.viewIdResourceName?.endsWith("alertTitle") == true) return false
+                var p = n.parent
+                repeat(2) { if (p?.isClickable == true) return true; p = p?.parent }
+                return false
+            }
+            fun walk(n: AccessibilityNodeInfo) {
+                val t = n.text?.toString()?.trim()?.lowercase()
+                if (t != null && t in words && pressable(n)) found += n
+                for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it) }
+            }
+            walk(root)
+            return words.firstNotNullOfOrNull { w -> found.firstOrNull { it.text?.toString()?.trim()?.lowercase() == w } }
         }
 
         /** Settings, or a maker's own Settings app. */

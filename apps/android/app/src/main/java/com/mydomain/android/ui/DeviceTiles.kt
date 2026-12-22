@@ -129,6 +129,10 @@ internal fun deviceTiles(node: String, name: String, foundMessage: Long?, foundC
         st?.let { ScreenPowerTile(node, it) }
     },
     PageTile("control-open", R.string.ctl_group_open) { OpenOnTile(node, name) },
+    // Its Bluetooth: on/off and its paired devices to (dis)connect.
+    PageTile("bluetooth", R.string.bt_title, available = { st -> st != null && "bt_connect" in st.actions }) { st ->
+        st?.let { BluetoothTile(node, it) }
+    },
     // What it said about itself: battery, storage, memory, processor, uptime.
     PageTile("info", R.string.dev_card_info, available = { st -> st != null && hasInfo(st) }) { st ->
         st?.let { InfoTile(node, name, it) }

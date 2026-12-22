@@ -91,7 +91,13 @@ const STATUS: Record<string, Record<string, unknown>> = {
     platform: "android",
     battery: 76,
     charging: false,
-    actions: ["flashlight", "volume", "media", "ringer", "launch", "search", "dial", "keep_awake", "radio", "wifi", "locate", "key", "screen", "gallery", "screen_settings", "lost", "unlock", "storage_access"],
+    actions: ["flashlight", "volume", "media", "ringer", "launch", "search", "dial", "keep_awake", "radio", "wifi", "locate", "key", "screen", "gallery", "screen_settings", "lost", "unlock", "storage_access", "bt_connect", "bt_disconnect"],
+    bt_devices: [
+      { id: "aa:bb:cc:00:00:01", name: "Rockerz 551ANC", kind: "audio", connected: true },
+      { id: "aa:bb:cc:00:00:02", name: "Airdopes Progear", kind: "audio", connected: false },
+      { id: "aa:bb:cc:00:00:03", name: "Pankajs MacBook Pro", kind: "computer", connected: false },
+      { id: "aa:bb:cc:00:00:04", name: "Fire-Boltt Ninja", kind: "wearable", connected: false },
+    ],
     torch: false,
     phone_data: true,
     volume: 40,
@@ -114,7 +120,8 @@ const STATUS: Record<string, Record<string, unknown>> = {
     // ?locked=1 shows the phone locked (the header's lock, the Unlock window).
     locked: new URLSearchParams(location.search).get("locked") === "1",
     screen_send: true,
-    screen_control: false,
+    // ?control=1: the phone lets this computer control its screen.
+    screen_control: new URLSearchParams(location.search).has("control"),
     audio_source: true,
     audio_sink: true,
     camera_view: 1,
@@ -1257,7 +1264,10 @@ function sendScreen(node: string, jpeg: Uint8Array) {
 }
 for (const cmd of ["screen_watch", "screen_watch_with"]) {
   FIXTURES[cmd] = (a) => {
-    if (a.on) void phoneJpeg().then((j) => [100, 600, 1500].forEach((ms) => later(() => sendScreen(String(a.nodeId), j), ms)));
+    if (!a.on) return null;
+    // ?live=1: frames keep coming (15 a second), like a real phone.
+    if (new URLSearchParams(location.search).has("live")) void phoneJpeg().then((j) => setInterval(() => sendScreen(String(a.nodeId), j), 66));
+    else void phoneJpeg().then((j) => [100, 600, 1500].forEach((ms) => later(() => sendScreen(String(a.nodeId), j), ms)));
     return null;
   };
 }
