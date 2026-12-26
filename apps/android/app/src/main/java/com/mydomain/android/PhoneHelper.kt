@@ -527,6 +527,82 @@ class PhoneHelper : AccessibilityService() {
         return touch(r.exactCenterX(), r.exactCenterY(), r.exactCenterX(), r.exactCenterY(), 60)
     }
 
+    /** The text box that has focus now (editable), or null. */
+    private fun focusedField(): AccessibilityNodeInfo? =
+        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+
+    /** What [field] holds, less its hint (an empty box reports its hint as text). */
+    private fun fieldText(field: AccessibilityNodeInfo): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && field.isShowingHintText) return ""
+        return field.text?.toString() ?: ""
+    }
+
+    /** Put [text] in [field] with the cursor at [cursor]. */
+    private fun setField(field: AccessibilityNodeInfo, text: String, cursor: Int): Boolean {
+        val set = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, set)) return false
+        val at = cursor.coerceIn(0, text.length)
+        val sel = Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, at)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, at)
+        }
+        field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
+        return true
+    }
+
+    /** The cursor (or selection) in [field], within [len]. */
+    private fun selection(field: AccessibilityNodeInfo, len: Int): Pair<Int, Int> {
+        val a = field.textSelectionStart.takeIf { it in 0..len } ?: len
+        val b = field.textSelectionEnd.takeIf { it in 0..len } ?: a
+        return minOf(a, b) to maxOf(a, b)
+    }
+
+    /** Type [text] at the cursor of the focused box (a computer's keyboard
+     *  while it controls this screen); false if no box has focus. */
+    fun typeText(text: String): Boolean {
+        markUse()
+        val field = focusedField() ?: return false
+        val now = fieldText(field)
+        val (a, b) = selection(field, now.length)
+        return setField(field, now.substring(0, a) + text + now.substring(b), a + text.length)
+    }
+
+    /** A computer's key while it controls this screen: Backspace and Enter
+     *  in the focused box, Esc is Back, arrows move about (Android 13+) or
+     *  the cursor. */
+    fun editKey(key: String): Boolean {
+        markUse()
+        val field = focusedField()
+        when (key) {
+            "esc" -> return performGlobalAction(GLOBAL_ACTION_BACK)
+            "backspace" -> {
+                field ?: return false
+                val now = fieldText(field)
+                val (a, b) = selection(field, now.length)
+                if (a == b && a == 0) return true
+                val from = if (a == b) now.offsetByCodePoints(a, -1) else a
+                return setField(field, now.substring(0, from) + now.substring(b), from)
+            }
+            "enter" -> {
+                if (field != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                ) return true
+                return if (Build.VERSION.SDK_INT >= 33) performGlobalAction(20) else false
+            }
+            "left", "right" -> if (field != null) {
+                val now = fieldText(field)
+                val (a, b) = selection(field, now.length)
+                val at = if (key == "left") (if (a == b) maxOf(0, a - 1) else a) else (if (a == b) minOf(now.length, b + 1) else b)
+                val sel = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, at)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, at)
+                }
+                return field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
+            }
+        }
+        return press("dpad_$key")
+    }
+
     /** Press a phone key; false if [key] is unknown or it didn't work. */
     fun press(key: String): Boolean {
         markUse()

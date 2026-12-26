@@ -31,6 +31,8 @@ export default function Overview(props: {
   find?: JSX.Element;
 }) {
   const st = () => state.status[props.node];
+  /** Its status came and has no battery level: it has none (a TV, a desktop). */
+  const noBattery = () => !!st() && st()!.battery == null;
   const s = () => linkStateOf(props.node);
   const live = () => s() === "direct" || s() === "relay";
 
@@ -82,7 +84,9 @@ export default function Overview(props: {
               </div>
             }
           >
-            <div class="dc-cells">
+            {/* A device with no battery (a TV, a desktop) sends none: no Battery cell. */}
+            <div class={`dc-cells${noBattery() ? " dc-cells-3" : ""}`}>
+              <Show when={!noBattery()}>
               <Cell
                 icon="battery"
                 tone={st()?.battery != null ? batteryTone(st()!.battery!) : undefined}
@@ -91,6 +95,7 @@ export default function Overview(props: {
                 label={t("info.battery")}
                 sub={st()?.battery == null ? t("dash.notMeasured") : st()?.charging ? t("dash.charging") : undefined}
               />
+              </Show>
               <Cell
                 icon="storage"
                 tone="violet"

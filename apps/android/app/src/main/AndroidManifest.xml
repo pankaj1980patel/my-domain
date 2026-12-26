@@ -328,18 +328,23 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <!-- Your computers see this screen: Android's prompt, then the sharing. -->
+        <!-- Wakes the screen for an unlock typed on a computer (PhoneUnlock.kt).
+             Its own task, so the app doesn't come forward after the unlock. -->
         <activity
             android:name=".UnlockActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <!-- Wakes the screen for an unlock typed on a computer (PhoneUnlock.kt). -->
+        <!-- Your computers see this screen: Android's prompt, then the sharing
+             (ScreenShare.kt). Its own task (taskAffinity ""), so the app
+             itself doesn't come forward behind the prompt. -->
         <activity
             android:name=".ScreenConsentActivity"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- A computer not allowed to see this screen asked (PeerPerms.kt):
              Allow once / Always / Don't allow. -->
@@ -347,6 +352,7 @@
             android:name=".PermissionAskActivity"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service
             android:name=".ScreenShareService"

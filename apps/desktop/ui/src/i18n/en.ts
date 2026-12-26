@@ -312,6 +312,10 @@ export const en = {
   "screen.shotFailed": "Couldn't copy the picture.",
   "screen.fullLabel": "Full screen",
   "screen.pictureLabel": "Picture",
+  "phoneScreen.keysHintMac":
+    "Click the picture, then type. Right-click Back, middle-click Home · ⌘H Home, ⌘B Back, ⌘S Recent apps, ⌘N Notifications, ⌘↑ ⌘↓ Volume, ⌘V paste · Shift+Esc gives the keyboard back.",
+  "phoneScreen.keysHint":
+    "Click the picture, then type. Right-click Back, middle-click Home · Ctrl+H Home, Ctrl+B Back, Ctrl+S Recent apps, Ctrl+N Notifications, Ctrl+↑ Ctrl+↓ Volume, Ctrl+V paste · Shift+Esc gives the keyboard back.",
   "screen.controlHint": "Click the picture to use your mouse and keyboard there (shortcuts too). Shift+Esc gives the keyboard back.",
   "media.title": "Now playing",
   "media.nothing": "Nothing is playing on {device}.",

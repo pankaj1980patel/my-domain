@@ -229,6 +229,12 @@ object ScreenShare {
         for (i in 0 until events.length()) {
             val e = events.optJSONObject(i) ?: continue
             val kind = e.optString("kind")
+            // The computer's keyboard: typed text and a few keys, into
+            // whatever has focus here.
+            if (kind == "text" || kind == "key") {
+                if (!typeOn(helper, kind, e)) Log.w(TAG, "$kind not played")
+                continue
+            }
             if (kind != "tap" && kind != "swipe") continue
             val from0 = ScreenTouch.toScreen(e.optInt("x"), e.optInt("y"), fw, fh, real.first, real.second) ?: continue
             val to = if (kind == "swipe") {
@@ -252,6 +258,37 @@ object ScreenShare {
     }
 
     private const val TAP_MS = 50L
+
+    /** Android key codes for the computer's keys (`KeyEvent.KEYCODE_*`). */
+    private val KEY_CODES = mapOf(
+        "enter" to 66, "backspace" to 67, "esc" to 4,
+        "left" to 21, "right" to 22, "up" to 19, "down" to 20,
+    )
+
+    /** Play a typed [e] (`text` or `key`): through Shizuku's `input` when it
+     *  runs (any app, the real keys), else the Accessibility helper (text
+     *  into the focused box; Esc is Back, arrows move about). */
+    private fun typeOn(helper: PhoneHelper?, kind: String, e: org.json.JSONObject): Boolean {
+        if (kind == "text") {
+            val text = e.optString("text").take(500)
+            if (text.isEmpty()) return false
+            // `input text` takes plain ASCII only (a space as %s); anything
+            // else goes through the helper.
+            if (Privileged.ready() && text.all { it.code in 0x20..0x7E }) {
+                val arg = text.replace(" ", "%s")
+                touchShell.execute { Privileged.run("input", "text", arg) }
+                return true
+            }
+            return helper?.typeText(text) ?: false
+        }
+        val key = e.optString("key")
+        val code = KEY_CODES[key] ?: return false
+        if (Privileged.ready()) {
+            touchShell.execute { Privileged.run("input", "keyevent", code.toString()) }
+            return true
+        }
+        return helper?.editKey(key) ?: false
+    }
 
     /** [from], watching this screen, pressed "Control it". A TV (no
      *  notification shade to flip "Allow control" in; its owner already let

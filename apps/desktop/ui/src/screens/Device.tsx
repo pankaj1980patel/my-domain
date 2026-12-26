@@ -2275,7 +2275,123 @@ function ScreenTile(props: { node: string }) {
       ...mods.reverse().map((c) => ({ kind: "key_code", code: c, down: false })),
     ]);
   };
+  // A phone or TV under control, the way scrcpy does it: typing goes into
+  // its focused box (as text, so any layout works), Backspace, Enter, Esc
+  // (Back) and the arrows as keys, and ⌘ (Ctrl elsewhere) shortcuts for its
+  // buttons: H Home, B Back, S recent apps, N notifications, ↑ ↓ volume,
+  // V pastes this computer's clipboard there.
+  let pasted = false;
+  const phoneKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing || e.key === "Dead" || e.key === "Process") return;
+    const mod = HERE_MAC ? e.metaKey : e.ctrlKey;
+    if (mod && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === "v") {
+        // The paste event brings the text (no prompt); if this window has
+        // none to give, ask for the clipboard directly.
+        pasted = false;
+        setTimeout(() => {
+          if (pasted) return;
+          navigator.clipboard?.readText().then(pasteText, () => {});
+        }, 150);
+        return;
+      }
+      const btn: Record<string, string> = { h: "home", b: "back", s: "recents", n: "notifications" };
+      if (btn[k]) {
+        e.preventDefault();
+        runAction(props.node, "key", { key: btn[k] }).catch((err) => toast(friendlyError(err), "error"));
+        return;
+      }
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        runAction(props.node, "volume", { step: e.key === "ArrowUp" ? 1 : -1 }).catch(() => {});
+        return;
+      }
+      // Other shortcuts stay this window's (⌘W, ⌘Q, ⌘Tab...).
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) return;
+    const keys: Record<string, string> = {
+      Enter: "enter", NumpadEnter: "enter", Backspace: "backspace", Escape: "esc",
+      ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
+    };
+    // Shift+Esc lets go of the keyboard (and leaves full screen), as for a computer.
+    if (e.code === "Escape" && e.shiftKey) {
+      e.preventDefault();
+      if (full()) exitFull();
+      else canvas?.blur();
+      keysHere = false;
+      return;
+    }
+    const key = keys[e.code];
+    if (key) {
+      e.preventDefault();
+      send([{ kind: "key", key }]);
+      return;
+    }
+    if (e.key.length === 1) {
+      e.preventDefault();
+      typed += e.key;
+      // Typed fast, letters go together (one message, in order).
+      typedTimer ??= setTimeout(flushTyped, 30);
+    }
+  };
+  let typed = "";
+  let typedTimer: ReturnType<typeof setTimeout> | undefined;
+  const flushTyped = () => {
+    typedTimer = undefined;
+    const text = typed;
+    typed = "";
+    if (text) send([{ kind: "text", text }]);
+  };
+  const pasteText = (text: string) => {
+    pasted = true;
+    const clean = text.replace(/\r\n?/g, "\n");
+    if (!clean) return;
+    // Lines as text with Enter between them; the core takes 500 characters an event.
+    const events: object[] = [];
+    clean.split("\n").forEach((line, i) => {
+      if (i) events.push({ kind: "key", key: "enter" });
+      for (let at = 0; at < line.length; at += 500) events.push({ kind: "text", text: line.slice(at, at + 500) });
+    });
+    send(events.slice(0, 64));
+  };
+  const phonePaste = (e: ClipboardEvent) => {
+    if (!phoneControl()) return;
+    e.preventDefault();
+    pasteText(e.clipboardData?.getData("text/plain") ?? "");
+  };
+
+  // Under control, the TV or phone has the keyboard from the start (no
+  // click on the picture first), and keeps it while you use the buttons
+  // around it; a text box here keeps its own typing, and Shift+Esc lets go.
+  let keysHere = true;
+  createEffect(
+    on(phoneControl, (on) => {
+      if (!on) return;
+      keysHere = true;
+      queueMicrotask(() => canvas?.focus({ preventScroll: true }));
+    }),
+  );
+  const editable = (el: Element | null) =>
+    !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement).isContentEditable);
+  const pageKeyDown = (e: KeyboardEvent) => {
+    if (!phoneControl() || !keysHere || e.defaultPrevented) return;
+    const at = document.activeElement;
+    // The picture's own handler has it; text boxes and open dialogs keep theirs.
+    if (at === canvas || editable(at) || at?.closest("dialog, [role=dialog]")) return;
+    // A focused button keeps Enter, Space and Tab (it's what pressing it means).
+    if (at instanceof HTMLButtonElement && (e.key === "Enter" || e.key === " " || e.key === "Tab")) return;
+    phoneKeyDown(e);
+  };
+  window.addEventListener("keydown", pageKeyDown);
+  onCleanup(() => window.removeEventListener("keydown", pageKeyDown));
+
   const keyDown = (e: KeyboardEvent) => {
+    if (phoneControl()) {
+      keysHere = true;
+      return phoneKeyDown(e);
+    }
     if (!controls()) return;
     const media = MEDIA[e.code];
     if (media) {
@@ -2350,6 +2466,8 @@ function ScreenTile(props: { node: string }) {
     if (!phoneControl() || e.button !== 0 || (spaceHeld && zoom() > 1)) return;
     e.preventDefault();
     const el = e.currentTarget as HTMLCanvasElement;
+    // It takes the keyboard from here on (typing goes to the phone).
+    el.focus({ preventScroll: true });
     el.setPointerCapture(e.pointerId);
     press = { x: spot(e.offsetX, el.clientWidth), y: spot(e.offsetY, el.clientHeight), at: performance.now() };
   };
@@ -3050,12 +3168,33 @@ function ScreenTile(props: { node: string }) {
             }}
             // Taking input, it passes keys through to the other computer
             // (application); otherwise it's a picture with a name.
-            role={controls() ? "application" : "img"}
-            aria-label={t(controls() ? "a11y.screenOf" : "a11y.screenView", { name: peerName(props.node) })}
-            aria-describedby={controls() ? `screen-hint-${props.node}` : undefined}
-            tabIndex={controls() ? 0 : undefined}
+            role={controls() || phoneControl() ? "application" : "img"}
+            aria-label={t(controls() || phoneControl() ? "a11y.screenOf" : "a11y.screenView", { name: peerName(props.node) })}
+            aria-describedby={controls() || phoneControl() ? `screen-hint-${props.node}` : undefined}
+            tabIndex={controls() || phoneControl() ? 0 : undefined}
             onClick={(e) => clickAt(e, "left")}
-            onContextMenu={(e) => clickAt(e, "right")}
+            onContextMenu={(e) => {
+              // A phone or TV (as scrcpy): right-click is Back.
+              if (phoneControl()) {
+                e.preventDefault();
+                phoneKey("back");
+                return;
+              }
+              clickAt(e, "right");
+            }}
+            onAuxClick={(e) => {
+              if (!phoneControl()) return;
+              // …the middle button is Home (unless it pans a zoomed picture),
+              // a mouse's side Back button is Back.
+              if (e.button === 1 && zoom() <= 1) {
+                e.preventDefault();
+                phoneKey("home");
+              } else if (e.button === 3) {
+                e.preventDefault();
+                phoneKey("back");
+              }
+            }}
+            onPaste={phonePaste}
             onWheel={wheel}
             onKeyDown={keyDown}
             onKeyUp={keyUp}
@@ -3117,6 +3256,12 @@ function ScreenTile(props: { node: string }) {
           <p class="muted small screen-hint" id={`screen-hint-${props.node}`}>
             <Icon name="keyboard" size={16} />
             <span>{t("screen.controlHint")}</span>
+          </p>
+        </Show>
+        <Show when={phoneControl()}>
+          <p class="muted small screen-hint" id={`screen-hint-${props.node}`}>
+            <Icon name="keyboard" size={16} />
+            <span>{t(HERE_MAC ? "phoneScreen.keysHintMac" : "phoneScreen.keysHint")}</span>
           </p>
         </Show>
         <Show when={isPhone() && st()?.screenSend}>

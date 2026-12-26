@@ -518,3 +518,10 @@
 .bt-name strong { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .bt-row .btn { flex: none; }
 .bt-row + .bt-row { border-top: 1px solid var(--border); }
+
+/* No battery (a TV, a desktop): three cells across. */
+@media (min-width: 1101px) {
+  .dc-cells.dc-cells-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

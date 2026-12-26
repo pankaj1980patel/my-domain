@@ -318,7 +318,8 @@ private fun IdentityStrip(node: String, name: String, linked: Boolean) {
 }
 
 /** One card, four cells with dividers: battery, storage, memory, latency
- *  (rings; "–" for what it didn't say, so the card never changes shape). */
+ *  (rings; "–" for what it didn't say yet). A device with no battery gets
+ *  three. */
 @Composable
 private fun MetricsCard(node: String, st: DeviceStatus?) {
     val battery = st?.battery
@@ -328,11 +329,15 @@ private fun MetricsCard(node: String, st: DeviceStatus?) {
     val lowBattery = battery != null && battery <= 20 && st?.charging != true
     SoftCard(padding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-            MetricCell(
-                R.string.dp_battery, battery?.let { it / 100f }, if (lowBattery) T.warning else T.success,
-                battery?.let { stringResource(R.string.dev_percent, it) }, Modifier.weight(1f),
-            )
-            MetricDivider()
+            // Its status came without a battery level: it has none (a TV, a
+            // desktop), so no Battery cell.
+            if (st == null || battery != null) {
+                MetricCell(
+                    R.string.dp_battery, battery?.let { it / 100f }, if (lowBattery) T.warning else T.success,
+                    battery?.let { stringResource(R.string.dev_percent, it) }, Modifier.weight(1f),
+                )
+                MetricDivider()
+            }
             MetricCell(
                 R.string.dp_storage, storage, T.blue,
                 storage?.let { stringResource(R.string.dev_percent, (it * 100).toInt()) }, Modifier.weight(1f),
