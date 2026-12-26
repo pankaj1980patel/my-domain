@@ -1509,6 +1509,7 @@
     <string name="settings_backup_will_change">Will change</string>
     <string name="settings_backup_same">Same as now</string>
     <string name="settings_backup_unknown_devices">Names devices that aren’t yours here yet: %1$s</string>
+    <string name="settings_backup_sensitive">Turns on sharing or turns off a protection. Tick to restore it.</string>
     <string name="settings_backup_not_yours">%1$s: that device isn’t one of yours here</string>
     <string name="settings_backup_apply">Restore</string>
     <string name="settings_backup_restored">Settings restored</string>

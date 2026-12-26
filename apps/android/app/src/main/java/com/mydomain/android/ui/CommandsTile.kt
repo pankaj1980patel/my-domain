@@ -31,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import com.mydomain.android.ui.tv.tvScrollable
 
 /** How often to ask for the result while one runs. */
 private const val POLL_MS = 1500L
@@ -116,6 +117,7 @@ private fun RunResult(r: LastRun) {
         r.code != null -> stringResource(R.string.run_exit_code, r.name, r.code)
         else -> stringResource(R.string.run_stopped, r.name)
     }
+    val scroll = rememberScrollState()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             line, Modifier.announce(), style = MaterialTheme.typography.labelMedium,
@@ -130,7 +132,8 @@ private fun RunResult(r: LastRun) {
                 .fillMaxWidth()
                 .heightIn(max = 200.dp)
                 .background(T.surface2, MaterialTheme.shapes.small)
-                .verticalScroll(rememberScrollState())
+                .tvScrollable(scroll)
+                .verticalScroll(scroll)
                 .padding(8.dp),
         )
     }

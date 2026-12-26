@@ -17,7 +17,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -46,12 +45,17 @@ import com.mydomain.android.core.MdBlock
 import com.mydomain.android.core.MdInline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import com.mydomain.android.ui.tv.tvReadStop
 
 /** The phone's Help topics: the repo's docs/help, copied into the assets
  *  (assets/help) at build time, parsed once. */
 object HelpTopics {
     @Volatile
     private var cache: List<HelpTopic>? = null
+
+    /** What [load] read before, if it did: no empty first frame (which would lose the scroll position). */
+    fun cached(): List<HelpTopic>? = cache
 
     /** This app's topics (android), in order; empty if none could be read. */
     fun load(ctx: Context): List<HelpTopic> = cache ?: run {
@@ -73,43 +77,45 @@ object HelpTopics {
 @Composable
 fun HelpScreen(topic: String?, onTopic: (String?) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
-    val topics by produceState<List<HelpTopic>?>(null) {
+    val topics by produceState(HelpTopics.cached()) {
         value = withContext(Dispatchers.IO) { HelpTopics.load(ctx) }
     }
     var query by rememberSaveable { mutableStateOf("") }
-    val scroll = rememberScrollState()
     val all = topics
     val current = all?.firstOrNull { it.id == topic }
-    // A new topic (or back to the list) starts at the top.
-    LaunchedEffect(current?.id) { scroll.scrollTo(0) }
+    // The list and each topic keep their own place: coming back lands there.
+    val places = rememberSaveableStateHolder()
+    places.SaveableStateProvider(topic ?: "") {
+        val scroll = rememberScrollState()
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (current != null) onTopic(null) else onBack() }) {
-                LIcon(R.drawable.ic_lucide_arrow_left, T.text, 24.dp, stringResource(R.string.back))
+        Column(
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { if (current != null) onTopic(null) else onBack() }) {
+                    LIcon(R.drawable.ic_lucide_arrow_left, T.text, 24.dp, stringResource(R.string.back))
+                }
+                Text(
+                    current?.title ?: stringResource(R.string.help_title), Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall, color = T.text,
+                )
             }
-            Text(
-                current?.title ?: stringResource(R.string.help_title), Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall, color = T.text,
-            )
-        }
-        when {
-            all == null -> {}
-            all.isEmpty() -> Muted(stringResource(R.string.help_missing))
-            current != null -> Tile {
-                HelpBlocks(current.blocks, all.map { it.id }.toSet()) { onTopic(it) }
-            }
-            else -> {
-                Muted(stringResource(R.string.help_hint))
-                Field(query, { query = it }, stringResource(R.string.help_search))
-                val shown = HelpMarkdown.search(all, query)
-                if (shown.isEmpty()) Muted(stringResource(R.string.help_none, query.trim()))
-                shown.forEach { t ->
-                    Tile(title = t.title, onClick = { onTopic(t.id) }) {
-                        summary(t)?.let { Muted(it) }
+            when {
+                all == null -> {}
+                all.isEmpty() -> Muted(stringResource(R.string.help_missing))
+                current != null -> Tile {
+                    HelpBlocks(current.blocks, all.map { it.id }.toSet()) { onTopic(it) }
+                }
+                else -> {
+                    Muted(stringResource(R.string.help_hint))
+                    Field(query, { query = it }, stringResource(R.string.help_search))
+                    val shown = HelpMarkdown.search(all, query)
+                    if (shown.isEmpty()) Muted(stringResource(R.string.help_none, query.trim()))
+                    shown.forEach { t ->
+                        Tile(title = t.title, onClick = { onTopic(t.id) }) {
+                            summary(t)?.let { Muted(it) }
+                        }
                     }
                 }
             }
@@ -130,25 +136,37 @@ private fun HelpBlocks(blocks: List<MdBlock>, known: Set<String>, onTopic: (Stri
     val code = T.surface2
     fun annotated(nodes: List<MdInline>): AnnotatedString =
         buildAnnotatedString { appendInlines(nodes, link, code, known, onTopic) }
+    // On a TV the D-pad stops at each block, to read down; a block with a
+    // link is reached through the link.
+    @Composable
+    fun stop(text: AnnotatedString): Modifier =
+        if (text.hasLinkAnnotations(0, text.length)) Modifier else Modifier.tvReadStop()
     blocks.forEach { b ->
         when (b) {
-            is MdBlock.Heading -> Text(
-                annotated(b.inlines),
-                Modifier.padding(top = 6.dp).semantics { heading() },
-                style = if (b.level <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                color = T.text,
-            )
-            is MdBlock.Para -> Text(annotated(b.inlines), style = MaterialTheme.typography.bodyMedium, color = T.text)
+            is MdBlock.Heading -> {
+                val text = annotated(b.inlines)
+                Text(
+                    text,
+                    Modifier.padding(top = 6.dp).then(stop(text)).semantics { heading() },
+                    style = if (b.level <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+                    color = T.text,
+                )
+            }
+            is MdBlock.Para -> {
+                val text = annotated(b.inlines)
+                Text(text, stop(text), style = MaterialTheme.typography.bodyMedium, color = T.text)
+            }
             is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 b.items.forEachIndexed { i, item ->
-                    Row {
+                    val text = annotated(item)
+                    Row(stop(text)) {
                         // TalkBack reads the item, not "bullet"; numbers stay.
                         Text(
                             if (b.ordered) "${i + 1}." else "•",
                             Modifier.width(22.dp).then(if (b.ordered) Modifier else Modifier.clearAndSetSemantics {}),
                             style = MaterialTheme.typography.bodyMedium, color = T.text2,
                         )
-                        Text(annotated(item), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = T.text)
+                        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = T.text)
                     }
                 }
             }

@@ -8,6 +8,14 @@
 import type { Component } from "solid-js";
 import type { LucideProps } from "lucide-solid";
 import ActivityIcon from "lucide-solid/icons/activity";
+import ChevronUpIcon from "lucide-solid/icons/chevron-up";
+import ChevronLeftIcon from "lucide-solid/icons/chevron-left";
+import MenuIcon from "lucide-solid/icons/menu";
+import RewindIcon from "lucide-solid/icons/rewind";
+import FastForwardIcon from "lucide-solid/icons/fast-forward";
+import TvIcon from "lucide-solid/icons/tv";
+import MinusIcon from "lucide-solid/icons/minus";
+import HouseIcon from "lucide-solid/icons/house";
 import CoffeeIcon from "lucide-solid/icons/coffee";
 import WifiOffIcon from "lucide-solid/icons/wifi-off";
 import BluetoothConnectedIcon from "lucide-solid/icons/bluetooth-connected";
@@ -274,6 +282,14 @@ const ICONS = {
   "link-offline": CircleOffIcon,
   "chevron-down": ChevronDownIcon,
   "chevron-right": ChevronRightIcon,
+  "chevron-up": ChevronUpIcon,
+  "chevron-left": ChevronLeftIcon,
+  menu: MenuIcon,
+  rewind: RewindIcon,
+  "fast-forward": FastForwardIcon,
+  tv: TvIcon,
+  minus: MinusIcon,
+  house: HouseIcon,
   "ok": CircleCheckIcon,
   "no": CircleXIcon,
   "cpu": CpuIcon,

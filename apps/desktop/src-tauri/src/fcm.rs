@@ -25,7 +25,7 @@
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -335,6 +335,8 @@ fn run(
     // Reuse a persisted registration if we have one; otherwise register fresh.
     let (token, android_id, security_token) = match load_creds(&creds_path) {
         Some(creds) => {
+            // Saved by an older build as readable by others.
+            let _ = crate::owner_only(&creds_path);
             client.android_id = creds.android_id;
             client.security_token = creds.security_token;
             client.gcm_token = Some(creds.gcm_token);
@@ -396,7 +398,9 @@ fn run(
     );
     *token_cell.lock().unwrap() = Some(token);
     if let Some(engine) = app.try_state::<Eng>() {
-        let _ = engine.refresh_from_server();
+        if engine.refresh_from_server().is_ok() {
+            check_token(&app, &engine, &token_cell);
+        }
     }
 
     // Listen until superseded; reconnect with a fixed backoff on any drop.
@@ -432,8 +436,28 @@ fn run(
     }
 }
 
+/// A saved token can die unnoticed (FCM drops it, the server then forgets it,
+/// and this computer would publish the dead one again): one test push per run
+/// finds out. Once only, so a token that is refused anew can't loop.
+fn check_token(app: &AppHandle, engine: &Eng, token_cell: &Arc<Mutex<Option<String>>>) {
+    static CHECKED: AtomicBool = AtomicBool::new(false);
+    if CHECKED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    match engine.fcm_selftest() {
+        Err(e) if e.to_string().contains("token invalid") => {
+            reregister(app.clone(), token_cell.clone())
+        }
+        Err(e) => eprintln!("[fcm] couldn't test the token: {e}"),
+        Ok(_) => {}
+    }
+}
+
 /// Client heartbeat cadence, so an idle connection isn't silently dropped.
 const HEARTBEAT: Duration = Duration::from_secs(5 * 60);
+/// The server answers a login or a ping well within this; silence means the
+/// socket is dead (a network change or sleep can leave it half open).
+const ACK_WAIT: Duration = Duration::from_secs(30);
 
 /// One MTalk session. The crate's `start_listening` blocks in a socket read
 /// with no timeout, so a superseded receiver could only notice once the
@@ -472,6 +496,8 @@ fn listen(
     let mut frames = Frames::default();
     let mut buf = [0u8; 16 * 1024];
     let mut last_beat = Instant::now();
+    // Since when the login or a ping has had no answer (any bytes are one).
+    let mut unanswered = Some(Instant::now());
     loop {
         if !GENERATION.is_current(generation) {
             let _ = tls.shutdown();
@@ -480,10 +506,17 @@ fn listen(
         if last_beat.elapsed() >= HEARTBEAT {
             send(&mut tls, &[K_HEARTBEAT_PING_TAG, 0])?;
             last_beat = Instant::now();
+            unanswered.get_or_insert(last_beat);
+        }
+        if unanswered.is_some_and(|t| t.elapsed() >= ACK_WAIT) {
+            return Err("no answer from the server".into());
         }
         match tls.read(&mut buf) {
             Ok(0) => return Err("connection closed by peer".into()),
-            Ok(n) => frames.push(&buf[..n]),
+            Ok(n) => {
+                unanswered = None;
+                frames.push(&buf[..n]);
+            }
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => continue,
             Err(e) => return Err(e.to_string()),
         }
@@ -605,7 +638,10 @@ fn load_creds(path: &Path) -> Option<Creds> {
 
 fn save_creds(path: &Path, creds: &Creds) {
     if let Ok(bytes) = serde_json::to_vec_pretty(creds) {
-        let _ = std::fs::write(path, bytes);
+        // Keys and tokens: for this user only.
+        if let Err(e) = std::fs::write(path, bytes).and_then(|()| crate::owner_only(path)) {
+            eprintln!("[fcm] couldn't save the registration: {e}");
+        }
     }
 }
 

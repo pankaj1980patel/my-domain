@@ -142,7 +142,7 @@ fun ActivityScreen(onTransfers: () -> Unit, onOpen: (ActivityRow) -> Unit, state
         // Transfers live in More → Files & transfers; here only while some run.
         val active = activeTransfers
         if (active > 0) {
-            item {
+            item(key = "transfers") {
                 SoftCard(padding = PaddingValues(4.dp)) {
                     NavRow(
                         R.drawable.ic_lucide_arrow_left_right, Hues.files,
@@ -152,7 +152,7 @@ fun ActivityScreen(onTransfers: () -> Unit, onOpen: (ActivityRow) -> Unit, state
                 }
             }
         }
-        item {
+        item(key = "search") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     text, { text = it; pages = 1 },
@@ -227,7 +227,7 @@ fun ActivityScreen(onTransfers: () -> Unit, onOpen: (ActivityRow) -> Unit, state
             }
         }
         ActivityLog.clearedAt()?.let { at ->
-            item {
+            item(key = "note") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Muted(
                         stringResource(R.string.activity_cleared_since, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))),
@@ -238,7 +238,7 @@ fun ActivityScreen(onTransfers: () -> Unit, onOpen: (ActivityRow) -> Unit, state
             }
         }
         if (page.items.isEmpty()) {
-            item {
+            item(key = "empty") {
                 if (filtered) Muted(stringResource(R.string.activity_no_match), Modifier.padding(vertical = 8.dp).announce())
                 else EmptyState(stringResource(R.string.activity_empty_title), stringResource(R.string.activity_empty_body))
             }
@@ -248,7 +248,7 @@ fun ActivityScreen(onTransfers: () -> Unit, onOpen: (ActivityRow) -> Unit, state
             items(rows, key = { it.id }) { a -> ActivityRowView(ctx, a, onOpen, last = a === rows.last()) }
         }
         if (page.more) {
-            item { GhostButton(stringResource(R.string.activity_load_more), { pages++ }, Modifier.fillMaxWidth()) }
+            item(key = "more") { GhostButton(stringResource(R.string.activity_load_more), { pages++ }, Modifier.fillMaxWidth()) }
         }
     }
 

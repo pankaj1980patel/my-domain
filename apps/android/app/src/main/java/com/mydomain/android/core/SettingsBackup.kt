@@ -50,6 +50,31 @@ object SettingsBackup {
         "device_labels" to Pref("device_labels", Type.STRING),
     )
 
+    /** A switch whose [risky] position lets something out of this phone or
+     *  drops a protection; [default] is what a missing key means. */
+    private class Risk(val risky: Boolean, val default: Boolean)
+
+    private val RISKY = mapOf(
+        "clip_sync" to Risk(risky = true, default = false),
+        "share_codes" to Risk(risky = true, default = false),
+        "share_location" to Risk(risky = true, default = false),
+        "camera_keep_locked" to Risk(risky = true, default = false),
+        "automation_apps" to Risk(risky = true, default = false),
+        "share_wallpaper" to Risk(risky = true, default = true),
+        "clip_hide_concealed" to Risk(risky = false, default = true),
+        "touchpad_secure" to Risk(risky = false, default = true),
+    )
+
+    /** Whether restoring section [id] would move a switch from its safe
+     *  position in [cur] to its risky one in [then]. */
+    private fun exposes(id: String, then: Map<String, Any?>, cur: Map<String, Any?>): Boolean = when (id) {
+        "preferences" -> RISKY.any { (key, r) ->
+            (then[key] ?: r.default) == r.risky && (cur[key] ?: r.default) != r.risky
+        }
+        "photo_backup" -> then["enabled"] == true && cur["enabled"] != true
+        else -> false
+    }
+
     /** Every section, in the order a restore lists them. */
     val SECTIONS = listOf(
         "appearance", "preferences", "sharing", "automations", "device_labels",
@@ -240,6 +265,8 @@ object SettingsBackup {
         val unknownDevices: List<String>,
         /** Ticked to start with. */
         val on: Boolean,
+        /** It would turn on sharing or turn off a protection. */
+        val sensitive: Boolean = false,
     ) {
         val changed get() = keys.isNotEmpty()
     }
@@ -269,8 +296,10 @@ object SettingsBackup {
             (cur.keys + then.keys).filter { cur[it] != then[it] }
         }
         val unknown = unknownDevices(Json.write(then), b.devices, known)
-        // Automations run things: the user ticks them on purpose.
-        SectionPreview(id, keys, unknown, unknown.isEmpty() && id != "automations")
+        // Automations run things, and some switches share more: the user
+        // ticks those on purpose.
+        val sensitive = exposes(id, then, cur)
+        SectionPreview(id, keys, unknown, unknown.isEmpty() && id != "automations" && !sensitive, sensitive)
     }
 
     /** The "md" preferences restoring [chosen] of [b] writes: key -> value,

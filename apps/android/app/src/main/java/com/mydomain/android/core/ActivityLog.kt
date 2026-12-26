@@ -112,6 +112,16 @@ object ActivityLog {
         changed()
     }
 
+    /** The account signed out: what was noted of it goes, in memory and on
+     *  storage (the kinds hidden stay). Written at once, so a kill can't
+     *  bring it back. Main thread. */
+    fun wipe() {
+        if (Core.sample) return
+        rec = ActivityRecord(hidden = rec.hidden)
+        version++
+        write()
+    }
+
     /** One page of the timeline from what the phone keeps now (main thread). */
     fun page(q: ActivityQuery): ActivityPage {
         val known = Core.peers.map { it.nodeId }.toSet()
@@ -136,18 +146,23 @@ object ActivityLog {
         savePending = true
         main.postDelayed({
             savePending = false
-            val f = file ?: return@postDelayed
-            val json = rec.encode()
-            io.execute {
-                runCatching {
-                    val tmp = File(f.path + ".tmp")
-                    tmp.writeText(json)
-                    if (!tmp.renameTo(f)) {
-                        f.delete()
-                        tmp.renameTo(f)
-                    }
+            write()
+        }, SAVE_DELAY_MS)
+    }
+
+    /** Save the record as it is now (main thread; written off it). */
+    private fun write() {
+        val f = file ?: return
+        val json = rec.encode()
+        io.execute {
+            runCatching {
+                val tmp = File(f.path + ".tmp")
+                tmp.writeText(json)
+                if (!tmp.renameTo(f)) {
+                    f.delete()
+                    tmp.renameTo(f)
                 }
             }
-        }, SAVE_DELAY_MS)
+        }
     }
 }

@@ -29,8 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,11 +40,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mydomain.android.R
+import com.mydomain.android.core.AppScope
 import com.mydomain.android.core.ClipPrivacy
 import com.mydomain.android.core.Core
 import com.mydomain.android.core.JoinLinks
 import com.mydomain.android.core.friendlyError
 import com.mydomain.android.ffi.generateKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 const val DEFAULT_SERVER = "https://panther1980.dpdns.org"
@@ -58,6 +58,28 @@ private enum class SignInMode { Choose, Join, Create, Password }
  *  ([NewAccountKeyDialog]); in memory only, never written anywhere. */
 object NewAccountKey {
     var shown by mutableStateOf<String?>(null)
+}
+
+/** The sign-in or join under way, and why the last one failed. It runs in
+ *  the app's scope, not the screen's: the core is ready (and the screen
+ *  gone) before the call returns, and a cancelled call looked like a failed
+ *  one, which threw away a new account's key. */
+private object SigningIn {
+    var busy by mutableStateOf(false)
+    var error by mutableStateOf("")
+
+    fun run(work: suspend () -> Unit) {
+        busy = true; error = ""
+        AppScope.scope.launch(Dispatchers.Main) {
+            try {
+                work()
+            } catch (e: Exception) {
+                error = friendlyError(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
 }
 
 /** Welcome / sign in. Two big choices: "I already use it on another
@@ -78,9 +100,8 @@ fun SignInScreen(prefs: SharedPreferences) {
     var pass by rememberSaveable { mutableStateOf("") }
     var key by rememberSaveable { mutableStateOf("") }
     var advanced by rememberSaveable { mutableStateOf(false) }
-    // Not kept over a rotation: the sign-in under way is this screen's.
-    var busy by remember { mutableStateOf(false) }
-    var error by rememberSaveable { mutableStateOf("") }
+    val busy = SigningIn.busy
+    var error by SigningIn::error
     var code by rememberSaveable { mutableStateOf("") }
     val ctx = LocalContext.current
     // "Scan QR code": a join link read by the camera, then asked about
@@ -90,7 +111,6 @@ fun SignInScreen(prefs: SharedPreferences) {
     ) { r ->
         r.data?.getStringExtra(com.mydomain.android.QrScanActivity.EXTRA_TEXT)?.let { Core.pendingJoin = it }
     }
-    val scope = rememberCoroutineScope()
     val missing = stringResource(R.string.signin_missing_fields)
     val missingNew = stringResource(R.string.signin_missing_user_pass)
     val missingCode = stringResource(R.string.signin_join_missing)
@@ -107,17 +127,13 @@ fun SignInScreen(prefs: SharedPreferences) {
     val go = { m: SignInMode -> mode = m; error = "" }
 
     fun joinWith(codeOrLink: String) {
-        busy = true; error = ""
-        scope.launch {
+        val url = server.trim().ifEmpty { DEFAULT_SERVER }
+        SigningIn.run {
             try {
-                val url = server.trim().ifEmpty { DEFAULT_SERVER }
                 Core.joinAccount(url, codeOrLink)
                 val s = Core.session
                 prefs.edit().putString("server", s?.serverUrl ?: url).putString("user", s?.username ?: "").apply()
-            } catch (e: Exception) {
-                error = friendlyError(e)
             } finally {
-                busy = false
                 Core.pendingJoin = null
             }
         }
@@ -142,21 +158,20 @@ fun SignInScreen(prefs: SharedPreferences) {
         // key encrypts the same way however it was made.
         val made = create && key.isBlank()
         val deviceKey = if (made) generateKey() else key.trim()
-        busy = true; error = ""
-        scope.launch {
+        val url = server.trim().ifEmpty { DEFAULT_SERVER }
+        val name = user.trim()
+        val password = pass
+        SigningIn.run {
+            // Shown as soon as the app opens (before the sign-in returns,
+            // the app may already be on screen).
+            if (made) NewAccountKey.shown = deviceKey
             try {
-                val url = server.trim().ifEmpty { DEFAULT_SERVER }
-                // Shown as soon as the app opens (before the sign-in returns,
-                // the app may already be on screen).
-                if (made) NewAccountKey.shown = deviceKey
-                Core.signIn(url, user.trim(), pass, deviceKey, create)
-                prefs.edit().putString("server", url).putString("user", user.trim()).apply()
+                Core.signIn(url, name, password, deviceKey, create)
             } catch (e: Exception) {
                 if (made) NewAccountKey.shown = null
-                error = friendlyError(e)
-            } finally {
-                busy = false
+                throw e
             }
+            prefs.edit().putString("server", url).putString("user", name).apply()
         }
     }
 

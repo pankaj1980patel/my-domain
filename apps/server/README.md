@@ -26,7 +26,7 @@ cargo run                # listens on http://127.0.0.1:8080 (PORT / BIND to over
 | POST | `/auth/register` | — | `{username,password,invite?}` → `{token,username}` (`invite` when `REGISTRATION=invite`; 403 when closed) |
 | POST | `/auth/login` | — | `{username,password}` → `{token,username}` |
 | POST | `/auth/verify` | — | `{username,password}` → 200/401 (confirm password for a settings change) |
-| POST | `/auth/logout` | JWT | → 204; this session's token stops working (its relay socket is closed) |
+| POST | `/auth/logout` | JWT | → 204; this session's token stops working (its relay socket is closed, its device leaves the registry) |
 | POST | `/auth/logout_all` | JWT | → 204; every session of the account stops working |
 | POST | `/auth/password` | JWT | `{password,new_password}` → `{token,username}`; signs out every session, the caller gets a new token; a wrong current password is 403 (401 = this session is signed out) |
 | GET  | `/auth/sessions` | JWT | → `[{id,name,node_id,created,last_seen,current}]`, this session first (times in seconds since the epoch) |
@@ -114,6 +114,14 @@ numbers only, anything else keeps the default) and restart.
 | `PAIR_FAILS_GLOBAL` | 120 | Wrong codes a minute server-wide past which each address's allowance halves (soft; nobody is blocked by it) |
 | `PAIR_CODE_LOCK_AFTER` | 1000 | Wrong codes tried while a pairing is live before its 6-digit code stops working (the QR still works) |
 | `RELAY_BYTES_PER_SEC` | 4 MiB | Relay bandwidth per account (senders over it are slowed, not dropped) |
+| `RELAY_BYTES_PER_DAY` | 20 GiB | Relay volume per account in 24 h; past it, slowed to 256 KiB/s (counted in memory) |
+
+Also fixed: the relay queues at most 16 MiB per device, 32 MiB per account and 256 MiB in all, and
+holds at most 128 sockets that haven't signed in (16 per address). Chosen pairing codes: 5 a minute per
+account, 10 per address; past 120 a minute server-wide only an account's first is taken.
+
+Signing out (`logout`, a revoked session, `logout_all`, a password change) removes the signed-out
+devices, and their FCM tokens, from the registry; they are back when they sign in and register.
 
 Fixed caps: request bodies 4 KiB on `/auth/*`, 8 KiB on `/pair/*`, 16 KiB on `/devices/*`, 32 KiB on
 `/signal` (its `data` at most 16 KiB); device fields as in `devices.rs` (`MAX_*`). `JWT_SECRET` should be

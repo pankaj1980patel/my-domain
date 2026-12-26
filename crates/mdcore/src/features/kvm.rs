@@ -508,11 +508,10 @@ fn clip_to_send<P: Platform>(ctx: &NetCtx<P>) -> Option<String> {
         return None;
     }
     let clip = ctx.platform.clipboard()?;
-    if clip.keep_private() {
-        return None;
-    }
-    clip.get()
-        .filter(|t| !t.trim().is_empty() && t.len() <= MAX_CLIP)
+    let text = clip
+        .get()
+        .filter(|t| !t.trim().is_empty() && t.len() <= MAX_CLIP)?;
+    (!super::clipboard::is_private(ctx, clip, &text)).then_some(text)
 }
 
 /// Text that followed the pointer here.
@@ -632,6 +631,8 @@ pub fn leave<P: Platform>(ctx: &NetCtx<P>, edge: Side, pos: u16) -> bool {
             _ => return false,
         }
     };
+    // The session is over: an "allow once" is used up (as in `end`).
+    super::perms::session_ended(ctx, Perm::Kvm, &node);
     let mut msg = json!({
         "type": "kvm_leave",
         "from": me(ctx),

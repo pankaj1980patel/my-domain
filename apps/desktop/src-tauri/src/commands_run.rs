@@ -174,8 +174,11 @@ fn shell(line: &str) -> Command {
 
 #[cfg(windows)]
 fn shell(line: &str) -> Command {
+    use std::os::windows::process::CommandExt;
     let mut cmd = Command::new("cmd");
-    cmd.arg("/C").arg(line);
+    // As typed: Rust's own quoting escapes quotes in a way cmd doesn't read.
+    // With /S, cmd drops just these outer quotes.
+    cmd.raw_arg(format!("/S /C \"{line}\""));
     cmd
 }
 

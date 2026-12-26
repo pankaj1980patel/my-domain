@@ -40,6 +40,8 @@ import com.mydomain.android.core.Health
 import com.mydomain.android.core.friendlyError
 import java.util.Calendar
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.key
+import com.mydomain.android.ui.tv.LocalIsTv
 
 /** Your devices, most connected first, then by name. */
 fun sortedPeers(): List<String> = Core.peers.map { it.nodeId }.sortedWith(
@@ -150,7 +152,7 @@ fun HomeScreen(
                     SoftCard(padding = PaddingValues(4.dp)) {
                         // The rest, at most three (the main one is the card above;
                         // all of them are a tap away under Devices).
-                        devices.filter { it != hero }.take(3).forEach { n -> DeviceListRow(n) { onOpen(n) } }
+                        devices.filter { it != hero }.take(3).forEach { n -> key(n) { DeviceListRow(n) { onOpen(n) } } }
                     }
                 }
             }
@@ -175,6 +177,8 @@ internal fun HomeQuickActions(hero: String, send: FileSender, onOpenFocus: (Stri
     val ringQueued = stringResource(R.string.find_ring_queued, Core.peerName(hero))
     val asked = stringResource(R.string.clipboard_asked)
     val sending = stringResource(R.string.dev_sending)
+    // A TV has no touch screen: no touchpad to open.
+    val tv = LocalIsTv.current
     // Messages, clipboard asks and rings wait for a link (the
     // core queues them), so these work offline too. Screen only
     // when the device can show or share one.
@@ -188,7 +192,7 @@ internal fun HomeQuickActions(hero: String, send: FileSender, onOpenFocus: (Stri
                 try { toast(if (Core.ring(hero) == "queued") ringQueued else ringing) } catch (e: Exception) { toast(friendlyError(e)) }
             }
         },
-        if (st != null && (st.screenView || "input" in st.actions)) {
+        if (st != null && (st.screenView || (!tv && "input" in st.actions))) {
             // Not online: wakes it first, then opens it.
             TileAction(R.drawable.ic_lucide_monitor, stringResource(R.string.home_q_screen), Hues.tools) {
                 Waker.wake(hero, toast) { onOpenFocus(hero, "tile:" + if (st.screenView) "screen-share" else "touchpad") }

@@ -714,6 +714,11 @@ impl<P: Platform> ControlHandler<P> for MediaHandler {
                 let Some((action, value, session)) = parse_command(&raw) else {
                     return;
                 };
+                // The same hands as the `media` action: guarded where the
+                // app says it is (`perms::guard_actions`).
+                if !super::perms::action_allowed(ctx, "media", &from) {
+                    return;
+                }
                 // It's looking: it hears what the command did.
                 watch(ctx, &from);
                 ctx.sink.emit(CoreEvent::MediaCommand {

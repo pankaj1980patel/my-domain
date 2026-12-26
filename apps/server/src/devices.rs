@@ -246,17 +246,28 @@ pub async fn register(
     s.sessions.note_device(&user, &req.node_id, &req.name).await;
     let ip = clean_ip(req.ip.as_deref(), client_ip(addr, &headers));
     let coll = s.db.collection::<Device>(crate::models::DEVICES_COLL);
+    let fcm_token = req.fcm_token.as_ref().filter(|v| !v.trim().is_empty());
     // A new device must fit under the account's cap; the same device again
-    // (or one replacing an old record of the same name) always does.
+    // (or the same install under a new id) always does.
     let known = coll
         .count_documents(doc! { "user_id": &user.user_id, "node_id": &req.node_id })
         .await?
         > 0;
     if !known {
-        let others = coll
-            .count_documents(doc! { "user_id": &user.user_id, "name": { "$ne": &req.name } })
-            .await?;
-        if !device_fits(others, s.max_devices) {
+        let mut filter = doc! { "user_id": &user.user_id };
+        if let Some(t) = fcm_token {
+            filter.insert("fcm_token", doc! { "$ne": t });
+        }
+        let others = coll.count_documents(filter).await?;
+        // At the cap, the longest unseen record of the same name makes room
+        // (a computer whose id changes every launch).
+        let room = device_fits(others, s.max_devices)
+            || coll
+                .find_one_and_delete(doc! { "user_id": &user.user_id, "name": &req.name })
+                .sort(doc! { "last_seen": 1 })
+                .await?
+                .is_some();
+        if !room {
             return Err(AppError::Conflict(format!(
                 "this account has the most devices allowed ({}); remove one first",
                 s.max_devices
@@ -278,7 +289,7 @@ pub async fn register(
         "nat": clean_nat(req.nat.as_deref()),
         "mapped_quic": clean_mapped(req.mapped_quic.as_deref()),
     };
-    if let Some(t) = req.fcm_token.as_ref().filter(|v| !v.trim().is_empty()) {
+    if let Some(t) = fcm_token {
         set.insert("fcm_token", t);
     }
     // Only a real global IPv6 address is stored; a device that lost IPv6
@@ -307,14 +318,16 @@ pub async fn register(
     )
     .upsert(true)
     .await?;
-    // Drop stale duplicates of the same physical device (same user + hostname)
-    // left behind by older clients that used a fresh random node_id each launch.
-    coll.delete_many(doc! {
-        "user_id": &user.user_id,
-        "name": &req.name,
-        "node_id": { "$ne": &req.node_id },
-    })
-    .await?;
+    // The same FCM token is the same install: drop its record under an older
+    // id. Never by name: two phones of one model share it.
+    if let Some(t) = fcm_token {
+        coll.delete_many(doc! {
+            "user_id": &user.user_id,
+            "fcm_token": t,
+            "node_id": { "$ne": &req.node_id },
+        })
+        .await?;
+    }
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -383,6 +396,28 @@ pub async fn unregister(
         .delete_one(doc! { "user_id": &user.user_id, "node_id": &req.node_id })
         .await?;
     Ok(StatusCode::OK)
+}
+
+/// Drop a signed-out device (and so its FCM token). Best effort: the
+/// sign-out has already happened.
+pub async fn forget(s: &AppState, user_id: &str, node_id: &str) {
+    delete(s, doc! { "user_id": user_id, "node_id": node_id }).await;
+}
+
+/// The same for every device of the account but `keep`.
+pub async fn forget_all(s: &AppState, user_id: &str, keep: Option<&str>) {
+    let mut filter = doc! { "user_id": user_id };
+    if let Some(k) = keep {
+        filter.insert("node_id", doc! { "$ne": k });
+    }
+    delete(s, filter).await;
+}
+
+async fn delete(s: &AppState, filter: mongodb::bson::Document) {
+    let coll = s.db.collection::<Device>(crate::models::DEVICES_COLL);
+    if let Err(e) = coll.delete_many(filter).await {
+        tracing::warn!("removing signed-out devices failed: {e}");
+    }
 }
 
 /// Partial live-state update (flip `ws_open`, record STUN mapping, etc.) without

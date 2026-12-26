@@ -346,7 +346,13 @@ pub fn paste() -> Result<(), &'static str> {
     } else {
         &[Key::Control]
     };
-    press_combo(&mut enigo, held, Key::Unicode('v')).map_err(|_| "Couldn\u{2019}t press the keys.")
+    // macOS: the V key by its code (9). Looking up which key types "v" asks
+    // the input source, which crashes off the main thread.
+    #[cfg(target_os = "macos")]
+    let v = Key::Other(9);
+    #[cfg(not(target_os = "macos"))]
+    let v = Key::Unicode('v');
+    press_combo(&mut enigo, held, v).map_err(|_| "Couldn\u{2019}t press the keys.")
 }
 
 /// Hold `mods`, press `key`, let go of `mods` (in reverse), even if a

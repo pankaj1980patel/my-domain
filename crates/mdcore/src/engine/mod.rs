@@ -595,7 +595,6 @@ impl<P: Platform> Engine<P> {
         std::thread::spawn(move || netchange::detect_nat_now(&h.ctx, &h.server_url, &h.token));
     }
 
-    /// Whether this engine is shutting down (its `Engine` was dropped).
     /// The app went to the background (`true`) or came back (`false`). In
     /// the background, links idle for `CoreConfig::idle_close_after` are
     /// closed to save battery; they re-open when a message needs them.
@@ -614,6 +613,7 @@ impl<P: Platform> Engine<P> {
         crate::features::backup::set_saving(&self.ctx, !heavy_allowed);
     }
 
+    /// Whether this engine is shutting down (its `Engine` was dropped).
     pub fn is_shut_down(&self) -> bool {
         self.ctx.shutdown.load(Ordering::Relaxed)
     }

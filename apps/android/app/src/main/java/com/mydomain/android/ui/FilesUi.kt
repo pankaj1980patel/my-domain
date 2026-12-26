@@ -39,6 +39,8 @@ import com.mydomain.android.core.Transfer
 import com.mydomain.android.core.TransferState
 import com.mydomain.android.core.friendlyError
 import kotlinx.coroutines.launch
+import android.content.Intent
+import com.mydomain.android.ui.tv.LocalIsTv
 
 /** Files: send some or a whole folder (system pickers), and this device's
  *  transfers. */
@@ -77,12 +79,14 @@ fun FilesTile(node: String) {
                 { picker.launch(arrayOf("*/*")) },
                 Modifier.weight(1f), enabled = !busy && !folderBusy,
             )
-            SoftButton(
-                copied?.let { (done, total) -> stringResource(R.string.folder_preparing_count, done, total) }
-                    ?: stringResource(if (folderBusy) R.string.files_preparing else R.string.files_send_folder),
-                { folderPicker.launch(null) },
-                Modifier.weight(1f), enabled = !busy && !folderBusy,
-            )
+            if (rememberHasPicker(Intent.ACTION_OPEN_DOCUMENT_TREE)) {
+                SoftButton(
+                    copied?.let { (done, total) -> stringResource(R.string.folder_preparing_count, done, total) }
+                        ?: stringResource(if (folderBusy) R.string.files_preparing else R.string.files_send_folder),
+                    { folderPicker.launch(null) },
+                    Modifier.weight(1f), enabled = !busy && !folderBusy,
+                )
+            }
         }
         list.forEach { TransferRow(it) }
     }
@@ -236,4 +240,18 @@ fun rememberFileSender(node: () -> String?): FileSender {
         )
     }
     return FileSender({ picker.launch(arrayOf("*/*")) }, { folderPicker.launch(null) }, busy)
+}
+
+/** Whether Android's picker for [action] is there. A TV often has only a
+ *  stub that says it can't, or nothing: no button for that. */
+@Composable
+internal fun rememberHasPicker(action: String): Boolean {
+    val ctx = LocalContext.current
+    val tv = LocalIsTv.current
+    return remember(action, tv) {
+        if (!tv) return@remember true
+        val intent = Intent(action)
+        if (action != Intent.ACTION_OPEN_DOCUMENT_TREE) intent.addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        intent.resolveActivity(ctx.packageManager)?.packageName?.contains("frameworkpackagestubs") == false
+    }
 }

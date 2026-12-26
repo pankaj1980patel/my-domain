@@ -26,6 +26,7 @@ import com.mydomain.android.R
 import com.mydomain.android.core.Core
 import com.mydomain.android.core.DeviceFeature
 import com.mydomain.android.core.DeviceFeatures
+import com.mydomain.android.ui.tv.LocalIsTv
 
 /**
  * One feature of a device on its own screen: Back and the device's name with
@@ -61,8 +62,10 @@ fun DeviceFeatureScreen(node: String, spec: String?, onBack: () -> Unit, onLeave
             return
         }
         val kind = pageKind(node)
+        val tv = LocalIsTv.current
         val tiles = remember(node, name, link.message, link.clip, kind) {
-            deviceTiles(node, name, link.message, link.clip).filter { kind in it.kinds }.associateBy { it.id }
+            deviceTiles(node, name, link.message, link.clip)
+                .filter { kind in it.kinds && !(tv && it.id in TV_HIDDEN_TILES) }.associateBy { it.id }
         }
         val st = Core.deviceStatus[node]
         val here = feature.tiles.mapNotNull { tiles[it] }.filter { it.available(st) }
@@ -71,10 +74,15 @@ fun DeviceFeatureScreen(node: String, spec: String?, onBack: () -> Unit, onLeave
             return
         }
         val list = rememberLazyListState()
-        // A tile to bring into view (a card's action, a search).
-        LaunchedEffect(link.tile) {
-            val k = link.tile ?: return@LaunchedEffect
-            list.scrollToKey(k)
+        // A tile to bring into view (a card's action, a search), once: it may
+        // only be there when its status arrives, and coming back keeps your place.
+        var jumped by rememberSaveable(node, spec) { mutableStateOf(false) }
+        val at = here.indexOfFirst { it.id == link.tile }
+        LaunchedEffect(at >= 0) {
+            if (jumped || at < 0) return@LaunchedEffect
+            // Settings has its name, security and remove cards first.
+            list.scrollToItem(at + if (feature == DeviceFeature.Settings) 3 else 0)
+            jumped = true
         }
         CompositionLocalProvider(LocalFlatTiles provides (here.size == 1 && !feature.own)) {
             LazyColumn(

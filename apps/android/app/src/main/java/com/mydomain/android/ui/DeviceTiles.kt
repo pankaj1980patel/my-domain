@@ -77,10 +77,17 @@ import com.mydomain.android.core.friendlyError
 import com.mydomain.android.core.linkStateOf
 import com.mydomain.android.core.progressLabel
 import kotlinx.coroutines.launch
+import com.mydomain.android.core.TvPlan
+import com.mydomain.android.core.TvHardware
 
 internal val BOTH = setOf("phone", "computer")
 internal val COMPUTER = setOf("computer")
 internal val PHONE = setOf("phone")
+
+/** Tiles this TV can't use whatever the other device offers (the touchpad
+ *  needs a touch screen): [TvPlan]'s always-hidden ones, what's left of its
+ *  hidden set when the hardware is all there. */
+internal val TV_HIDDEN_TILES: Set<String> = TvPlan.hiddenSettingsTiles(TvHardware(gps = true, camera = true))
 
 /** One tile a device's screen can show: [id] is kept in saved layouts
  *  (never rename one); [available]: the device offers it now, from its

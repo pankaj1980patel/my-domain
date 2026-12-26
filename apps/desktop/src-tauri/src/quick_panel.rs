@@ -176,27 +176,34 @@ pub fn toggle(app: &AppHandle, anchor: Anchor) {
 
 /// Show the panel at `anchor`, creating it the first time.
 pub fn show(app: &AppHandle, anchor: Anchor) {
-    let window = match app.get_webview_window(LABEL) {
-        Some(w) => w,
-        None => match tauri::WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
-            .title("my-domain")
-            .inner_size(WIDTH, HEIGHT)
-            .resizable(false)
-            .decorations(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .visible_on_all_workspaces(true)
-            .shadow(true)
-            .visible(false)
-            .build()
-        {
-            Ok(w) => w,
-            Err(e) => {
-                eprintln!("[quick panel] couldn't open it: {e}");
-                return;
-            }
-        },
-    };
+    if let Some(window) = app.get_webview_window(LABEL) {
+        place_and_show(app, &window, anchor);
+        return;
+    }
+    // Built on a thread of its own: a window built inside a tray or menu
+    // handler deadlocks WebView2 (Windows).
+    let app = app.clone();
+    std::thread::spawn(move || match build(&app) {
+        Ok(window) => place_and_show(&app, &window, anchor),
+        Err(e) => eprintln!("[quick panel] couldn't open it: {e}"),
+    });
+}
+
+fn build(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    tauri::WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
+        .title("my-domain")
+        .inner_size(WIDTH, HEIGHT)
+        .resizable(false)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible_on_all_workspaces(true)
+        .shadow(true)
+        .visible(false)
+        .build()
+}
+
+fn place_and_show(app: &AppHandle, window: &tauri::WebviewWindow, anchor: Anchor) {
     // The screen the icon (or pointer) is on, else the main one.
     let point = match anchor {
         Anchor::Icon(a) => Some((a.x + a.w / 2.0, a.y + a.h / 2.0)),

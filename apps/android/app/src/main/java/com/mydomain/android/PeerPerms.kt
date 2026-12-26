@@ -10,11 +10,13 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.mydomain.android.core.Core
 import com.mydomain.android.core.PermsPlan
+import com.mydomain.android.ui.tv.FormFactor
 
 /**
  * Per-device permissions on the phone (mdcore `features::perms`).
@@ -116,10 +118,12 @@ object PeerPerms {
         val app = ctx.applicationContext
         ScreenShare.channel(app)
         val ask = Intent(app, PermissionAskActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Its own task each time (taskAffinity ""): an old one still open
+            // would otherwise come forward instead, with its old request.
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
             .putExtra(PermissionAskActivity.EXTRA_NODE, from)
             .putExtra(PermissionAskActivity.EXTRA_PERM, perm)
-        if (Core.visible && runCatching { app.startActivity(ask) }.isSuccess) return
+        if (openAsk(app, ask, from)) return
         val pi = PendingIntent.getActivity(app, NOTE_ASK, ask, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(app, "screen_share")
             .setSmallIcon(android.R.drawable.ic_menu_view)
@@ -131,6 +135,23 @@ object PeerPerms {
             .build()
         runCatching { app.getSystemService(NotificationManager::class.java)?.notify(NOTE_ASK, n) }
             .onFailure { Log.w(TAG, "can't ask: $it") }
+    }
+
+    /** Put question [ask] from [from] on screen, if it can be: the app is
+     *  showing, or this is a TV allowed to draw over other apps. False: the
+     *  caller posts a notification (which a TV never shows, so say so). */
+    fun openAsk(app: Context, ask: Intent, from: String): Boolean {
+        val tv = FormFactor.isTv(app)
+        val canOpen = Core.visible || (tv && Settings.canDrawOverlays(app))
+        if (canOpen && runCatching { app.startActivity(ask) }.isSuccess) return true
+        if (tv) tvHint(app, from)
+        return false
+    }
+
+    /** [from] waits for an answer on this TV: say where to give it. */
+    fun tvHint(app: Context, from: String) {
+        val text = app.getString(R.string.tv_ask_open_app, Core.peerName(from))
+        main.post { Toast.makeText(app, text, Toast.LENGTH_LONG).show() }
     }
 
     /** The owner answered [answer] for [node] and [perm]. */

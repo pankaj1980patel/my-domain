@@ -47,6 +47,10 @@ export default function CameraTile(props: { node: string }) {
   const [full, setFull] = createSignal(false);
   const [front, setFront] = createSignal(false);
   const [torch, setTorch] = createSignal<boolean | null>(null);
+  // No picture for a while: the one shown is old.
+  const [stale, setStale] = createSignal(false);
+  let lastFrame = 0;
+  let watchdog: ReturnType<typeof setInterval> | undefined;
   const name = () => peerName(props.node);
   let canvas: HTMLCanvasElement | undefined;
   let stage: HTMLDivElement | undefined;
@@ -71,6 +75,11 @@ export default function CameraTile(props: { node: string }) {
   // drawn if pictures arrive faster than they decode.
   let latest = 0;
   const draw = (jpeg: Uint8Array) => {
+    lastFrame = Date.now();
+    if (stale()) setStale(false);
+    // Hidden: nobody sees it, so don't decode it. The camera stays on (the
+    // phone asks its owner again after a stop).
+    if (document.hidden) return;
     const n = ++latest;
     createImageBitmap(new Blob([jpeg as BlobPart], { type: "image/jpeg" })).then(
       (bmp) => {
@@ -94,6 +103,9 @@ export default function CameraTile(props: { node: string }) {
   const stop = (tell = true) => {
     if (renew) clearInterval(renew);
     renew = undefined;
+    if (watchdog) clearInterval(watchdog);
+    watchdog = undefined;
+    setStale(false);
     unlisten.forEach((f) => f());
     unlisten = [];
     if (tell && phase() !== "off") watch(false).catch(() => {});
@@ -151,7 +163,14 @@ export default function CameraTile(props: { node: string }) {
         }),
       );
       await watch(true);
+      // Turned off while the request was on its way.
+      if (phase() === "off") return;
       renew = setInterval(() => watch(true).catch(() => {}), 10_000);
+      watchdog = setInterval(() => {
+        if (document.hidden || !hasFrame() || stale() || Date.now() - lastFrame <= 8000) return;
+        setStale(true);
+        watch(true).catch(() => {});
+      }, 2000);
     } catch (err) {
       stop(false);
       toast(friendlyError(err), "error");
@@ -190,8 +209,14 @@ export default function CameraTile(props: { node: string }) {
     if (e.key === "Escape" && full()) exitFull();
   };
   window.addEventListener("keydown", leaveFull);
+  // Shown again: give the next picture its time before calling it lost.
+  const onVisibility = () => {
+    if (!document.hidden) lastFrame = Date.now();
+  };
+  document.addEventListener("visibilitychange", onVisibility);
   onCleanup(() => {
     window.removeEventListener("keydown", leaveFull);
+    document.removeEventListener("visibilitychange", onVisibility);
     stop();
   });
 
@@ -264,10 +289,29 @@ export default function CameraTile(props: { node: string }) {
               {phase() === "asking" ? t("camera.waiting", { name: name() }) : t("camera.starting")}
             </p>
           </Show>
+          <Show when={hasFrame() && stale()}>
+            <div class="screen-wait screen-lost" role="status">
+              <p class="small screen-warn">
+                <Icon name="alert" size={16} />
+                {t("screen.lost")}
+              </p>
+              <button
+                class="btn btn-soft btn-sm"
+                onClick={() => {
+                  lastFrame = Date.now();
+                  setStale(false);
+                  watch(true).catch(() => {});
+                }}
+              >
+                <Icon name="refresh" />
+                {t("screen.watchAgain")}
+              </button>
+            </div>
+          </Show>
           <canvas
             ref={canvas}
             class="screen-view"
-            classList={{ "screen-hidden": !hasFrame() }}
+            classList={{ "screen-hidden": !hasFrame(), "screen-stale": stale() }}
             role="img"
             aria-label={t("a11y.cameraView", { name: name() })}
           />

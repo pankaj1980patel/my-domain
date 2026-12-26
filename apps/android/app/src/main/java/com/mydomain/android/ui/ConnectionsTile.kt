@@ -63,6 +63,8 @@ import com.mydomain.android.core.friendlyError
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import androidx.compose.runtime.key
+import com.mydomain.android.ui.tv.tvSliderKeys
 
 /** How long a tile or a connect shows its spinner without the device's
  *  status saying it changed (the device pushes its status when it does). */
@@ -198,11 +200,14 @@ internal fun ConnectionsTile(node: String, st: DeviceStatus) {
             // About five rows, then it scrolls (connected ones are first).
             Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                 for (d in st.btDevices.sortedWith(compareBy<BtDevice>({ !it.connected }, { it.name.lowercase() }))) {
-                    BtRow(d, busy = d.id in btWait, canConnect = on != false) {
-                        val want = !d.connected
-                        btWait[d.id] = want
-                        run(if (want) "bt_connect" else "bt_disconnect", JSONObject().put("id", d.id)) { btWait.remove(d.id) }
-                        scope.launch { delay(WAIT_MS); if (btWait[d.id] == want) btWait.remove(d.id) }
+                    // Keyed: connecting re-sorts the rows, and focus follows the device.
+                    key(d.id) {
+                        BtRow(d, busy = d.id in btWait, canConnect = on != false) {
+                            val want = !d.connected
+                            btWait[d.id] = want
+                            run(if (want) "bt_connect" else "bt_disconnect", JSONObject().put("id", d.id)) { btWait.remove(d.id) }
+                            scope.launch { delay(WAIT_MS); if (btWait[d.id] == want) btWait.remove(d.id) }
+                        }
                     }
                 }
             }
@@ -220,7 +225,8 @@ private fun QuickTile(t: QTile, on: Boolean, busy: Boolean, onWord: String, offW
             .clip(RoundedCornerShape(14.dp))
             .background(if (on) T.accent.copy(alpha = 0.18f) else T.surface2)
             .border(1.dp, if (on) T.accent.copy(alpha = 0.45f) else T.border, RoundedCornerShape(14.dp))
-            .toggleable(value = on, enabled = !busy, role = Role.Switch) { tap() }
+            // Stays enabled while busy (a disabled one drops TV focus): taps are ignored.
+            .toggleable(value = on, role = Role.Switch) { if (!busy) tap() }
             .semantics { contentDescription = t.label; stateDescription = sub }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -268,7 +274,11 @@ private fun ScreenPart(st: DeviceStatus, run: (String, JSONObject, () -> Unit) -
             Slider(
                 value = level, onValueChange = { drag = it }, valueRange = 0f..100f, enabled = !off,
                 onValueChangeFinished = { drag?.let { send(JSONObject().put("brightness", it.toInt())) } },
-                modifier = Modifier.weight(1f).semantics { contentDescription = "Brightness" },
+                modifier = Modifier.weight(1f)
+                    .tvSliderKeys(!off, { drag = ((drag ?: b.toFloat()) + it * 10f).coerceIn(0f, 100f) }) {
+                        drag?.let { send(JSONObject().put("brightness", it.toInt())) }
+                    }
+                    .semantics { contentDescription = "Brightness" },
             )
             Text("${level.toInt()}%", color = T.text2, style = MaterialTheme.typography.labelMedium)
         }
@@ -345,9 +355,11 @@ private fun WifiPart(st: DeviceStatus, run: (String, JSONObject, () -> Unit) -> 
         if (nets.isEmpty()) Muted(stringResource(R.string.conn_wifi_none_seen))
         Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
             for (n in nets) {
-                WifiRow(n, busy = pending == n.ssid) {
-                    if (n.secure && !n.saved) asking = n.ssid
-                    else wifi(JSONObject().put("op", "connect").put("ssid", n.ssid), n.ssid)
+                key(n.ssid) {
+                    WifiRow(n, busy = pending == n.ssid) {
+                        if (n.secure && !n.saved) asking = n.ssid
+                        else wifi(JSONObject().put("op", "connect").put("ssid", n.ssid), n.ssid)
+                    }
                 }
             }
         }
@@ -446,7 +458,8 @@ internal fun TipIconButton(@DrawableRes icon: Int, label: String, busy: Boolean 
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState(),
     ) {
-        IconButton(onClick = onClick, enabled = !busy) {
+        // Stays enabled while busy (a disabled one drops TV focus): clicks are ignored.
+        IconButton(onClick = { if (!busy) onClick() }) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp).padding(1.dp), color = T.accent, strokeWidth = 2.dp)
             else LIcon(icon, T.text, 20.dp, label)
         }

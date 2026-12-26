@@ -1420,19 +1420,24 @@ fn remove_all() -> Result<(), String> {
 
 #[tauri::command]
 #[specta::specta]
-pub fn browser_extension_status(state: State<ExtBridge>) -> BrowserExtension {
-    status(&state)
+pub async fn browser_extension_status(app: AppHandle) -> BrowserExtension {
+    // Runs `reg` on Windows: off the window's thread.
+    crate::off_ui(move || status(&app.state::<ExtBridge>())).await
 }
 
 /// Let the browsers on this computer start my-domain for the extension:
 /// the unpacked extension's id plus `chrome_ids` (published ones).
 #[tauri::command]
 #[specta::specta]
-pub fn browser_extension_install(
+pub async fn browser_extension_install(
     chrome_ids: Vec<String>,
-    state: State<ExtBridge>,
+    app: AppHandle,
 ) -> Result<BrowserExtension, CoreError> {
-    let ids = hosts::chrome_ids(&chrome_ids).map_err(CoreError::InvalidInput)?;
+    crate::off_ui(move || install(&chrome_ids, &app.state::<ExtBridge>())).await
+}
+
+fn install(chrome_ids: &[String], state: &ExtBridge) -> Result<BrowserExtension, CoreError> {
+    let ids = hosts::chrome_ids(chrome_ids).map_err(CoreError::InvalidInput)?;
     let exe = host_exe().map_err(CoreError::InvalidInput)?;
     let mut any = false;
     for b in hosts::ALL {
@@ -1446,15 +1451,18 @@ pub fn browser_extension_install(
     if let Some(kv) = &state.kv {
         let _ = kv.set(IDS_KEY, &ids[1..].join(","));
     }
-    Ok(status(&state))
+    Ok(status(state))
 }
 
 /// Take the manifests away again (every browser).
 #[tauri::command]
 #[specta::specta]
-pub fn browser_extension_remove(state: State<ExtBridge>) -> Result<BrowserExtension, CoreError> {
-    remove_all().map_err(CoreError::InvalidInput)?;
-    Ok(status(&state))
+pub async fn browser_extension_remove(app: AppHandle) -> Result<BrowserExtension, CoreError> {
+    crate::off_ui(move || {
+        remove_all().map_err(CoreError::InvalidInput)?;
+        Ok(status(&app.state::<ExtBridge>()))
+    })
+    .await
 }
 
 #[cfg(test)]

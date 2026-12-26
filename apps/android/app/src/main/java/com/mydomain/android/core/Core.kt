@@ -655,6 +655,23 @@ object Core {
         }
     }
 
+    /** A restore wrote the saved labels: read them again (the next change
+     *  would otherwise save the old ones over them) and share what differs. */
+    fun reloadDeviceLabels() = onMain {
+        val before = DeviceLabels.labels.toMap()
+        DeviceLabels.reload(app)
+        val after = DeviceLabels.labels.toMap()
+        HomeWidget.refresh(app)
+        ShareTargets.refresh(app)
+        val changed = (before.keys + after.keys).filter { before[it] != after[it] }
+        AppScope.bg("share restored labels") {
+            for (node in changed) {
+                val l = after[node] ?: DeviceLabel()
+                ffi("setSharedLabel") { engine()?.setSharedLabel(node, l.nickname, l.icon, l.color) }
+            }
+        }
+    }
+
     /** Whether device labels are shared with your other devices (on until
      *  turned off). */
     fun labelsShare(): Boolean = runCatching { engine()?.labelsShare() }.getOrNull() ?: true
@@ -1831,7 +1848,7 @@ object Core {
     }
 
     /** Forget what this phone kept of the signed-out account: its chats,
-     *  clipboard history and transfers, in memory and on storage (the next
+     *  clipboard history, transfers and activity, in memory and on storage (the next
      *  account to sign in here mustn't see them). The settings that turn
      *  each history on stay. Any thread; called by [signOut]. */
     fun wipeAccountHistory() = onMain {
@@ -1842,7 +1859,8 @@ object Core {
         ChatHistory.wipe()
         ClipLog.wipe()
         TransferLog.wipe()
-        labLog("signed out: chat, clipboard and transfer history wiped")
+        ActivityLog.wipe()
+        labLog("signed out: chat, clipboard, transfer history and activity wiped")
     }
 }
 

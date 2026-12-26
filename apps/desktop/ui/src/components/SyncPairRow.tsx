@@ -212,9 +212,15 @@ export function SyncPairRow(props: { pair: SyncPair; showDevice?: boolean }) {
                     {t("sync.open")}
                   </button>
                 </Show>
-                <button class="btn btn-ghost btn-sm sync-remove" disabled={busy()} onClick={() => setConfirming(true)}>
+                {/* Icon only, so the row stays on one line in a narrow column. */}
+                <button
+                  class="btn btn-ghost btn-sm btn-icon sync-remove"
+                  disabled={busy()}
+                  aria-label={t("sync.remove")}
+                  title={t("sync.remove")}
+                  onClick={() => setConfirming(true)}
+                >
                   <Icon name="remove" />
-                  {t("sync.remove")}
                 </button>
               </>
             }

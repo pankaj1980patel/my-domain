@@ -89,8 +89,11 @@ const MAX_BODY: usize = 8 * 1024;
 /// with chosen codes is itself a way to walk the codes: an honest device
 /// makes one (and very rarely a second after a clash).
 const CHOSEN_CODES_PER_USER: u32 = 5;
-/// The same, server-wide: with these caps a walk of chosen codes over a
-/// pairing's 5 minutes sees at most 600 of the million codes.
+/// The same per client address.
+const CHOSEN_CODES_PER_CLIENT: u32 = 10;
+/// Server-wide, past which only an account's first one in a window is taken
+/// (so others can't use up everyone's). A walk of chosen codes stays bounded
+/// by the addresses it has: 50 codes each over a pairing's 5 minutes.
 const CHOSEN_CODES_GLOBAL: u32 = 120;
 /// Most pairings waiting at once, server-wide.
 const MAX_PAIRINGS: usize = 10_000;
@@ -180,6 +183,8 @@ struct Inner {
     code_fails_total: u64,
     /// user id -> pairings made with a chosen code lately.
     chosen: HashMap<String, Fails>,
+    /// The same by client address.
+    chosen_client: HashMap<String, Fails>,
     chosen_global: Option<Fails>,
 }
 
@@ -435,6 +440,7 @@ struct CreateReq {
 
 async fn create(
     State(s): State<PairState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(req): Json<CreateReq>,
 ) -> Result<Json<Value>, AppError> {
@@ -449,8 +455,8 @@ async fn create(
     let now = Instant::now();
     let mut inner = s.inner.lock().unwrap();
     inner.purge(now);
-    // A chosen code is a guess at the codes in use: limited per account and
-    // server-wide, and counted before it's checked.
+    // A chosen code is a guess at the codes in use: limited per account,
+    // address and server-wide, and counted before it's checked.
     if req.code.is_some() {
         inner
             .chosen
@@ -460,14 +466,29 @@ async fn create(
             .entry(user.user_id.clone())
             .or_insert(Fails { since: now, n: 0 })
             .current(now);
+        inner
+            .chosen_client
+            .retain(|_, f| now.saturating_duration_since(f.since) < FAIL_WINDOW);
+        let client = client_key(client_ip(peer, &headers));
+        let here = *inner
+            .chosen_client
+            .entry(client.clone())
+            .or_insert(Fails { since: now, n: 0 })
+            .current(now);
         let all = *inner
             .chosen_global
             .get_or_insert(Fails { since: now, n: 0 })
             .current(now);
-        if mine >= CHOSEN_CODES_PER_USER || all >= CHOSEN_CODES_GLOBAL {
+        if mine >= CHOSEN_CODES_PER_USER
+            || here >= CHOSEN_CODES_PER_CLIENT
+            || (mine > 0 && all >= CHOSEN_CODES_GLOBAL)
+        {
             return Err(AppError::TooMany);
         }
         if let Some(f) = inner.chosen.get_mut(&user.user_id) {
+            *f.current(now) += 1;
+        }
+        if let Some(f) = inner.chosen_client.get_mut(&client) {
             *f.current(now) += 1;
         }
         if let Some(f) = inner.chosen_global.as_mut() {

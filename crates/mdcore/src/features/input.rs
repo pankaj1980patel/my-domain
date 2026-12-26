@@ -19,7 +19,9 @@
 //! `features::screen`) sends `{"kind": "tap", "x", "y"}` and `{"kind":
 //! "swipe", "x", "y", "x2", "y2", "ms"}` (same spots as `point`) for the
 //! phone to play with its Accessibility helper, while the phone shares its
-//! screen with that computer and its owner allows control there. A device
+//! screen with that computer and its owner allows control there; and
+//! `text` and `key` (the computer's keyboard on that screen), which a phone
+//! or TV takes the same way, while a computer wants "control" for them. A device
 //! drops event kinds it doesn't know (older versions: these), one by one,
 //! never the whole message, and never shows them as chat.
 //!
@@ -152,6 +154,15 @@ pub struct Input {
 /// module doc), not remote input.
 fn for_a_phone(e: &InputEvent) -> bool {
     matches!(e, InputEvent::Tap { .. } | InputEvent::Swipe { .. })
+}
+
+/// What an event from a device not allowed control may still do here. On
+/// a phone or TV (`android`), typed text and keys too: Android plays input
+/// only on the screen it shares, for a computer it shares with and has
+/// allowed control there (`ScreenShare.onInput`), the same as taps. A
+/// computer plays them on itself, so they need "control" there.
+fn kept_without_control(e: &InputEvent, android: bool) -> bool {
+    for_a_phone(e) || (android && matches!(e, InputEvent::Text { .. } | InputEvent::Key { .. }))
 }
 
 /// What a press on a phone's picture means, from where it went down
@@ -504,7 +515,9 @@ impl<P: Platform> ControlHandler<P> for InputHandler {
         let mut events = clean(events);
         if !super::perms::allowed(ctx, Perm::Control, &from) {
             let before = events.len();
-            events.retain(for_a_phone);
+            // Until the app has said what this device is, as a computer.
+            let android = super::device_kind::own(ctx).is_some_and(|k| k.os == "android");
+            events.retain(|e| kept_without_control(e, android));
             if events.len() < before {
                 super::perms::refuse(ctx, Perm::Control, &from, true);
             }
@@ -517,6 +530,24 @@ impl<P: Platform> ControlHandler<P> for InputHandler {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_phone_takes_keys_without_control_a_computer_does_not() {
+        use crate::model::{InputEvent, InputKey};
+        let text = InputEvent::Text { text: "hi".into() };
+        let key = InputEvent::Key { key: InputKey::Enter };
+        let tap = InputEvent::Tap { x: 1, y: 2 };
+        let click = InputEvent::Click { button: crate::model::MouseButton::Left };
+        // A phone or TV: its screen share decides.
+        assert!(super::kept_without_control(&text, true));
+        assert!(super::kept_without_control(&key, true));
+        assert!(super::kept_without_control(&tap, true));
+        assert!(!super::kept_without_control(&click, true));
+        // A computer: keys need "control".
+        assert!(!super::kept_without_control(&text, false));
+        assert!(!super::kept_without_control(&key, false));
+        assert!(super::kept_without_control(&tap, false));
+    }
+
     #[test]
     fn key_codes_only_from_the_keyboard_page() {
         use crate::model::InputEvent::KeyCode;

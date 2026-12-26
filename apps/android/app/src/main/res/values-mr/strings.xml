@@ -1376,6 +1376,7 @@
     <string name="settings_backup_will_change">बदलेल</string>
     <string name="settings_backup_same">आत्तासारखेच</string>
     <string name="settings_backup_unknown_devices">येथे अजून तुमची नसलेली डिव्हाइस नमूद करते: %1$s</string>
+    <string name="settings_backup_sensitive">एखादे शेअरिंग सुरू करते किंवा एखादे संरक्षण बंद करते. परत आणण्यासाठी टिक करा.</string>
     <string name="settings_backup_not_yours">%1$s: ते डिव्हाइस येथे तुमच्यापैकी एक नाही</string>
     <string name="settings_backup_apply">रिस्टोअर करा</string>
     <string name="settings_backup_restored">सेटिंग्ज रिस्टोअर केल्या</string>

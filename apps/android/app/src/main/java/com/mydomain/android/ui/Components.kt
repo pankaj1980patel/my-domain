@@ -84,6 +84,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import com.mydomain.android.ffi.PeerInfo
+import androidx.compose.runtime.State
+import androidx.compose.ui.graphics.graphicsLayer
 
 /** A card with an optional title: the one container style, [SoftCard]
  *  (kept as the name the older screens use). */
@@ -328,17 +330,17 @@ fun SwitchRow(
 fun StatusPill(node: String, modifier: Modifier = Modifier, compact: Boolean = false) {
     val s = linkStateOf(node)
     val color = stateColor(s)
-    val pulse = if (s == LinkState.Connecting && !reducedMotion()) {
-        val tr = rememberInfiniteTransition(label = "pulse")
-        val a by tr.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a")
-        a
-    } else 1f
+    // Read only while drawing (graphicsLayer), so a pulse doesn't recompose every frame.
+    val pulse: State<Float>? = if (s == LinkState.Connecting && !reducedMotion()) {
+        rememberInfiniteTransition(label = "pulse")
+            .animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a")
+    } else null
     val q = if (!compact && (s == LinkState.Direct || s == LinkState.Relay)) Core.quality[node] else null
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         // Connected dots glow softly (kit .dot), except in the quiet theme.
         val glow = s == LinkState.Direct && T.dotGlow
         Box(
-            Modifier.size(8.dp).alpha(pulse)
+            Modifier.size(8.dp).graphicsLayer { alpha = pulse?.value ?: 1f }
                 .drawBehind { if (glow) drawCircle(color.copy(alpha = 0.3f), radius = size.minDimension) }
                 .background(color, CircleShape),
         )

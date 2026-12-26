@@ -60,6 +60,7 @@ import com.mydomain.android.core.ReadLater
 import com.mydomain.android.core.Timers
 import com.mydomain.android.core.TransferLog
 import com.mydomain.android.core.timeAgo
+import androidx.compose.runtime.key
 
 // The redesign's tab and hub screens: Devices (a tab), More (a tab), and the
 // hubs More opens: Files & transfers, and Messages & notifications. Each
@@ -110,7 +111,7 @@ fun DevicesScreen(onOpen: (String) -> Unit, state: LazyListState = rememberLazyL
             } else {
                 item {
                     SoftCard(padding = PaddingValues(4.dp)) {
-                        list.forEach { n -> DeviceListRow(n) { onOpen(n) } }
+                        list.forEach { n -> key(n) { DeviceListRow(n) { onOpen(n) } } }
                     }
                 }
             }
@@ -294,6 +295,7 @@ fun FilesHubScreen(
 ) {
     var target by remember { mutableStateOf<String?>(null) }
     val send = rememberFileSender { target }
+    val canSendFolder = rememberHasPicker(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE)
     val sending = stringResource(R.string.dev_sending)
     Column(Modifier.fillMaxSize()) {
         BackBar(stringResource(R.string.more_files), onBack)
@@ -348,7 +350,9 @@ fun FilesHubScreen(
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         GhostButton(stringResource(R.string.dev_act_send), { if (!send.busy) { target = n; send.files() } }, small = true, icon = R.drawable.ic_lucide_send)
-                                        GhostButton(stringResource(R.string.dev_act_send_folder), { if (!send.busy) { target = n; send.folder() } }, small = true, icon = R.drawable.ic_lucide_folder_input)
+                                        if (canSendFolder) {
+                                            GhostButton(stringResource(R.string.dev_act_send_folder), { if (!send.busy) { target = n; send.folder() } }, small = true, icon = R.drawable.ic_lucide_folder_input)
+                                        }
                                         if (st?.sharedFolders != null) {
                                             GhostButton(stringResource(R.string.dev_act_browse), { onOpenDevice(n, "tile:browse") }, small = true, icon = R.drawable.ic_lucide_folder_open)
                                         }

@@ -758,6 +758,12 @@ impl EventSink for TauriSink {
             } if *sync || is_backup(path) || transfers::in_batch(&self.app, id) => {
                 transfers::on_received(&self.app, id, from, name, path, *size);
             }
+            // A removed phone's kept PIN goes too (the keychain is slow:
+            // off the core's thread).
+            CoreEvent::RevocationsChanged { node_ids } => {
+                let (app, ids) = (self.app.clone(), node_ids.clone());
+                std::thread::spawn(move || unlock_store::on_revocations(&app, &ids));
+            }
             // A picture copied on another device: on this clipboard too.
             CoreEvent::FileReceived {
                 id,
@@ -1917,7 +1923,12 @@ async fn preview_file(
     path: String,
     app: AppHandle,
 ) -> Result<String, CoreError> {
-    off_ui(move || app.state::<Eng>().preview_file(&node_id, &root, &path)).await
+    off_ui(move || {
+        let id = app.state::<Eng>().preview_file(&node_id, &root, &path)?;
+        transfers::on_preview(&app, &id);
+        Ok(id)
+    })
+    .await
 }
 
 /// Open the file on the device itself with its default app. Returns the

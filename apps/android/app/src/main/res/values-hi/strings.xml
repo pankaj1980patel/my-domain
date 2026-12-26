@@ -1374,6 +1374,7 @@
     <string name="settings_backup_will_change">बदलेगा</string>
     <string name="settings_backup_same">अभी जैसा ही</string>
     <string name="settings_backup_unknown_devices">इसमें ऐसे डिवाइस हैं जो यहाँ अभी आपके नहीं हैं: %1$s</string>
+    <string name="settings_backup_sensitive">कोई साझाकरण चालू करता है या कोई सुरक्षा बंद करता है। इसे वापस लाने के लिए टिक करें।</string>
     <string name="settings_backup_not_yours">%1$s: वह डिवाइस यहाँ आपका नहीं है</string>
     <string name="settings_backup_apply">वापस लाएँ</string>
     <string name="settings_backup_restored">सेटिंग्स वापस आ गईं</string>

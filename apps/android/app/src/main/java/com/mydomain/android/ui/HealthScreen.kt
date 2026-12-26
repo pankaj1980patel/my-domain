@@ -52,6 +52,7 @@ import com.mydomain.android.core.friendlyError
 import com.mydomain.android.core.timeAgo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.mydomain.android.ui.tv.tvReadStop
 
 /** Where a health check's buttons go. */
 class HealthNav(
@@ -288,7 +289,9 @@ fun HealthRow(c: HealthPlan.Check, fix: (HealthPlan.Check) -> Unit) {
             else -> R.string.health_level_info
         },
     )
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // A row without a button: the D-pad still stops at it, to read the list down.
+    val stop = if (HealthPlan.showsFix(c)) Modifier else Modifier.tvReadStop()
+    Row(Modifier.fillMaxWidth().then(stop), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val dot = Modifier.size(10.dp).semantics { contentDescription = level }
         Box(
             if (c.level == "info") dot.border(1.5.dp, color, CircleShape) else dot.background(color, CircleShape),

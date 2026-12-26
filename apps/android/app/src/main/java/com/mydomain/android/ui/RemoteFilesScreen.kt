@@ -80,6 +80,8 @@ import com.mydomain.android.ui.tv.LocalIsTv
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 
 /** Opens the remote file manager for a device; provided by the app shell
  *  (null where there's no navigation: the old inline browser is used). */
@@ -102,6 +104,8 @@ private class Lister(val node: String, private val noAnswer: String) {
     var loaded by mutableStateOf(0)
         private set
     private var gen = 0
+    /** The answer on its way replaces [entries] (a first page), not adds to it. */
+    private var replace = false
     private var req by mutableStateOf<String?>(null)
     val answer: FolderListing? get() = req?.let { Core.listings[it] }
 
@@ -109,10 +113,13 @@ private class Lister(val node: String, private val noAnswer: String) {
         // "More" twice would append the same page twice.
         if (offset > 0 && waiting) return
         val mine = ++gen
-        if (offset == 0L) {
+        // Another folder: gone at once, so the list matches the breadcrumb. The
+        // same one again keeps its rows (and scroll, focus) until the answer.
+        if (offset == 0L && (r != root || p != path)) {
             entries.clear()
             next = null
         }
+        replace = offset == 0L
         root = r
         path = p
         error = null
@@ -143,6 +150,7 @@ private class Lister(val node: String, private val noAnswer: String) {
         if (a.root != root || a.path != path) return
         waiting = false
         error = a.error
+        if (replace && a.error == null) entries.clear()
         // A page whose offset shifted (a file changed there meanwhile) can
         // repeat names; the lists key on the name.
         val have = entries.mapTo(HashSet()) { it.name }
@@ -221,6 +229,8 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
     var clip by remember { mutableStateOf<Clip?>(null) }
     lister.Observe()
     probe.Observe()
+    // Each folder keeps its own scroll place (going up lands where you were).
+    val places = remember(node) { HashMap<String, Pair<LazyListState, LazyGridState>>() }
 
     LaunchedEffect(node) {
         lister.load(this, "", "")
@@ -442,6 +452,10 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
                     }
                 }
             }
+            // Refreshing with the old rows still up: say it's on its way.
+            if (lister.waiting && lister.entries.isNotEmpty() && prog == null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = T.accent, trackColor = T.surface2)
+            }
             if (st != null && !canChange) Muted(stringResource(R.string.rf_needs_update, name), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
             // --- the content ---
@@ -500,9 +514,10 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
                             }
                         }
                     }
+                    val (listState, gridState) = places.getOrPut(lister.root + "\n" + lister.path) { LazyListState() to LazyGridState() }
                     if (grid) {
                         LazyVerticalGrid(
-                            GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
+                            GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), state = gridState,
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 88.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -520,7 +535,7 @@ fun RemoteFilesScreen(node: String, onBack: () -> Unit) {
                             }
                         }
                     } else {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             items(shown, key = { it.name }) { itemContent(it) }
                             lister.next?.let { n ->
                                 item { GhostButton(stringResource(R.string.browse_more), { lister.load(scope, lister.root, lister.path, n) }) }

@@ -65,6 +65,9 @@ import com.mydomain.android.ui.device.runFix
 import com.mydomain.android.ui.tv.LocalIsTv
 import com.mydomain.android.ui.tv.tvInitialFocus
 import kotlinx.coroutines.launch
+import com.mydomain.android.ui.tv.TvFocusMemory
+import com.mydomain.android.ui.tv.rememberTvFocusMemory
+import androidx.compose.ui.focus.onFocusChanged
 
 /** One device: a control center. Back (always with its name) and a menu
  *  (device settings, permissions, health, details); on a phone the page is
@@ -101,9 +104,12 @@ fun DeviceScreen(
     val name = Core.peerName(node)
     // The tiles are made once per device (not on every status update);
     // what the status changes is read below (PageTile.available).
-    val tiles = remember(node, name, kind) { deviceTiles(node, name, null, null).filter { kind in it.kinds } }
-    val send = rememberFileSender { node }
     val tv = LocalIsTv.current
+    val tiles = remember(node, name, kind) {
+        deviceTiles(node, name, null, null).filter { kind in it.kinds && !(tv && it.id in TV_HIDDEN_TILES) }
+    }
+    val send = rememberFileSender { node }
+    val focus = rememberTvFocusMemory()
 
     Column(Modifier.fillMaxSize()) {
         BackBar(
@@ -190,8 +196,13 @@ fun DeviceScreen(
         if (tv) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 // Left pane: who it is, and the quick actions.
+                val paneScroll = rememberScrollState()
                 Column(
-                    Modifier.width(400.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                    // Entering the pane goes to its top: the header above the
+                    // first button can't be scrolled back with a D-pad.
+                    Modifier.width(400.dp).fillMaxSize()
+                        .onFocusChanged { if (it.hasFocus) scope.launch { paneScroll.animateScrollTo(0) } }
+                        .verticalScroll(paneScroll).padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     heroBlock()
@@ -201,7 +212,7 @@ fun DeviceScreen(
                     Modifier.weight(1f).fillMaxSize(),
                     contentPadding = PaddingValues(end = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) { featureRows(node, name, st, features, available, openFeature, frequent = frequent) }
+                ) { featureRows(node, name, st, features, available, openFeature, focus, frequent = frequent) }
             }
         } else {
             val dir = deviceDirectory(node, st, available, linked)
@@ -235,6 +246,7 @@ private fun LazyListScope.featureRows(
     features: List<DeviceFeature>,
     available: Set<String>,
     open: (DeviceFeature, String?) -> Unit,
+    focus: TvFocusMemory,
     frequent: List<DeviceFeature> = emptyList(),
 ) {
     var first = true
@@ -252,7 +264,7 @@ private fun LazyListScope.featureRows(
                 FeatureRow(
                     icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
                     subtitle = featureSummary(f, node, name, st, available), badge = 0,
-                    modifier = Modifier.tvInitialFocus(focusFirst),
+                    modifier = Modifier.tvInitialFocus(focus, "frequent:${f.key}", focusFirst),
                 ) { open(f, null) }
             }
         }
@@ -274,7 +286,7 @@ private fun LazyListScope.featureRows(
                 FeatureRow(
                     icon = featureIcon(f), hue = featureHue(f), title = stringResource(featureTitle(f)),
                     subtitle = featureSummary(f, node, name, st, available), badge = badge,
-                    modifier = Modifier.tvInitialFocus(focusFirst),
+                    modifier = Modifier.tvInitialFocus(focus, "feature:${f.key}", focusFirst),
                 ) { open(f, null) }
             }
         }

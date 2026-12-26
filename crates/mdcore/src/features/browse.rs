@@ -20,7 +20,8 @@
 //!
 //! What a device never gives out: anything outside a shared folder (`..`,
 //! absolute paths, symbolic links that lead out), hidden files (names
-//! starting with `.`, which includes the partial-download folder).
+//! starting with `.`, which includes the partial-download folder), also not
+//! through a link that points into a hidden folder.
 
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -59,11 +60,23 @@ pub fn path_parts(path: &str) -> Option<Vec<&str>> {
     // `name:stream` (an alternate data stream).
     if parts
         .iter()
-        .any(|p| p.starts_with('.') || (cfg!(windows) && p.contains(':')))
+        .any(|p| {
+            p.starts_with('.')
+                || (cfg!(windows) && (p.contains(':') || super::files::is_reserved_name(p)))
+        })
     {
         return None;
     }
     Some(parts)
+}
+
+/// `real` (a resolved path inside `base`) has a hidden name below `base`:
+/// a link led into a hidden folder, which a request can't name itself.
+pub(crate) fn hidden_below(base: &Path, real: &Path) -> bool {
+    real.strip_prefix(base).is_ok_and(|rest| {
+        rest.components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+    })
 }
 
 /// The OS's own folders in the home folder, never shown or touched from
@@ -118,7 +131,7 @@ fn resolve<P: Platform>(ctx: &NetCtx<P>, root: &str, path: &str) -> Result<PathB
         full.push(p);
     }
     let real = std::fs::canonicalize(&full).map_err(|_| "not found")?;
-    if !real.starts_with(&base) || off_limits(&real) {
+    if !real.starts_with(&base) || hidden_below(&base, &real) || off_limits(&real) {
         return Err("not found".into());
     }
     Ok(real)

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.mydomain.android.core.FormFactorPlan
 import com.mydomain.android.core.TvHardware
+import android.hardware.camera2.CameraManager
 
 /**
  * Whether this device is a TV, worked out once ([FormFactorPlan]) from the
@@ -37,7 +38,11 @@ object FormFactor {
         val pm = ctx.applicationContext.packageManager
         TvHardware(
             gps = runCatching { pm.hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS) }.getOrDefault(false),
-            camera = runCatching { pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }.getOrDefault(false),
+            // Some boxes claim a camera they don't have: there must be one to open.
+            camera = runCatching {
+                pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) &&
+                    ctx.getSystemService(CameraManager::class.java)?.cameraIdList?.isNotEmpty() == true
+            }.getOrDefault(false),
         ).also { hw = it }
     }
 }

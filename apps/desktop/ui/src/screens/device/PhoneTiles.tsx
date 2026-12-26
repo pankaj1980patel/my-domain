@@ -769,7 +769,16 @@ export function PhoneSmsTile(props: { node: string }) {
     () => (open()?.thread ? { thread: open()!.thread } : null),
     THREAD_REFRESH_MS,
   );
-  const [body, setBody] = createSignal("");
+  // A draft per conversation: it doesn't follow you into another chat. A
+  // number is matched by its digits (its format changes once filed); a
+  // sender's name stays whole.
+  const [drafts, setDrafts] = createSignal<Record<string, string>>({});
+  const draftKey = () => {
+    const a = open()?.address ?? "";
+    return `${props.node}|${/[a-z]/i.test(a) ? a : sameNumber(a)}`;
+  };
+  const body = () => drafts()[draftKey()] ?? "";
+  const setBody = (text: string, key = draftKey()) => setDrafts((d) => ({ ...d, [key]: text }));
   const [to, setTo] = createSignal("");
   const [sending, setSending] = createSignal(false);
   const [local, setLocal] = createSignal<Local[]>([]);
@@ -821,8 +830,10 @@ export function PhoneSmsTile(props: { node: string }) {
     if (!target || !text || sending()) return;
     if ([...text].length > MAX_SMS) return;
     setSending(true);
-    // Clear at once (typing goes on); put it back if it didn't go.
-    setBody("");
+    // Clear at once (typing goes on); put it back if it didn't go, into
+    // the conversation it was written in.
+    const key = draftKey();
+    setBody("", key);
     const mine: Local = { address: target, body: text, at: Date.now() };
     try {
       await ask(props.node, "sms_send", { to: target, body: text });
@@ -832,7 +843,7 @@ export function PhoneSmsTile(props: { node: string }) {
       if (!open()?.address) setOpen({ address: target });
       reloadSoon();
     } catch (err) {
-      if (!body()) setBody(text);
+      if (!drafts()[key]) setBody(text, key);
       const unsure = err instanceof PhoneError && err.code === "no_answer";
       toast(
         unsure

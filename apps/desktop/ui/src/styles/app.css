@@ -6234,6 +6234,10 @@ html.kvm-window body {
 .icon-slot:has(> .control-groups) > .slot-icon {
   display: none;
 }
+/* A control card has its own icon in its head. */
+.icon-slot:has(> .control-group) > .slot-icon {
+  display: none;
+}
 .control-group {
   gap: var(--s-3);
   padding: var(--s-4) var(--s-5);

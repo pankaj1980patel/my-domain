@@ -67,8 +67,14 @@ fun ReadLaterScreen(onBack: () -> Unit, onHelp: () -> Unit, found: String? = nul
     var showRead by rememberSaveable { mutableStateOf(found?.let { ReadLater.byId[it]?.read } ?: false) }
     val list = ReadLater.visible(showRead, query)
     val listState = rememberLazyListState()
-    LaunchedEffect(found) {
-        if (found != null && ReadLater.byId[found] != null) listState.scrollToKey(found)
+    // Once: coming back to the screen keeps your place.
+    var jumped by rememberSaveable(found) { mutableStateOf(false) }
+    val at = list.indexOfFirst { it.id == found }
+    LaunchedEffect(at >= 0) {
+        if (jumped || at < 0) return@LaunchedEffect
+        // Past the header, the add card, the search box and the filter.
+        listState.scrollToItem(4 + at)
+        jumped = true
     }
 
     val fail: (Throwable) -> Unit = { toast(friendlyError(it)) }

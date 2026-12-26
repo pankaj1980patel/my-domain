@@ -77,10 +77,19 @@ object CameraShare {
         ctx.getSharedPreferences("md", Context.MODE_PRIVATE).edit().putBoolean(PREF_KEEP_LOCKED, on).apply()
     }
 
+    /** Whose question is up (the notification), if any. */
+    @Volatile private var askedBy: String? = null
+
     /** A computer started ([on]) or stopped asking to see this camera. */
     fun onWatch(ctx: Context, from: String, on: Boolean) {
         val app = ctx.applicationContext
         if (!on) {
+            // It stopped asking: the question goes too, so a late Allow does nothing.
+            if (askedBy == from) {
+                askedBy = null
+                runCatching { app.getSystemService(NotificationManager::class.java)?.cancel(NOTE_ASK) }
+            }
+            CameraConsentActivity.dismiss(from)
             CameraShareService.current?.viewerLeft(from)
             return
         }
@@ -88,11 +97,12 @@ object CameraShare {
         if (svc != null && svc.isViewer(from)) return
         Log.i(TAG, "asked to show the camera (app on screen: ${Core.visible}, on: ${svc != null})")
         channel(app)
+        askedBy = from
         val ask = Intent(app, CameraConsentActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(CameraConsentActivity.EXTRA_NODE, from)
         // Already showing it to another computer: ask by notification only.
-        if (svc == null && Core.visible && runCatching { app.startActivity(ask) }.isSuccess) return
+        if (svc == null && PeerPerms.openAsk(app, ask, from)) return
         val pi = PendingIntent.getActivity(app, NOTE_ASK, ask, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(app, CH)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
@@ -118,11 +128,6 @@ object CameraShare {
             "photo" -> svc.takePhoto(from)
             "zoom" -> svc.zoomStep(on)
         }
-    }
-
-    /** The link to [node] went: stop showing it the camera. */
-    fun linkLost(node: String) {
-        CameraShareService.current?.viewerLeft(node)
     }
 
     /** Tell [node] the camera is off for it, and why ("declined", ...). */
@@ -166,9 +171,11 @@ object CameraShare {
 class CameraConsentActivity : Activity() {
     private var node = ""
     private var answered = false
+    private var dialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        open.add(this)
         getSystemService(NotificationManager::class.java)?.cancel(CameraShare.NOTE_ASK)
         node = intent?.getStringExtra(EXTRA_NODE).orEmpty()
         if (node.isEmpty()) return finish()
@@ -176,13 +183,19 @@ class CameraConsentActivity : Activity() {
         val name = Core.peerName(node)
         val body = getString(R.string.camera_ask_dialog_body, name) +
             if (hasCamera()) "" else "\n\n" + getString(R.string.camera_permission_why)
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(getString(R.string.camera_ask_title, name))
             .setMessage(body)
             .setPositiveButton(R.string.camera_allow) { _, _ -> allow() }
             .setNegativeButton(R.string.camera_deny) { _, _ -> refuse("declined", null) }
             .setOnCancelListener { refuse("declined", null) }
             .show()
+    }
+
+    override fun onDestroy() {
+        open.remove(this)
+        dialog?.dismiss()
+        super.onDestroy()
     }
 
     private fun hasCamera() =
@@ -222,6 +235,17 @@ class CameraConsentActivity : Activity() {
         /** The computer asking (its node id). */
         const val EXTRA_NODE = "node"
         private const val ASK_CAMERA = 1
+        private val open = java.util.concurrent.CopyOnWriteArrayList<CameraConsentActivity>()
+
+        /** [node] stopped asking: its question closes, unanswered. */
+        fun dismiss(node: String) {
+            open.filter { it.node == node }.forEach { a ->
+                a.runOnUiThread {
+                    a.answered = true
+                    a.finish()
+                }
+            }
+        }
     }
 }
 
@@ -608,6 +632,10 @@ class CameraShareService : Service() {
                 if (current !== this || viewers.isEmpty()) return
             }
             val to = engine.cameraWatchers().filter { it in viewers }
+            // One whose watch ran out (its link went) while others still
+            // watch is dropped, so it's asked again when it comes back. A
+            // short drop keeps the watch, and the pictures go on by themselves.
+            if (to.isNotEmpty() && now > graceUntil) viewers.filter { it !in to }.forEach { viewerLeft(it) }
             if (to.isEmpty()) {
                 if (now > graceUntil && now - lastWatched > IDLE_MS) stop(null)
                 return

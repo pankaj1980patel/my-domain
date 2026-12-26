@@ -1376,6 +1376,7 @@
     <string name="settings_backup_will_change">બદલાશે</string>
     <string name="settings_backup_same">હાલ જેવું જ</string>
     <string name="settings_backup_unknown_devices">એવાં ડિવાઇસનાં નામ આપે છે જે હજી અહીં તમારાં નથી: %1$s</string>
+    <string name="settings_backup_sensitive">કોઈ શેરિંગ ચાલુ કરે છે અથવા કોઈ સુરક્ષા બંધ કરે છે. પાછું લાવવા માટે ટિક કરો.</string>
     <string name="settings_backup_not_yours">%1$s: તે ડિવાઇસ અહીં તમારું નથી</string>
     <string name="settings_backup_apply">રિસ્ટોર કરો</string>
     <string name="settings_backup_restored">સેટિંગ્સ રિસ્ટોર થયાં</string>

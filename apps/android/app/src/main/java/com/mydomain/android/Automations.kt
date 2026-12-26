@@ -173,6 +173,18 @@ object PhoneAutomations {
         return b
     }
 
+    /** A restore wrote the file: read it again, so the old list in memory
+     *  is never saved over it. Main thread. */
+    fun reload(ctx: Context) {
+        book = null
+        load(ctx)
+        // A new book's first look only notes where things stand.
+        if (running) {
+            checkWifi()
+            checkLinks()
+        }
+    }
+
     // --- the service ---------------------------------------------------------
 
     /** Start watching (NetService.onCreate). */

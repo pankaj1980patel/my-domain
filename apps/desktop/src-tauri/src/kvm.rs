@@ -1067,10 +1067,16 @@ fn release_all(en: &mut Enigo, keys: &mut Vec<u16>, buttons: &mut Vec<u8>) {
     }
 }
 
-/// The small bar while another computer controls this one.
+/// Whether the bar should be up (it may still be being built).
+static OVERLAY_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The small bar while another computer controls this one. On a thread of its
+/// own: a window built inside an event-loop handler deadlocks WebView2.
 fn show_overlay(app: &AppHandle) {
+    use std::sync::atomic::Ordering;
+    OVERLAY_WANTED.store(true, Ordering::SeqCst);
     let a = app.clone();
-    let _ = app.run_on_main_thread(move || {
+    std::thread::spawn(move || {
         let w = match a.get_webview_window(OVERLAY) {
             Some(w) => w,
             None => match tauri::WebviewWindowBuilder::new(&a, OVERLAY, WebviewUrl::default())
@@ -1101,11 +1107,18 @@ fn show_overlay(app: &AppHandle) {
             let y = f64::from(wa.position.y) + 12.0 * scale;
             let _ = w.set_position(tauri::PhysicalPosition::new(x.round(), y.round()));
         }
-        let _ = w.show();
+        if OVERLAY_WANTED.load(Ordering::SeqCst) {
+            let _ = w.show();
+        }
+        // Released while it was being shown.
+        if !OVERLAY_WANTED.load(Ordering::SeqCst) {
+            let _ = w.hide();
+        }
     });
 }
 
 fn hide_overlay(app: &AppHandle) {
+    OVERLAY_WANTED.store(false, std::sync::atomic::Ordering::SeqCst);
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(w) = a.get_webview_window(OVERLAY) {

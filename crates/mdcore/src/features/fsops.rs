@@ -175,7 +175,10 @@ fn dir_in<P: Platform>(ctx: &NetCtx<P>, root: &str, path: &str) -> Result<PathBu
     let mut full = base.clone();
     full.extend(parts);
     let real = std::fs::canonicalize(&full).map_err(|_| "not found".to_string())?;
-    if !real.starts_with(&base) || super::browse::off_limits(&real) {
+    if !real.starts_with(&base)
+        || super::browse::hidden_below(&base, &real)
+        || super::browse::off_limits(&real)
+    {
         return Err("not found".into());
     }
     if !real.is_dir() {
@@ -196,7 +199,7 @@ fn item_in<P: Platform>(ctx: &NetCtx<P>, root: &str, path: &str) -> Result<PathB
     let mut parent = base.clone();
     parent.extend(dirs);
     let parent = std::fs::canonicalize(&parent).map_err(|_| "not found".to_string())?;
-    if !parent.starts_with(&base) {
+    if !parent.starts_with(&base) || super::browse::hidden_below(&base, &parent) {
         return Err("not found".into());
     }
     let full = parent.join(last);
@@ -306,7 +309,22 @@ fn do_rename(item: &Path, name: &str) -> Result<(), String> {
     if dest == item {
         return Ok(());
     }
+    if only_case(item, name) {
+        return std::fs::rename(item, &dest).map_err(|e| io_err(&e));
+    }
     rename_noreplace(item, &dest)
+}
+
+/// `name` is `item`'s own name in other letter case, and no other entry has
+/// exactly that name. On a disk that folds case `name` then "exists" (it is
+/// `item`), which `rename_noreplace` would take for taken.
+fn only_case(item: &Path, name: &str) -> bool {
+    if name_of(item).to_lowercase() != name.to_lowercase() {
+        return false;
+    }
+    item.parent()
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+        .is_some_and(|mut entries| !entries.any(|e| e.is_ok_and(|e| e.file_name() == *name)))
 }
 
 fn do_mkdir(dir: &Path, name: &str) -> Result<(), String> {

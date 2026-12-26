@@ -519,9 +519,176 @@
 .bt-row .btn { flex: none; }
 .bt-row + .bt-row { border-top: 1px solid var(--border); }
 
-/* No battery (a TV, a desktop): three cells across. */
-@media (min-width: 1101px) {
+/* No battery (a TV, a desktop): three cells across, also where four would
+   fold into two columns (that left a hole). */
+@media (min-width: 701px) {
   .dc-cells.dc-cells-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .dc-cells-3 .dc-cell:nth-child(3) {
+    border-left: var(--border-w) solid var(--divider);
+    padding-left: var(--s-3);
+  }
 }
+
+/* A slider's label ("Brightness 62%") keeps one line; its controls wrap. */
+.ctl-row:has(.ctl-range) { grid-template-columns: 20px minmax(max-content, 1fr) minmax(0, auto); }
+/* A column's small head already separates it: no rule under it too. */
+.net-head + .ctl-row,
+.net-head + .ctl-grid > :first-child { border-top: 0; }
+
+/* A TV's remote (TvRemote.tsx): laid out like a hand remote, centred. */
+.tvr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-4);
+  max-width: 420px;
+  margin: 0 auto;
+  padding: var(--s-2) 0;
+  outline: none;
+}
+.tvr:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 16px; }
+/* The keyboard is the remote's while anything in it has focus. */
+.tvr:focus-within { outline: 1px solid var(--accent); outline-offset: 6px; border-radius: 16px; }
+.tvr-off .tvr-top,
+.tvr-off .tvr-pad,
+.tvr-off .tvr-mid,
+.tvr-off .tvr-media { opacity: 0.45; }
+.tvr-note { display: flex; align-items: flex-start; justify-content: center; gap: 6px; text-align: center; margin: 0; }
+.tvr-note > svg { flex: none; margin-top: 2px; }
+.tvr-top { display: flex; align-items: center; gap: var(--s-3); width: 100%; }
+.tvr-type {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 4px 0 12px;
+  height: 44px;
+  border-radius: 22px;
+  border: 1px solid var(--rule);
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.tvr-type > .input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  height: 100%;
+  box-shadow: none;
+}
+.tvr-type > .input:focus { outline: none; }
+.tvr-type:focus-within { border-color: var(--accent); outline: 2px solid var(--accent-ring); }
+
+.tvr-key,
+.tvr-rock,
+.tvr-arrow,
+.tvr-ok {
+  border: 1px solid var(--rule);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+.tvr-key:hover:not(:disabled),
+.tvr-rock:hover:not(:disabled),
+.tvr-arrow:hover:not(:disabled),
+.tvr-ok:hover:not(:disabled) { background: color-mix(in srgb, var(--surface-2) 88%, var(--text) 6%); color: var(--text); }
+.tvr-key:active:not(:disabled),
+.tvr-rock:active:not(:disabled),
+.tvr-arrow:active:not(:disabled),
+.tvr-ok:active:not(:disabled) { background: color-mix(in srgb, var(--surface-2) 78%, var(--text) 12%); }
+.tvr :disabled { cursor: default; }
+.tvr button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.tvr-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  flex: none;
+}
+.tvr-cap { font-size: 10px; line-height: 1; color: var(--text-3); }
+.tvr-key:has(.tvr-cap) { width: 58px; height: 58px; }
+.tvr-power { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--surface-2)); }
+.tvr-power:hover:not(:disabled) { color: var(--danger); background: color-mix(in srgb, var(--danger) 22%, var(--surface-2)); }
+
+/* The D-pad: a ring of four arrows round OK. */
+.tvr-pad {
+  position: relative;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+}
+.tvr-arrow {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+}
+.tvr-up { top: 4px; left: 50%; transform: translateX(-50%); }
+.tvr-down { bottom: 4px; left: 50%; transform: translateX(-50%); }
+.tvr-left { left: 4px; top: 50%; transform: translateY(-50%); }
+.tvr-right { right: 4px; top: 50%; transform: translateY(-50%); }
+.tvr-ok {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  font-weight: 600;
+  font-size: var(--text-md);
+  color: var(--text);
+  background: var(--surface);
+}
+
+/* The rockers either side of Back, Home, Menu, Mute and Settings. */
+.tvr-mid { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); width: 100%; }
+.tvr-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: calc(3 * 58px + 2 * 10px);
+}
+.tvr-rocker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 56px;
+  border-radius: 28px;
+  border: 1px solid var(--rule);
+  background: var(--surface-2);
+  overflow: hidden;
+  flex: none;
+}
+.tvr-rock { display: grid; place-items: center; width: 100%; height: 56px; border: 0; background: transparent; }
+.tvr-rock-label { font-size: 11px; font-weight: 600; color: var(--text-3); padding: 2px 0; }
+
+.tvr-media {
+  display: flex;
+  justify-content: space-evenly;
+  width: 100%;
+  padding: 4px;
+  border-radius: 28px;
+  border: 1px solid var(--rule);
+  background: var(--surface-2);
+}
+.tvr-media .tvr-key { border: 0; background: transparent; width: 48px; height: 48px; }

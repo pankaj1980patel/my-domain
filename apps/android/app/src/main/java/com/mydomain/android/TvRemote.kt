@@ -23,6 +23,7 @@ import java.util.concurrent.Executors
  */
 object TvRemote {
     private const val TAG = "mydomain_tvremote"
+    private const val MAX_TEXT = 500
     private val shell = Executors.newSingleThreadExecutor { r -> Thread(r, "tv-remote").apply { isDaemon = true } }
 
     /** Play [key] (a [TvRemotePlan.KEYS] name); false if it can't be played
@@ -31,6 +32,11 @@ object TvRemote {
     fun press(ctx: Context, key: String, fromName: String, long: Boolean = false): Boolean {
         val code = TvRemotePlan.keyCode(key) ?: return false
         val helper = PhoneHelper.instance
+        // Delete and Enter work through the helper too.
+        if (helper != null && (key == "del" || key == "enter") && !Privileged.ready()) {
+            shell.execute { helper.editKey(if (key == "del") "backspace" else "enter") }
+            return true
+        }
         return when (TvRemotePlan.route(key, Privileged.ready(), helper != null, Build.VERSION.SDK_INT)) {
             TvRemotePlan.Route.SHELL -> {
                 // A held key (OK's item menu, Power's menu) is `--longpress`.
@@ -52,13 +58,24 @@ object TvRemote {
     }
 
     /** Type [text] into whatever box has focus on this TV (the remote's
-     *  keyboard): `input text` through Shizuku, plain ASCII only. */
+     *  keyboard): `input text` through Shizuku for plain ASCII (all it
+     *  takes), else the Accessibility helper, else what ASCII there is. */
     fun type(ctx: Context, text: String, fromName: String): Boolean {
-        val arg = TvRemotePlan.inputText(text) ?: return false
-        if (!Privileged.ready()) {
-            Log.w(TAG, "text: no Shizuku")
+        val words = text.take(MAX_TEXT)
+        if (words.isEmpty()) return false
+        val shizuku = Privileged.ready()
+        val ascii = words.all { it.code in 0x20..0x7E }
+        val helper = PhoneHelper.instance
+        if (helper != null && !(shizuku && ascii)) {
+            shell.execute { helper.typeText(words) }
+            return true
+        }
+        if (!shizuku) {
+            SecureMode.blocked(ctx, fromName)
+            Log.w(TAG, "text: no Shizuku and no helper")
             return false
         }
+        val arg = TvRemotePlan.inputText(words) ?: return false
         shell.execute { Privileged.run("input", "text", arg) }
         return true
     }

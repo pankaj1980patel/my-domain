@@ -46,6 +46,7 @@ class NetService : Service() {
     private var connectivityManager: ConnectivityManager? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var batteryReceiver: BroadcastReceiver? = null
+    private var lockChange: BroadcastReceiver? = null
     /** Last status pushed to the core, so only real changes are pushed. */
     private var lastStatus: String? = null
     /** When the phone started, unix seconds (for the status). */
@@ -66,17 +67,18 @@ class NetService : Service() {
         SecureMode.restoreAfterUpdate(this)
         // Locked or unlocked: computers' Unlock button follows (status).
         runCatching {
-            val lockChange = object : android.content.BroadcastReceiver() {
+            val receiver = object : android.content.BroadcastReceiver() {
                 override fun onReceive(c: Context?, i: Intent?) {
                     Controls.onChange()
                     // The lock can come a moment after the screen goes off.
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Controls.onChange() }, 6_000)
                 }
             }
-            registerReceiver(lockChange, android.content.IntentFilter().apply {
+            registerReceiver(receiver, android.content.IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_USER_PRESENT)
             })
+            lockChange = receiver
         }
         // A mute left by a crash while this phone's audio played on a
         // computer (MuteHere.kt); nothing plays in a fresh process.
@@ -443,15 +445,28 @@ class NetService : Service() {
 
     /** Post a peer-shared notification/call as a local OS notification. Requires
      *  POST_NOTIFICATIONS on API 33+; silently no-ops if not granted. */
-    private fun postSharedNotification(title: String, text: String) {
+    private fun postSharedNotification(title: String, text: String, id: Int? = null, silent: Boolean = false) {
         if (title.isBlank() && text.isBlank()) return
         val n = NotificationCompat.Builder(this, "shared_notif")
             .setContentTitle(title.ifBlank { getString(R.string.notification_default_title) })
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setAutoCancel(true)
+            // An update of one already shown: no sound again.
+            .setSilent(silent)
             .build()
-        runCatching { getSystemService(NotificationManager::class.java)?.notify(NotificationIds.next(NotificationIds.Family.SHARED), n) }
+        val nid = id ?: NotificationIds.next(NotificationIds.Family.SHARED)
+        runCatching { getSystemService(NotificationManager::class.java)?.notify(nid, n) }
+    }
+
+    /** The same notification on another phone keeps one notice here: updates
+     *  replace it and its removal takes it away. Null without a key. */
+    private fun sharedNotificationId(from: String, key: String): Int? =
+        if (from.isEmpty() || key.isEmpty()) null else NotificationIds.of(NotificationIds.Family.SHARED, "$from|$key")
+
+    private fun removeSharedNotification(from: String, key: String) {
+        val id = sharedNotificationId(from, key) ?: return
+        runCatching { getSystemService(NotificationManager::class.java)?.cancel(id) }
     }
 
     /**
@@ -522,8 +537,14 @@ class NetService : Service() {
                         // one a device shared by hand / from a phone app.
                         "notification" ->
                             if (ComputerNotifs.handles(this@NetService, o)) ComputerNotifs.post(this@NetService, o)
-                            else postSharedNotification(o.optString("title"), o.optString("body"))
-                        "notification_removed" -> ComputerNotifs.remove(this@NetService, o.optString("from"), o.optString("key"))
+                            else postSharedNotification(
+                                o.optString("title"), o.optString("body"),
+                                sharedNotificationId(o.optString("from"), o.optString("key")), o.optBoolean("silent"),
+                            )
+                        "notification_removed" -> {
+                            ComputerNotifs.remove(this@NetService, o.optString("from"), o.optString("key"))
+                            removeSharedNotification(o.optString("from"), o.optString("key"))
+                        }
                         // A computer that can share its notifications says so here.
                         "device_status" -> ComputerNotifs.onStatus(this@NetService, o.optString("from"), o.optJSONObject("status") ?: JSONObject())
                         "notification_action" -> NotifListener.onAction(o)
@@ -538,7 +559,8 @@ class NetService : Service() {
                         "open_file" -> FileActions.openHere(this@NetService, o.optString("from"), o.optString("name"), o.optString("path"))
                         // A computer plays, pauses, skips, seeks or sets the
                         // volume of what plays here (checked by the core).
-                        "media_command" -> NowPlaying.onCommand(this@NetService, o)
+                        "media_command" ->
+                            if (Controls.mayMedia(this@NetService, o.optString("from"))) NowPlaying.onCommand(this@NetService, o)
                         // Another device asks this phone to download a link.
                         "remote_download" -> DownloadAsk.onEvent(this@NetService, o)
                         "file_received" -> FileActions.onReceived(this@NetService, o)
@@ -574,7 +596,6 @@ class NetService : Service() {
                         "peer_disconnected" -> {
                             PhoneAudio.linkLost(o.optString("node_id"))
                             ComputerAudio.linkLost(o.optString("node_id"))
-                            CameraShare.linkLost(o.optString("node_id"))
                             PhoneAutomations.linksChanged()
                         }
                         "peer_connected" -> {
@@ -685,11 +706,31 @@ class NetService : Service() {
             }
             ClipSync.onLocal = { clip, fromChange -> localClip(clip, fromChange) }
             ClipLogWatch.update()
+            seedClip()
             clipListener = listener
             clipboard.addPrimaryClipChangedListener(listener)
             ResourceLedger.hold(ResourceBook.Kind.LISTENER, "NetService: clipboard")
         }
     }
+
+    /** What's on the clipboard as the service starts is remembered, not
+     *  sent: an old copy must not overwrite what your computers have. Android
+     *  10+ only tells an app on screen; [localClip] then goes by the mark
+     *  saved last time. */
+    private fun seedClip() {
+        val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return
+        if (clip.itemCount == 0 || ClipPrivacy.isSensitive(clip.description)) return
+        val text = clip.getItemAt(0).text?.toString() ?: return
+        currentLocalClip = text
+        saveClipMark(text)
+    }
+
+    private fun clipPrefs() = getSharedPreferences("md", MODE_PRIVATE)
+
+    /** Enough to know the same clip again after a restart, without keeping it. */
+    private fun clipMark(text: String) = "${text.length}:${text.hashCode()}"
+
+    private fun saveClipMark(text: String) = clipPrefs().edit().putString(PREF_CLIP_MARK, clipMark(text)).apply()
 
     /** A clip read on this phone: remembered, and sent to your devices
      *  while auto-sync is on. [fromChange] false (read when the app got
@@ -703,7 +744,11 @@ class NetService : Service() {
         // unless "Never sync passwords…" is off (ClipPrivacy).
         val stayHere = ClipPrivacy.keepHere(ClipPrivacy.isSensitive(clip.description), ClipPrivacy.hideConcealed(this))
         if (stayHere || text.startsWith("SYNC_IGNORE:")) return
+        // The one already there before this service started.
+        val old = !fromChange && currentLocalClip.isEmpty() && clipPrefs().getString(PREF_CLIP_MARK, null) == clipMark(text)
         currentLocalClip = text
+        if (old) return
+        if (!ClipPrivacy.isSensitive(clip.description)) saveClipMark(text)
         // A different copy than the one a device sent: that one may be
         // copied and sent again later (the guard is only for the echo).
         if (text != lastReceivedClipboard) lastReceivedClipboard = null
@@ -742,6 +787,8 @@ class NetService : Service() {
     private var lastReceivedClipboard: String? = null
     /** Latest known local clipboard text, used to answer passive pull requests. */
     private var currentLocalClip: String = ""
+    /** A password a device sent: on the clipboard here, passed on to none. */
+    private var privateClip: String? = null
 
     private fun handleIncomingMessage(msg: JSONObject) {
         val text = msg.optString("text", "")
@@ -764,7 +811,7 @@ class NetService : Service() {
                 if (requester.isNotEmpty()) {
                     val resp = JSONObject().apply {
                         put("type", "clipboard_response")
-                        put("content", currentLocalClip)
+                        put("content", if (currentLocalClip == privateClip) "" else currentLocalClip)
                         put("from", Core.me?.nodeId ?: "")
                     }.toString()
                     sendClip(requester, resp)
@@ -811,6 +858,8 @@ class NetService : Service() {
                 ClipSync.lastWriteAt = android.os.SystemClock.elapsedRealtime()
                 // Seen, so a read on focus doesn't send it straight back.
                 currentLocalClip = content
+                // A password is never handed out again (clipboard_request).
+                if (sensitive) privateClip = content else saveClipMark(content)
                 clipboard.setPrimaryClip(clip)
                 Log.i("NetService", "Clipboard updated from remote")
             } catch (_: Exception) {
@@ -826,6 +875,7 @@ class NetService : Service() {
             val json = JSONObject().apply {
                 put("type", "clipboard")
                 put("content", content)
+                put("from", Core.me?.nodeId ?: "")
             }.toString()
             
             val engine = Core.engine() ?: return@launch
@@ -854,6 +904,8 @@ class NetService : Service() {
         ScreenSettings.stop(this)
         netCallback?.let { runCatching { connectivityManager?.unregisterNetworkCallback(it) } }
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
+        lockChange?.let { runCatching { unregisterReceiver(it) } }
+        lockChange = null
         BleLink.stop()
         PhotoBackup.stop()
         PowerSaver.stop()
@@ -890,6 +942,8 @@ class NetService : Service() {
     }
 
     companion object {
+        private const val PREF_CLIP_MARK = "clip_seen"
+
         /** onCreate ran and onDestroy didn't yet. */
         @Volatile
         private var serviceUp = false

@@ -46,6 +46,12 @@ object DeviceLabels {
     @Synchronized
     fun load(ctx: Context) {
         if (loaded) return
+        reload(ctx)
+    }
+
+    /** Read the saved labels again (a restore wrote them). Main thread. */
+    @Synchronized
+    fun reload(ctx: Context) {
         loaded = true
         val saved = decode(prefs(ctx.applicationContext).getString(PREF, null))
         labels.clear()

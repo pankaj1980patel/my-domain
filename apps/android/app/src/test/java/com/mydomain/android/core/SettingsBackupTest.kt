@@ -136,7 +136,9 @@ class SettingsBackupTest {
         assertTrue(p.getValue("appearance").on)
         assertEquals(listOf("theme"), p.getValue("appearance").keys)
         val known = SettingsBackup.preview(now, b, setOf("node-mac"))
-        assertTrue(known.all { it.on != (it.id == "automations") })
+        // Automations, and preferences that would turn clipboard sync on, wait for a tick.
+        assertTrue(known.all { it.on != (it.id == "automations" || it.id == "preferences") })
+        assertTrue(known.first { it.id == "preferences" }.sensitive)
     }
 
     @Test

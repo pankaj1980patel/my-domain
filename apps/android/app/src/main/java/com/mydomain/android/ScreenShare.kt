@@ -93,9 +93,18 @@ object ScreenShare {
         Controls.onChange()
     }
 
+    /** Whose question is up (a notification), if any. */
+    @Volatile private var askedBy: String? = null
+
     /** A computer started ([on]) or stopped watching this screen. */
     fun onWatch(ctx: Context, from: String, on: Boolean) {
         if (!on) {
+            // It stopped watching: the question goes too, so a late yes does nothing.
+            if (askedBy == from) {
+                askedBy = null
+                runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTE_ASK) }
+            }
+            ScreenConsentActivity.dismiss(from)
             ScreenShareService.current?.viewerLeft(from)
             return
         }
@@ -104,13 +113,16 @@ object ScreenShare {
         Log.i(TAG, "asked to share the screen (app on screen: ${Core.visible}, sharing: ${svc != null})")
         val app = ctx.applicationContext
         channel(app)
+        askedBy = from
         // A TV: no "Start now" press needed (the owner already allowed this
         // device to watch). Android skips its prompt for an app allowed
         // PROJECT_MEDIA, which Shizuku can grant.
         val tv = com.mydomain.android.ui.tv.FormFactor.isTv(app)
         if (svc == null && tv) skipPrompt(app)
         val ask = Intent(app, ScreenConsentActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Its own task each time (taskAffinity ""): an old one still open
+            // would otherwise come forward instead, with its old request.
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
             .putExtra(ScreenConsentActivity.EXTRA_NODE, from)
         // Already sharing with another computer: ask by notification only
         // (never pop a screen over what you're showing).
@@ -127,6 +139,8 @@ object ScreenShare {
         val canOpen = Core.visible || (tv && android.provider.Settings.canDrawOverlays(app)) ||
             (unlocked && autoStart(app)) || noPrompt
         if (svc == null && canOpen && runCatching { app.startActivity(ask) }.onFailure { Log.w(TAG, "can't open the prompt: $it") }.isSuccess) return
+        // A TV never shows the notification: say so on screen.
+        if (tv) PeerPerms.tvHint(app, from)
         val pi = PendingIntent.getActivity(app, NOTE_ASK, ask, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val title = if (svc == null) R.string.screen_ask_title else R.string.screen_also_ask_title
         val n = NotificationCompat.Builder(app, CH)
@@ -242,7 +256,11 @@ object ScreenShare {
             } else from0
             val ms = if (kind == "swipe") e.optInt("ms", 300).toLong() else TAP_MS
             val played = if (helper != null) {
-                helper.touch(from0.first, from0.second, to.first, to.second, ms)
+                // After any letters still being typed (same queue).
+                touchShell.execute {
+                    if (!helper.touch(from0.first, from0.second, to.first, to.second, ms)) Log.w(TAG, "$kind not played")
+                }
+                true
             } else {
                 // No helper: Shizuku's `input` plays it (a TV, where the helper is often off).
                 val (x, y) = from0
@@ -267,27 +285,42 @@ object ScreenShare {
 
     /** Play a typed [e] (`text` or `key`): through Shizuku's `input` when it
      *  runs (any app, the real keys), else the Accessibility helper (text
-     *  into the focused box; Esc is Back, arrows move about). */
+     *  into the focused box; Esc is Back, arrows move about). Everything
+     *  goes through [touchShell], one after another, so letters, keys and
+     *  the touches between them land in the order they were sent. */
     private fun typeOn(helper: PhoneHelper?, kind: String, e: org.json.JSONObject): Boolean {
+        val shizuku = Privileged.ready()
         if (kind == "text") {
             val text = e.optString("text").take(500)
             if (text.isEmpty()) return false
-            // `input text` takes plain ASCII only (a space as %s); anything
-            // else goes through the helper.
-            if (Privileged.ready() && text.all { it.code in 0x20..0x7E }) {
-                val arg = text.replace(" ", "%s")
-                touchShell.execute { Privileged.run("input", "text", arg) }
-                return true
+            val ascii = text.all { it.code in 0x20..0x7E }
+            when {
+                // `input text` takes plain ASCII only (a space as %s).
+                shizuku && ascii -> {
+                    val arg = text.replace(" ", "%s")
+                    touchShell.execute { Privileged.run("input", "text", arg) }
+                }
+                helper != null -> touchShell.execute { helper.typeText(text) }
+                // Shizuku only (a TV with the helper off): the plain letters,
+                // the rest can't be typed that way.
+                shizuku -> {
+                    val arg = text.filter { it.code in 0x20..0x7E }.replace(" ", "%s")
+                    if (arg.isEmpty()) return false
+                    Log.w(TAG, "text: ${text.length - arg.length} characters left out (no helper)")
+                    touchShell.execute { Privileged.run("input", "text", arg) }
+                }
+                else -> return false
             }
-            return helper?.typeText(text) ?: false
+            return true
         }
         val key = e.optString("key")
         val code = KEY_CODES[key] ?: return false
-        if (Privileged.ready()) {
-            touchShell.execute { Privileged.run("input", "keyevent", code.toString()) }
-            return true
+        when {
+            shizuku -> touchShell.execute { Privileged.run("input", "keyevent", code.toString()) }
+            helper != null -> touchShell.execute { helper.editKey(key) }
+            else -> return false
         }
-        return helper?.editKey(key) ?: false
+        return true
     }
 
     /** [from], watching this screen, pressed "Control it". A TV (no
@@ -323,6 +356,7 @@ object ScreenShare {
             .setAutoCancel(true)
             .addAction(0, app.getString(R.string.screen_allow_control), allow)
             .build()
+        askedBy = from
         runCatching { app.getSystemService(NotificationManager::class.java)?.notify(NOTE_ASK, n) }
         return true
     }
@@ -405,6 +439,7 @@ class ScreenConsentActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        open.add(this)
         getSystemService(NotificationManager::class.java)?.cancel(ScreenShare.NOTE_ASK)
         node = intent?.getStringExtra(EXTRA_NODE).orEmpty()
         offer = intent?.getBooleanExtra(EXTRA_OFFER, false) == true
@@ -435,6 +470,11 @@ class ScreenConsentActivity : Activity() {
         if (!noPrompt && !offer && node.isNotEmpty() && ScreenShare.autoStart(this)) PhoneHelper.instance?.acceptCapture()
     }
 
+    override fun onDestroy() {
+        open.remove(this)
+        super.onDestroy()
+    }
+
     @Deprecated("Activity result API; this activity has no other result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
@@ -457,6 +497,19 @@ class ScreenConsentActivity : Activity() {
         /** Offer it to that computer once it runs (you started it here). */
         const val EXTRA_OFFER = "offer"
         private const val ASK = 1
+        private val open = java.util.concurrent.CopyOnWriteArrayList<ScreenConsentActivity>()
+
+        /** [node] stopped watching: close the question it brought up (not
+         *  one you opened yourself, to offer it your screen). */
+        fun dismiss(node: String) {
+            open.filter { it.node == node && !it.offer }.forEach { a ->
+                a.runOnUiThread {
+                    // Android's prompt too.
+                    a.finishActivity(ASK)
+                    a.finish()
+                }
+            }
+        }
     }
 }
 
@@ -609,7 +662,10 @@ class ScreenShareService : Service() {
                 }
                 // The next picture `everyMs` after this one began, not after it was sent.
                 val took = android.os.SystemClock.uptimeMillis() - began
-                if (current === this@ScreenShareService) h.postDelayed(this, (everyMs - took).coerceAtLeast(MIN_GAP_MS))
+                // Video: the encoder sends the frames itself, so this only
+                // looks who watches, and a second apart is enough (a TV has little CPU).
+                val every = if (video != null) VIDEO_TICK_MS else everyMs
+                if (current === this@ScreenShareService) h.postDelayed(this, (every - took).coerceAtLeast(MIN_GAP_MS))
             }
         })
         // Viewers added before the prompt was answered hear the control state now.
@@ -949,6 +1005,7 @@ class ScreenShareService : Service() {
         private const val QUALITY = 50
         /** A picture this often at "normal" speed (500 ms slow, 100 ms fast). */
         private const val EVERY_MS = 200L
+        private const val VIDEO_TICK_MS = 1_000L
         /** At least this long between pictures, however long one took. */
         private const val MIN_GAP_MS = 20L
         /** A still screen's picture again this often (the viewer calls a

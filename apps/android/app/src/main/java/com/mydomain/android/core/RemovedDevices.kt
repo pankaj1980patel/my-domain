@@ -3,6 +3,7 @@ package com.mydomain.android.core
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.mydomain.android.ScreenShare
 import org.json.JSONArray
 
 /** A removed device, as the core lists it (`RemovedDevice`). */
@@ -31,6 +32,9 @@ object RemovedDevices {
     suspend fun load() {
         val json = Core.call { e -> e.removedDevices() }
         list = parse(JSONArray(json))
+        // Removed here or on another device: it loses "always allow control",
+        // so allowing it back asks again.
+        list.forEach { ScreenShare.setControlAlways(Core.app, it.nodeId, false) }
     }
 
     /** Remove [node] for good. Throws the core's error. */

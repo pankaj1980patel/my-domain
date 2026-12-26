@@ -126,8 +126,9 @@ object OutgoingFiles {
  * files left out, as the core would), then sent from there. Sending a
  * folder gives no transfer ids, so the copies go once the core says no
  * folder is being sent any more (`foldersSending`, checked when an outgoing
- * transfer ends). Copies older than a day go anyway, and all of them when a
- * new process starts ([OutgoingFiles.clearAll] clears `outgoing`).
+ * transfer ends). A copy a failed or cancelled batch may have been sending
+ * stays, so Retry has its files. Copies older than a day go anyway (also
+ * when a new process starts, see [OutgoingFiles.clearAll]).
  */
 object OutgoingFolders {
     /** Most bytes copied for one folder. */
@@ -266,9 +267,14 @@ object OutgoingFolders {
             // Taken first: a copy tracked after this is counted as going below.
             val before = staged.toList()
             val going = Core.engine()?.foldersSending() ?: return@bg
-            if (going == 0u) before.forEach {
+            if (going != 0u) return@bg
+            // Retry sends from the copy again: keep those made before a batch
+            // that didn't finish started (the day-old sweep takes them).
+            val failed = TransferLog.list.filter { t -> !t.incoming && t.isBatch && t.state == TransferState.Failed }
+            before.forEach {
                 staged.remove(it)
-                runCatching { it.deleteRecursively() }
+                val made = it.lastModified()
+                if (failed.none { t -> t.started >= made }) runCatching { it.deleteRecursively() }
             }
         }
     }

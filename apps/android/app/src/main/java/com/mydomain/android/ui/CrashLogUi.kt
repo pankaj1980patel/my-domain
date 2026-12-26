@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mydomain.android.CrashLog
 import com.mydomain.android.R
+import com.mydomain.android.ui.tv.tvScrollable
 
 /**
  * "Crash log" (Settings, in every build; the Developer screen too): shown
@@ -55,10 +56,11 @@ private fun CrashLogDialog(text: String, close: () -> Unit, cleared: () -> Unit)
         containerColor = T.bar,
         title = { Text(stringResource(R.string.crash_log_title), color = T.text) },
         text = {
+            val scroll = rememberScrollState()
             SelectionContainer {
                 Text(
                     text,
-                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    Modifier.heightIn(max = 420.dp).tvScrollable(scroll).verticalScroll(scroll),
                     fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = T.text2,
                 )
             }

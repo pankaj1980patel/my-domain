@@ -70,6 +70,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlin.math.abs
+import android.view.ViewConfiguration
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onKeyEvent
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * This phone as a TV's remote, on the TV's page, laid out like a hand
@@ -119,6 +130,8 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
         queue.trySend("key" to key)
         Unit
     }
+    // A TV (as the remote of another) has no touch screen to swipe on.
+    val tv = LocalIsTv.current
     var touchpad by remember { mutableStateOf(RemoteLayout.touchpad(ctx)) }
     var keyboard by remember { mutableStateOf(false) }
     val enabled = live
@@ -135,13 +148,13 @@ fun TvRemoteTile(node: String, name: String, live: Boolean) {
             // Top: Power · Buttons | Touchpad · Keyboard.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 RoundKey(R.drawable.ic_lucide_power, R.string.tvr_power, "power", enabled, press, tint = T.danger, bg = T.dangerSoft, size = 52.dp)
-                ModeSwitch(touchpad, enabled) { touchpad = it; RemoteLayout.setTouchpad(ctx, it) }
+                if (!tv) ModeSwitch(touchpad, enabled) { touchpad = it; RemoteLayout.setTouchpad(ctx, it) }
                 ToggleKey(R.drawable.ic_lucide_keyboard, R.string.tvr_keyboard, keyboard, enabled) { keyboard = !keyboard }
             }
             if (keyboard) {
                 RemoteKeyboard(enabled, onSend = { pending.incrementAndGet(); queue.trySend("text" to it) }, press = press)
             }
-            if (touchpad) Touchpad(enabled, press) else DPad(enabled, press)
+            if (touchpad && !tv) Touchpad(enabled, press) else DPad(enabled, press)
             // The rockers, with Back, Home, Menu and Mute, Settings between them.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Rocker(R.string.tvr_vol, "volume_up", "volume_down", R.string.tvr_vol_up, R.string.tvr_vol_down, enabled, press)
@@ -205,7 +218,8 @@ private const val AGAIN = "#again"
  *  while held past a moment (an arrow held down keeps moving, a volume key
  *  keeps turning). With [onLong] instead, a tap is [onPress] and a hold is
  *  [onLong] once (a long press on the TV: OK's item menu, Power's menu).
- *  TalkBack gets a plain button, with the long press as its long click. */
+ *  TalkBack gets a plain button, with the long press as its long click; a
+ *  TV's D-pad focuses it and OK does the same ([dpadKey]). */
 private fun Modifier.repeatPress(
     enabled: Boolean,
     label: String,
@@ -223,6 +237,7 @@ private fun Modifier.repeatPress(
                 if (onLong != null) onLongClick { onLong(); true }
             }
         }
+        .dpadKey(enabled, repeat, onLong, onRepeat ?: onPress, onPress)
         .pointerInput(enabled, repeat, onLong != null) {
             if (!enabled) return@pointerInput
             if (onLong != null) {
@@ -239,11 +254,16 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.coroutin
 ) {
     kotlinx.coroutines.coroutineScope {
         detectTapGestures(onPress = {
+            // A touch that turns into a scroll of the page must not press the
+            // TV's key: wait a moment to see which it is.
+            val released = withTimeoutOrNull(SCROLL_WAIT_MS) { tryAwaitRelease() }
+            if (released == false) return@detectTapGestures
             onPress()
+            if (released == true) return@detectTapGestures
             var job: Job? = null
             if (repeat) {
                 job = launch {
-                    delay(400)
+                    delay(400 - SCROLL_WAIT_MS)
                     while (true) {
                         onRepeat()
                         delay(110)
@@ -254,6 +274,46 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.coroutin
             job?.cancel()
         })
     }
+}
+
+/** How long a touch waits before it counts as a press, not a scroll. */
+private const val SCROLL_WAIT_MS = 100L
+
+/** On a TV (as another TV's remote): the key takes focus and OK presses it,
+ *  held OK repeating or long-pressing as a finger would. */
+private fun Modifier.dpadKey(
+    enabled: Boolean,
+    repeat: Boolean,
+    onLong: (() -> Unit)?,
+    onRepeat: () -> Unit,
+    onPress: () -> Unit,
+): Modifier = composed {
+    if (!LocalIsTv.current || !enabled) return@composed Modifier
+    var focused by remember { mutableStateOf(false) }
+    val wash = T.accent.copy(alpha = 0.35f)
+    Modifier
+        // A wash, clipped to whatever shape the key is.
+        .drawWithContent {
+            drawContent()
+            if (focused) drawRect(wash)
+        }
+        .onFocusChanged { focused = it.isFocused }
+        .onKeyEvent { e ->
+            if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return@onKeyEvent false
+            val event = e.nativeKeyEvent
+            if (e.type == KeyEventType.KeyDown) {
+                when {
+                    // A key with a long press waits for the release or the hold.
+                    onLong != null -> if (event.repeatCount == 1) onLong()
+                    event.repeatCount == 0 -> onPress()
+                    repeat -> onRepeat()
+                }
+            } else if (e.type == KeyEventType.KeyUp && onLong != null) {
+                if (event.eventTime - event.downTime < ViewConfiguration.getKeyRepeatTimeout()) onPress()
+            }
+            true
+        }
+        .focusable()
 }
 
 /** The big round D-pad: four arrows round a ring and OK in the middle. */

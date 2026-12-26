@@ -34,7 +34,7 @@
 //! and rings if its own node id is in `ring_on`, until the timer is
 //! dismissed (here or on any device) or it gives up by itself.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -487,7 +487,7 @@ pub fn all<P: Platform>(ctx: &NetCtx<P>) -> Vec<Timer> {
 }
 
 /// Start a timer here: kept, and sent to your linked devices that
-/// understand timers (the others get it at their next link).
+/// understand timers, and the ones it rings on (see `send_all`).
 pub fn start_timer<P: Platform>(
     ctx: &NetCtx<P>,
     label: &str,
@@ -509,7 +509,7 @@ pub fn start_timer<P: Platform>(
             Err(e) => (Err(e), false),
         }
     })?;
-    send_all(ctx);
+    send_all(ctx, &t.ring_on);
     Ok(t)
 }
 
@@ -520,18 +520,21 @@ pub fn change_timer<P: Platform>(ctx: &NetCtx<P>, id: &str, op: &Op) -> crate::R
         node: &node,
         name: &name,
     };
-    let (t, changed) = with_map(ctx, |m| {
+    let (t, changed, mut ring) = with_map(ctx, |m| {
         let before = m.get(id).cloned();
         match change(m, id, op, &who, now_ms()) {
             Ok(t) => {
                 let changed = m.get(id) != before.as_ref();
-                (Ok((t, changed)), changed)
+                // Devices taken off the ring hear of it too.
+                let was = before.map(|b| b.ring_on).unwrap_or_default();
+                (Ok((t, changed, was)), changed)
             }
             Err(e) => (Err(e), false),
         }
     })?;
     if changed {
-        send_all(ctx);
+        ring.extend_from_slice(&t.ring_on);
+        send_all(ctx, &ring);
     }
     Ok(t)
 }
@@ -602,11 +605,33 @@ fn send_to<P: Platform>(ctx: &NetCtx<P>, node: &str) {
     send_control_to(ctx, node, &message(ctx));
 }
 
-/// Send the whole map to every linked device that understands it.
-fn send_all<P: Platform>(ctx: &NetCtx<P>) {
+/// Send the whole map to every linked device that understands it, and
+/// reliably to the ones in `ring`: a sleeping phone must hear of a timer
+/// that rings on it, so it's woken (like a chat message) rather than left to
+/// its next link.
+fn send_all<P: Platform>(ctx: &NetCtx<P>, ring: &[String]) {
+    let me = ctx.identity.lock().node_id.clone();
+    let wake: BTreeSet<&str> = ring
+        .iter()
+        .map(String::as_str)
+        .filter(|n| {
+            *n != me
+                && !n.starts_with("manual:")
+                && !ctx.revoked.is_revoked(n)
+                && ctx.peers.lock().contains_key(*n)
+                && supports(ctx, n)
+        })
+        .collect();
     let linked: Vec<String> = ctx.p2p_conns.lock().keys().cloned().collect();
-    for node in linked {
-        send_to(ctx, &node);
+    for node in linked.iter().filter(|n| !wake.contains(n.as_str())) {
+        send_to(ctx, node);
+    }
+    if !ctx.config.timers || wake.is_empty() {
+        return;
+    }
+    let msg = message(ctx);
+    for node in wake {
+        crate::engine::send_reliably(ctx, node, &msg);
     }
 }
 

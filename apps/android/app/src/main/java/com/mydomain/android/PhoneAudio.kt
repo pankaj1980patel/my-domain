@@ -130,7 +130,7 @@ object PhoneAudio {
         val ask = Intent(app, PhoneAudioConsentActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(PhoneAudioConsentActivity.EXTRA_NODE, from)
-        if (svc == null && Core.visible && runCatching { app.startActivity(ask) }.isSuccess) return
+        if (svc == null && PeerPerms.openAsk(app, ask, from)) return
         val pi = PendingIntent.getActivity(app, NOTE_ASK, ask, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(app, CH)
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)

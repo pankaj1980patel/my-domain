@@ -88,6 +88,7 @@ import { needUnlocked, phoneLocked } from "../lib/unlockGate";
 import { CtlRow } from "../components/CtlRow";
 import { quickGetClipboard, quickRing, quickSendClipboard, quickSendFile, quickSendFolder } from "../lib/quickActions";
 import Overview from "./device/Overview";
+import TvRemote from "./device/TvRemote";
 import { osName } from "../lib/deviceInfo";
 import { focusSoon, rememberFocus, trapTab } from "../lib/a11y";
 import PhotosTile from "./device/PhotosTile";
@@ -292,7 +293,7 @@ const TILES: TileDef[] = [
     tab: "remote",
     title: (n) =>
       state.status[n]?.platform === "android"
-        ? t("phoneScreen.title")
+        ? t(state.kinds[n]?.form === "tv" ? "tvScreen.title" : "phoneScreen.title")
         : state.status[n]?.actions.includes("input")
           ? t("screen.titleControl")
           : t("screen.title"),
@@ -304,14 +305,24 @@ const TILES: TileDef[] = [
     id: "keys",
     icon: "keyboard",
     tab: "remote",
-    title: () => t("control.group.keys"),
+    title: (n) => (state.kinds[n]?.form === "tv" ? t("feat.a.tvRemote") : t("control.group.keys")),
     available: (n) => !!state.status[n]?.actions.includes("key"),
     render: (n) => (
       <Show when={state.status[n]}>
         {(x) => (
-          <Group icon="keyboard" tone="violet" title={t("control.group.keys")}>
-            <KeyRow node={n} st={x()} />
-          </Group>
+          <Show
+            when={state.kinds[n]?.form === "tv"}
+            fallback={
+              <Group icon="keyboard" tone="violet" title={t("control.group.keys")}>
+                <KeyRow node={n} st={x()} />
+              </Group>
+            }
+          >
+            {/* A TV: its whole remote here (the phone has the same). */}
+            <Group icon="remote" tone="violet" title={t("feat.a.tvRemote")}>
+              <TvRemote node={n} />
+            </Group>
+          </Show>
         )}
       </Show>
     ),
@@ -2050,7 +2061,8 @@ function ScreenTile(props: { node: string }) {
     // The sidebar collapsing or expanding moves the page's left edge.
     tallObserver = new ResizeObserver(onResize);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && tall() && !full()) toggleTall();
+      // Not an Esc the picture already used (Back on a phone or TV).
+      if (e.key === "Escape" && !e.defaultPrevented && tall() && !full()) toggleTall();
     };
     window.addEventListener("keydown", onKey);
     onCleanup(() => {
@@ -2073,7 +2085,7 @@ function ScreenTile(props: { node: string }) {
     restoreFull = rememberFocus();
     setFull(true);
     // Controlling: keys go on to the computer (Shift+Esc leaves).
-    focusSoon(() => (controls() ? canvas : exitFullButton));
+    focusSoon(() => (controls() || phoneControl() ? canvas : exitFullButton));
     // Say once how to get the keyboard back and where the tools are.
     if (controls()) {
       setFullBanner(true);
@@ -2101,10 +2113,15 @@ function ScreenTile(props: { node: string }) {
   const phoneControl = () => phoneCanControl() && control();
 
 
+  // One message after another, in order (each goes on its own thread
+  // there otherwise).
+  let sending: Promise<unknown> = Promise.resolve();
   const send = (events: object[]) =>
-    commands.sendInput(props.node, JSON.stringify(events)).then((r) => {
-      if (r.status === "error") toast(friendlyError(r.error), "error");
-    });
+    (sending = sending.then(() =>
+      commands.sendInput(props.node, JSON.stringify(events)).then((r) => {
+        if (r.status === "error") toast(friendlyError(r.error), "error");
+      }),
+    ));
   const spot = (v: number, size: number) => Math.max(0, Math.min(10000, Math.round((v / Math.max(1, size)) * 10000)));
   const clickAt = (e: MouseEvent, button: "left" | "right") => {
     if (!controls() || stale()) return;
@@ -2281,9 +2298,14 @@ function ScreenTile(props: { node: string }) {
   // buttons: H Home, B Back, S recent apps, N notifications, ↑ ↓ volume,
   // V pastes this computer's clipboard there.
   let pasted = false;
+  // Only while its picture is live here: a share stopped, or one with
+  // another computer, leaves this page's keys alone.
+  const phoneKeys = () => phoneControl() && watching() && hasFrame() && !stale();
   const phoneKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing || e.key === "Dead" || e.key === "Process") return;
-    const mod = HERE_MAC ? e.metaKey : e.ctrlKey;
+    // AltGr (Windows and Linux layouts report Ctrl+Alt): a character, typed.
+    const altGr = e.getModifierState("AltGraph");
+    const mod = !altGr && (HERE_MAC ? e.metaKey : e.ctrlKey);
     if (mod && !e.altKey) {
       const k = e.key.toLowerCase();
       if (k === "v") {
@@ -2299,18 +2321,21 @@ function ScreenTile(props: { node: string }) {
       const btn: Record<string, string> = { h: "home", b: "back", s: "recents", n: "notifications" };
       if (btn[k]) {
         e.preventDefault();
-        runAction(props.node, "key", { key: btn[k] }).catch((err) => toast(friendlyError(err), "error"));
+        flushTyped();
+        const key = btn[k];
+        sending = sending.then(() => runAction(props.node, "key", { key }).catch((err) => toast(friendlyError(err), "error")));
         return;
       }
       if (e.key === "ArrowUp" || e.key === "ArrowDown") {
         e.preventDefault();
-        runAction(props.node, "volume", { step: e.key === "ArrowUp" ? 1 : -1 }).catch(() => {});
+        const step = e.key === "ArrowUp" ? 1 : -1;
+        sending = sending.then(() => runAction(props.node, "volume", { step }).catch(() => {}));
         return;
       }
       // Other shortcuts stay this window's (⌘W, ⌘Q, ⌘Tab...).
       return;
     }
-    if (e.ctrlKey || e.metaKey) return;
+    if (!altGr && (e.ctrlKey || e.metaKey)) return;
     const keys: Record<string, string> = {
       Enter: "enter", NumpadEnter: "enter", Backspace: "backspace", Escape: "esc",
       ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
@@ -2318,6 +2343,8 @@ function ScreenTile(props: { node: string }) {
     // Shift+Esc lets go of the keyboard (and leaves full screen), as for a computer.
     if (e.code === "Escape" && e.shiftKey) {
       e.preventDefault();
+      e.stopPropagation();
+      flushTyped();
       if (full()) exitFull();
       else canvas?.blur();
       keysHere = false;
@@ -2325,11 +2352,14 @@ function ScreenTile(props: { node: string }) {
     }
     const key = keys[e.code];
     if (key) {
+      // Taken here (Esc is Back there: it doesn't also leave full screen).
       e.preventDefault();
+      e.stopPropagation();
+      flushTyped();
       send([{ kind: "key", key }]);
       return;
     }
-    if (e.key.length === 1) {
+    if (e.key.length === 1 || [...e.key].length === 1) {
       e.preventDefault();
       typed += e.key;
       // Typed fast, letters go together (one message, in order).
@@ -2338,7 +2368,9 @@ function ScreenTile(props: { node: string }) {
   };
   let typed = "";
   let typedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Send the letters still waiting (before any key, paste, shortcut or tap). */
   const flushTyped = () => {
+    clearTimeout(typedTimer);
     typedTimer = undefined;
     const text = typed;
     typed = "";
@@ -2346,18 +2378,21 @@ function ScreenTile(props: { node: string }) {
   };
   const pasteText = (text: string) => {
     pasted = true;
+    flushTyped();
     const clean = text.replace(/\r\n?/g, "\n");
     if (!clean) return;
-    // Lines as text with Enter between them; the core takes 500 characters an event.
+    // Lines as text with Enter between them, 500 characters an event (whole
+    // characters: an emoji isn't cut in two), 64 events a message.
     const events: object[] = [];
     clean.split("\n").forEach((line, i) => {
       if (i) events.push({ kind: "key", key: "enter" });
-      for (let at = 0; at < line.length; at += 500) events.push({ kind: "text", text: line.slice(at, at + 500) });
+      const chars = [...line];
+      for (let at = 0; at < chars.length; at += 500) events.push({ kind: "text", text: chars.slice(at, at + 500).join("") });
     });
-    send(events.slice(0, 64));
+    for (let at = 0; at < events.length; at += 64) send(events.slice(at, at + 64));
   };
   const phonePaste = (e: ClipboardEvent) => {
-    if (!phoneControl()) return;
+    if (!phoneKeys()) return;
     e.preventDefault();
     pasteText(e.clipboardData?.getData("text/plain") ?? "");
   };
@@ -2367,7 +2402,7 @@ function ScreenTile(props: { node: string }) {
   // around it; a text box here keeps its own typing, and Shift+Esc lets go.
   let keysHere = true;
   createEffect(
-    on(phoneControl, (on) => {
+    on(phoneKeys, (on) => {
       if (!on) return;
       keysHere = true;
       queueMicrotask(() => canvas?.focus({ preventScroll: true }));
@@ -2376,19 +2411,26 @@ function ScreenTile(props: { node: string }) {
   const editable = (el: Element | null) =>
     !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement).isContentEditable);
   const pageKeyDown = (e: KeyboardEvent) => {
-    if (!phoneControl() || !keysHere || e.defaultPrevented) return;
+    if (!phoneKeys() || !keysHere || e.defaultPrevented) return;
     const at = document.activeElement;
-    // The picture's own handler has it; text boxes and open dialogs keep theirs.
-    if (at === canvas || editable(at) || at?.closest("dialog, [role=dialog]")) return;
+    // The picture's own handler has it; text boxes and other dialogs keep
+    // theirs (the full-screen stage is this one's).
+    if (at === canvas || editable(at)) return;
+    const dlg = at?.closest("dialog, [role=dialog]");
+    if (dlg && dlg !== stage) return;
     // A focused button keeps Enter, Space and Tab (it's what pressing it means).
     if (at instanceof HTMLButtonElement && (e.key === "Enter" || e.key === " " || e.key === "Tab")) return;
     phoneKeyDown(e);
   };
   window.addEventListener("keydown", pageKeyDown);
-  onCleanup(() => window.removeEventListener("keydown", pageKeyDown));
+  onCleanup(() => {
+    window.removeEventListener("keydown", pageKeyDown);
+    clearTimeout(typedTimer);
+  });
 
   const keyDown = (e: KeyboardEvent) => {
     if (phoneControl()) {
+      if (!phoneKeys()) return;
       keysHere = true;
       return phoneKeyDown(e);
     }
@@ -2463,7 +2505,8 @@ function ScreenTile(props: { node: string }) {
   let press: { x: number; y: number; at: number } | undefined;
   const pressDown = (e: PointerEvent) => {
     lone = undefined;
-    if (!phoneControl() || e.button !== 0 || (spaceHeld && zoom() > 1)) return;
+    // Ctrl+click on a Mac is a right-click (Back), not also a tap.
+    if (!phoneControl() || e.button !== 0 || (HERE_MAC && e.ctrlKey) || (spaceHeld && zoom() > 1)) return;
     e.preventDefault();
     const el = e.currentTarget as HTMLCanvasElement;
     // It takes the keyboard from here on (typing goes to the phone).
@@ -2477,11 +2520,15 @@ function ScreenTile(props: { node: string }) {
     if (!p || !phoneControl()) return;
     const el = e.currentTarget as HTMLCanvasElement;
     const ms = Math.round(performance.now() - p.at);
-    commands
-      .phoneTouch(props.node, p.x, p.y, spot(e.offsetX, el.clientWidth), spot(e.offsetY, el.clientHeight), ms)
-      .then((r) => {
+    const x2 = spot(e.offsetX, el.clientWidth);
+    const y2 = spot(e.offsetY, el.clientHeight);
+    // After any letters still waiting, in order.
+    flushTyped();
+    sending = sending.then(() =>
+      commands.phoneTouch(props.node, p.x, p.y, x2, y2, ms).then((r) => {
         if (r.status === "error") toast(friendlyError(r.error), "error");
-      });
+      }),
+    );
   };
   const phoneKey = (key: "back" | "home" | "recents") =>
     runAction(props.node, "key", { key }).catch((err) => toast(friendlyError(err), "error"));
@@ -2784,7 +2831,8 @@ function ScreenTile(props: { node: string }) {
       renew = setInterval(() => watch(true).catch(() => {}), 10_000);
       // Pictures stopped (link lost, or the other side said no): say so.
       watchdog = setInterval(() => {
-        if (paused()) return;
+        // Hidden, nothing is drawn: no telling whether pictures come.
+        if (paused() || document.hidden) return;
         const now = Date.now();
         if (hasFrame()) {
           if (now - lastFrame > 8000 && !stale()) {
@@ -2831,13 +2879,19 @@ function ScreenTile(props: { node: string }) {
     if (Date.now() - at < 60_000) start();
   });
   const leaveFull = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && full()) exitFull();
+    if (e.key === "Escape" && !e.defaultPrevented && full()) exitFull();
   };
   window.addEventListener("keydown", leaveFull);
-  // The window hidden (tray, minimized): the other device stops sending
-  // pictures nobody sees (battery, data); they come back when it shows.
+  // The window hidden (tray, minimized): a computer stops sending pictures
+  // nobody sees (battery, data); they come back when it shows. A phone or TV
+  // ends its share at a stop and asks its owner again, so it is watched
+  // until the view closes.
   const onVisibility = () => {
     if (!watching()) return;
+    if (isPhone()) {
+      if (!document.hidden) lastFrame = began = Date.now();
+      return;
+    }
     if (document.hidden && !paused()) {
       setPaused(true);
       if (renew) clearInterval(renew);
@@ -2859,7 +2913,7 @@ function ScreenTile(props: { node: string }) {
   const spaceDown = (e: KeyboardEvent) => {
     // A computer being controlled types its spaces: it pans with the
     // middle button or Shift + scroll.
-    if (e.code !== "Space" || zoom() === 1 || !watching() || controls()) return;
+    if (e.code !== "Space" || zoom() === 1 || !watching() || controls() || phoneControl()) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) return;
     if (!scroller?.matches(":hover") && document.activeElement !== canvas) return;
@@ -2884,7 +2938,10 @@ function ScreenTile(props: { node: string }) {
     stop();
   });
 
-  const title = () => (isPhone() ? t("phoneScreen.title") : controls() ? t("screen.titleControl") : t("screen.title"));
+  /** A TV (Android too) is called a TV, not a phone. */
+  const isTv = () => state.kinds[props.node]?.form === "tv";
+  const title = () =>
+    isPhone() ? t(isTv() ? "tvScreen.title" : "phoneScreen.title") : controls() ? t("screen.titleControl") : t("screen.title");
   /** Zoom, fit, full screen, rotate and the picture gear: over the picture,
    *  or in the floating bar at full screen. */
   const toolbar = () => (
@@ -3015,7 +3072,7 @@ function ScreenTile(props: { node: string }) {
       </div>
       <Show when={!watching()}>
         <p class="muted small">
-          {isPhone() ? t("phoneScreen.hint") : controls() ? t("screen.hintControl") : t("screen.hint")}
+          {isPhone() ? t(isTv() ? "tvScreen.hint" : "phoneScreen.hint") : controls() ? t("screen.hintControl") : t("screen.hint")}
         </p>
       </Show>
       {/* Locked: unlock it from here first (also while watching). */}
@@ -3092,7 +3149,7 @@ function ScreenTile(props: { node: string }) {
                         : connecting()
                           ? t("screen.connecting", { name: peerName(props.node) })
                           : isPhone()
-                            ? t("phoneScreen.waiting")
+                            ? t(isTv() ? "tvScreen.waiting" : "phoneScreen.waiting")
                             : t("screen.waiting")}
                     </p>
                   }
@@ -3519,12 +3576,13 @@ function QuickTiles(props: { node: string; st: DeviceStatus }) {
       });
     return out;
   };
-  // Done waiting once the status shows it.
+  // Done waiting once the status shows it (tracks both the waits and the
+  // tiles' states, so it runs again on each status push).
   createEffect(() => {
-    const w = untrack(waiting);
+    const w = waiting();
+    const now = Object.fromEntries(tiles().map((d) => [d.key, d.on()]));
     const keys = Object.keys(w);
     if (!keys.length) return;
-    const now = Object.fromEntries(tiles().map((d) => [d.key, d.on()]));
     const done = keys.filter((k) => now[k] === w[k]);
     if (done.length) setWaiting((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !done.includes(k))));
   });
@@ -3538,14 +3596,19 @@ function QuickTiles(props: { node: string; st: DeviceStatus }) {
     });
     setTimeout(() => setWaiting((m) => (m[d.key] === want ? Object.fromEntries(Object.entries(m).filter(([k]) => k !== d.key)) : m)), QUICK_WAIT_MS);
   };
+  // The tiles by key: a status push makes new definitions, but the same
+  // keys keep their buttons (and keyboard focus).
+  const keys = createMemo(() => tiles().map((d) => d.key), undefined, { equals: (a, b) => a.join() === b.join() });
+  const def = (key: string) => tiles().find((d) => d.key === key);
   return (
-    <Show when={tiles().length}>
+    <Show when={keys().length}>
       <div class="qs-tiles" role="group" aria-label={t("control.group.quick")}>
-        <For each={tiles()}>
-          {(d) => {
-            const busy = () => waiting()[d.key] !== undefined;
-            const on = () => (busy() ? waiting()[d.key] : !!d.on());
-            const sub = () => d.sub?.() ?? t(on() ? "control.on" : "control.off");
+        <For each={keys()}>
+          {(key) => {
+            const d = () => def(key)!;
+            const busy = () => waiting()[key] !== undefined;
+            const on = () => (busy() ? waiting()[key] : !!def(key)?.on());
+            const sub = () => def(key)?.sub?.() ?? t(on() ? "control.on" : "control.off");
             return (
               <button
                 class="qs-tile"
@@ -3553,14 +3616,14 @@ function QuickTiles(props: { node: string; st: DeviceStatus }) {
                 aria-pressed={on()}
                 aria-busy={busy()}
                 disabled={busy()}
-                title={`${d.label}: ${sub()}`}
-                onClick={() => tap(d)}
+                title={`${d().label}: ${sub()}`}
+                onClick={() => tap(d())}
               >
                 <span class="qs-icon" classList={{ "is-busy": busy() }}>
-                  <Icon name={d.icon} size={18} />
+                  <Icon name={d().icon} size={18} />
                 </span>
                 <span class="qs-text">
-                  <span class="qs-label">{d.label}</span>
+                  <span class="qs-label">{d().label}</span>
                   <span class="qs-sub">{sub()}</span>
                 </span>
               </button>

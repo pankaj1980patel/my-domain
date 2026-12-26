@@ -744,11 +744,20 @@ mod os {
         root: u32,
         cursor: u32,
         pixmap: u32,
+        /// Where the pointer is held while captured (every move is measured
+        /// from here, so there must be room on all sides).
         park: (i16, i16),
+        /// Where it was, put back when the capture ends.
+        home: (i16, i16),
     }
 
     fn grab(c: &RustConnection, n: usize) -> Result<Grab, String> {
-        let root = c.setup().roots.get(n).ok_or("no screen")?.root;
+        let screen = c.setup().roots.get(n).ok_or("no screen")?;
+        let root = screen.root;
+        let centre = (
+            (screen.width_in_pixels / 2) as i16,
+            (screen.height_in_pixels / 2) as i16,
+        );
         // An invisible cursor while captured.
         let pixmap = c.generate_id().map_err(|e| e.to_string())?;
         c.create_pixmap(1, pixmap, root, 1, 1)
@@ -795,11 +804,24 @@ mod os {
             .map_err(|e| e.to_string())?
             .reply()
             .map_err(|e| e.to_string())?;
+        // To the centre: at the edge it left by, it couldn't move further.
+        c.warp_pointer(x11rb::NONE, root, 0, 0, 0, 0, centre.0, centre.1)
+            .map_err(|e| e.to_string())?;
+        // Where it really went (a gap between monitors holds it elsewhere).
+        // The round trip also brings in the moves made before the warp,
+        // which are dropped.
+        let parked = c
+            .query_pointer(root)
+            .map_err(|e| e.to_string())?
+            .reply()
+            .map_err(|e| e.to_string())?;
+        while let Ok(Some(_)) = c.poll_for_event() {}
         Ok(Grab {
             root,
             cursor,
             pixmap,
-            park: (q.root_x, q.root_y),
+            park: (parked.root_x, parked.root_y),
+            home: (q.root_x, q.root_y),
         })
     }
 
@@ -880,6 +902,8 @@ mod os {
                         std::thread::sleep(Duration::from_millis(2));
                     }
                 }
+                let (hx, hy) = g.home;
+                let _ = c.warp_pointer(x11rb::NONE, g.root, 0, 0, 0, 0, hx, hy);
                 let _ = c.ungrab_keyboard(x11rb::CURRENT_TIME);
                 let _ = c.ungrab_pointer(x11rb::CURRENT_TIME);
                 let _ = c.free_cursor(g.cursor);

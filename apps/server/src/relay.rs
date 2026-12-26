@@ -29,16 +29,24 @@
 //! 4 MiB/s, bursts up to 4x). A sender over budget is SLOWED (we stop reading
 //! its socket for a moment, so TCP pushes back), never dropped: relayed
 //! frames aren't retransmitted, so dropping one would lose a message.
+//! An account past `RELAY_BYTES_PER_DAY` (default 20 GiB) is slowed to
+//! `SLOW_RATE` until its day is over.
+//!
+//! Bounds: queued bytes are capped per device, per account and server-wide,
+//! and only so many sockets may be waiting to sign in (per address too). A
+//! device's new socket closes its old one, and signing out closes them.
 //! `GET /relay/stats` reports aggregate counters (no per-user data).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::State;
-use axum::response::IntoResponse;
+use axum::extract::{ConnectInfo, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use futures::{SinkExt, StreamExt};
@@ -57,6 +65,18 @@ const BIN_VERSION: u8 = 1;
 /// Largest binary frame: a screen snapshot (at most 600 KB) and its
 /// framing, with room to spare. Clients send bigger ones as text.
 pub const MAX_BIN_FRAME: usize = 1024 * 1024;
+/// Sockets still to send their first (sign-in) frame: server-wide, and from
+/// one address (an account's devices all reconnect at once after a restart).
+/// Each may make the server buffer up to `MAX_FRAME`.
+const MAX_PENDING: usize = 128;
+const MAX_PENDING_PER_ADDR: usize = MAX_CONNS_PER_USER;
+/// Relay volume an account gets at full speed in 24 h (`RELAY_BYTES_PER_DAY`).
+const BYTES_PER_DAY: u64 = 20 * 1024 * 1024 * 1024;
+/// The rate past it: still enough for messages and a slow file.
+const SLOW_RATE: f64 = 256.0 * 1024.0;
+const DAY: Duration = Duration::from_secs(24 * 3600);
+/// How long a closed socket's writer gets to say why before it's dropped.
+const CLOSE_GRACE: Duration = Duration::from_secs(1);
 
 /// What goes out on a device's socket.
 #[derive(Debug)]
@@ -65,6 +85,8 @@ enum Out {
     Bin(Vec<u8>),
     /// The session was signed out: close the socket.
     Close,
+    /// The same device connected again: close this (old) socket.
+    Replaced,
 }
 
 impl Out {
@@ -72,7 +94,7 @@ impl Out {
         match self {
             Out::Text(t) => t.len(),
             Out::Bin(b) => b.len(),
-            Out::Close => 0,
+            Out::Close | Out::Replaced => 0,
         }
     }
 }
@@ -109,6 +131,9 @@ type Conns = Arc<Mutex<HashMap<Key, (u64, Queue, Arc<AtomicU64>)>>>;
 /// or on purpose) must not make the server hold frames without end: past
 /// this the sender is told the target is offline, as if it had gone.
 pub const MAX_QUEUED: usize = 16 * 1024 * 1024;
+/// The same for all of one account's sockets, and for the whole server.
+const MAX_QUEUED_ACCOUNT: usize = 32 * 1024 * 1024;
+const MAX_QUEUED_TOTAL: usize = 256 * 1024 * 1024;
 /// Most bytes of everything queued for one device for a binary (media)
 /// frame to be added (it may take the queue past this by one frame). Media is only worth anything fresh: past this the frame
 /// is dropped without a word (the receiver sees a gap and asks for a key
@@ -128,12 +153,33 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 struct Queue {
     tx: mpsc::UnboundedSender<Out>,
     bytes: Arc<AtomicUsize>,
+    /// Bytes queued for all of the account's sockets, and for everyone's.
+    account: Arc<AtomicUsize>,
+    total: Arc<AtomicUsize>,
     /// The session id of the token it signed in with (empty for an old
     /// token), so signing out that session closes it.
     sid: Arc<str>,
+    /// Replaced or signed out: nothing more it sends is forwarded.
+    closed: Arc<AtomicBool>,
 }
 
 impl Queue {
+    fn new(
+        tx: mpsc::UnboundedSender<Out>,
+        sid: Arc<str>,
+        account: Arc<AtomicUsize>,
+        total: Arc<AtomicUsize>,
+    ) -> Self {
+        Queue {
+            tx,
+            bytes: Arc::default(),
+            account,
+            total,
+            sid,
+            closed: Arc::default(),
+        }
+    }
+
     /// Queue `out` unless the device already has `MAX_QUEUED` bytes waiting
     /// (`false`: the sender is told it's offline). A binary frame has the
     /// smaller `MAX_QUEUED_MEDIA`, and is dropped silently (`true`) past it.
@@ -141,6 +187,8 @@ impl Queue {
         let n = out.len();
         let media = matches!(out, Out::Bin(_));
         let prev = self.bytes.fetch_add(n, Ordering::AcqRel);
+        let account = self.account.fetch_add(n, Ordering::AcqRel);
+        let total = self.total.fetch_add(n, Ordering::AcqRel);
         // A media frame is let in while less than the cap is waiting (so a
         // big key frame still passes an empty queue); control frames up to
         // the cap, counting themselves.
@@ -149,15 +197,72 @@ impl Queue {
         } else {
             prev.saturating_add(n) > MAX_QUEUED
         };
-        if over {
-            self.bytes.fetch_sub(n, Ordering::AcqRel);
+        // The wider caps only refuse a device that is already behind, so
+        // one slow socket can't cut off the others.
+        let crowded = prev > MAX_QUEUED_MEDIA
+            && (account.saturating_add(n) > MAX_QUEUED_ACCOUNT
+                || total.saturating_add(n) > MAX_QUEUED_TOTAL);
+        if over || crowded {
+            self.release(n);
             return media;
         }
         if self.tx.send(out).is_err() {
-            self.bytes.fetch_sub(n, Ordering::AcqRel);
+            self.release(n);
             return false;
         }
         true
+    }
+
+    /// `n` queued bytes left the queue.
+    fn release(&self, n: usize) {
+        self.bytes.fetch_sub(n, Ordering::AcqRel);
+        self.account.fetch_sub(n, Ordering::AcqRel);
+        self.total.fetch_sub(n, Ordering::AcqRel);
+    }
+
+    /// Stop forwarding what this socket sends and have its writer close it.
+    fn close(&self, out: Out) {
+        self.closed.store(true, Ordering::Release);
+        let _ = self.tx.send(out);
+    }
+}
+
+/// Sockets not signed in yet, by address.
+type PendingMap = Arc<Mutex<HashMap<String, usize>>>;
+
+/// One socket's place among the pending ones, given back on drop.
+struct Pending {
+    map: PendingMap,
+    addr: String,
+}
+
+impl Pending {
+    /// `None` when the server or `addr` has too many already. An empty
+    /// `addr` (no peer address) counts only server-wide.
+    fn take(map: &PendingMap, addr: String) -> Option<Pending> {
+        let mut m = map.lock().unwrap();
+        let all: usize = m.values().sum();
+        let mine = m.get(&addr).copied().unwrap_or(0);
+        if all >= MAX_PENDING || (!addr.is_empty() && mine >= MAX_PENDING_PER_ADDR) {
+            return None;
+        }
+        *m.entry(addr.clone()).or_insert(0) += 1;
+        Some(Pending {
+            map: Arc::clone(map),
+            addr,
+        })
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let mut m = self.map.lock().unwrap();
+        if let Some(n) = m.get_mut(&self.addr) {
+            *n -= 1;
+            if *n == 0 {
+                m.remove(&self.addr);
+            }
+        }
     }
 }
 
@@ -221,6 +326,12 @@ pub struct RelayState {
     /// Bytes per second per account.
     rate: f64,
     buckets: Arc<Mutex<HashMap<String, Bucket>>>,
+    /// user -> when its 24 h started and the bytes relayed since.
+    days: Arc<Mutex<HashMap<String, (Instant, u64)>>>,
+    per_day: u64,
+    /// Bytes queued for all sockets.
+    queued: Arc<AtomicUsize>,
+    pending: PendingMap,
     /// When `buckets` next drops its full ones (ms since `epoch`).
     next_sweep: Arc<AtomicU64>,
     stats: Arc<Stats>,
@@ -236,7 +347,9 @@ impl RelayState {
             .and_then(|v| v.parse::<f64>().ok())
             .filter(|r| *r > 0.0)
             .unwrap_or(4.0 * 1024.0 * 1024.0);
-        Self::with_rate(sessions, rate)
+        let mut s = Self::with_rate(sessions, rate);
+        s.per_day = crate::limits::env_or("RELAY_BYTES_PER_DAY", BYTES_PER_DAY);
+        s
     }
 
     pub fn with_rate(sessions: Arc<Sessions>, rate: f64) -> Self {
@@ -246,6 +359,10 @@ impl RelayState {
             next_id: Arc::default(),
             rate,
             buckets: Arc::default(),
+            days: Arc::default(),
+            per_day: BYTES_PER_DAY,
+            queued: Arc::default(),
+            pending: Arc::default(),
             next_sweep: Arc::default(),
             stats: Arc::default(),
             epoch: Instant::now(),
@@ -280,11 +397,13 @@ impl RelayState {
     /// Close `user_id`'s sockets that signed in with session `sid` (all of
     /// them for `None`): the session was signed out.
     pub fn sign_out(&self, user_id: &str, sid: Option<&str>) {
-        for ((u, _), (_, q, _)) in self.conns.lock().unwrap().iter() {
-            if u == user_id && sid.is_none_or(|s| *q.sid == *s) {
-                let _ = q.tx.send(Out::Close);
+        self.conns.lock().unwrap().retain(|(u, _), (_, q, _)| {
+            let out = u == user_id && sid.is_none_or(|s| *q.sid == *s);
+            if out {
+                q.close(Out::Close);
             }
-        }
+            !out
+        });
     }
 
     /// Open relay sockets (for `/admin/limits`).
@@ -304,11 +423,32 @@ impl RelayState {
                 .store(ms + BUCKET_SWEEP.as_millis() as u64, Ordering::Relaxed);
             let (rate, burst) = (self.rate, self.burst());
             buckets.retain(|_, b| !b.full(rate, burst, now));
+            self.days
+                .lock()
+                .unwrap()
+                .retain(|_, (since, _)| now.saturating_duration_since(*since) < DAY);
         }
+        let (rate, burst) = if self.spent(user, n, now) > self.per_day {
+            let slow = self.rate.min(SLOW_RATE);
+            (slow, slow * 4.0)
+        } else {
+            (self.rate, self.burst())
+        };
         let b = buckets
             .entry(user.to_string())
             .or_insert_with(|| Bucket::new(self.burst(), now));
-        b.take(n, self.rate, self.burst(), now)
+        b.take(n, rate, burst, now)
+    }
+
+    /// Count `n` more bytes for `user`; its total in the current 24 h.
+    fn spent(&self, user: &str, n: usize, now: Instant) -> u64 {
+        let mut days = self.days.lock().unwrap();
+        let d = days.entry(user.to_string()).or_insert((now, 0));
+        if now.saturating_duration_since(d.0) >= DAY {
+            *d = (now, 0);
+        }
+        d.1 = d.1.saturating_add(n as u64);
+        d.1
     }
 }
 
@@ -321,9 +461,20 @@ pub fn router(state: RelayState) -> Router {
         .with_state(state)
 }
 
-async fn upgrade(ws: WebSocketUpgrade, State(s): State<RelayState>) -> impl IntoResponse {
+async fn upgrade(
+    peer: Option<ConnectInfo<SocketAddr>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+    State(s): State<RelayState>,
+) -> Response {
+    let addr = peer.map_or_else(String::new, |ConnectInfo(p)| {
+        crate::limits::client_key(crate::devices::client_ip(p, &headers))
+    });
+    let Some(pending) = Pending::take(&s.pending, addr) else {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    };
     ws.max_message_size(MAX_FRAME)
-        .on_upgrade(move |socket| serve(socket, s))
+        .on_upgrade(move |socket| serve(socket, s, pending))
 }
 
 async fn stats(State(s): State<RelayState>) -> Json<Value> {
@@ -337,9 +488,11 @@ async fn stats(State(s): State<RelayState>) -> Json<Value> {
     }))
 }
 
-async fn serve(mut socket: WebSocket, s: RelayState) {
+async fn serve(mut socket: WebSocket, s: RelayState, pending: Pending) {
     // 1. Authenticate with the first frame.
-    let Some((user_id, sid, node_id)) = authenticate(&mut socket, &s).await else {
+    let auth = authenticate(&mut socket, &s).await;
+    drop(pending);
+    let Some((user_id, sid, node_id)) = auth else {
         let _ = socket
             .send(Message::Text(json!({"error": "unauthorized"}).to_string()))
             .await;
@@ -348,13 +501,6 @@ async fn serve(mut socket: WebSocket, s: RelayState) {
     let key: Key = (user_id.clone(), node_id.clone());
     let my_id = s.next_id.fetch_add(1, Ordering::Relaxed);
     let (tx, mut rx) = mpsc::unbounded_channel::<Out>();
-    let queued = Arc::new(AtomicUsize::new(0));
-    let queue = Queue {
-        tx,
-        bytes: Arc::clone(&queued),
-        sid: sid.into(),
-    };
-    let own_queue = queue.clone();
     let heard = Arc::new(AtomicU64::new(s.now_ms()));
     let admitted = {
         let mut conns = s.conns.lock().unwrap();
@@ -364,20 +510,30 @@ async fn serve(mut socket: WebSocket, s: RelayState) {
             .keys()
             .filter(|(u, n)| *u == user_id && *n != node_id)
             .count();
-        let ok = others < MAX_CONNS_PER_USER;
-        if ok {
-            conns.insert(key.clone(), (my_id, queue, Arc::clone(&heard)));
-        }
-        ok
+        (others < MAX_CONNS_PER_USER).then(|| {
+            let account = conns
+                .iter()
+                .find(|((u, _), _)| *u == user_id)
+                .map(|(_, (_, q, _))| Arc::clone(&q.account))
+                .unwrap_or_default();
+            let queue = Queue::new(tx, sid.into(), account, Arc::clone(&s.queued));
+            let old = conns.insert(key.clone(), (my_id, queue.clone(), Arc::clone(&heard)));
+            // The old socket must not live on: unlisted, `sign_out` could
+            // never close it.
+            if let Some((_, old, _)) = old {
+                old.close(Out::Replaced);
+            }
+            queue
+        })
     };
-    if !admitted {
+    let Some(own_queue) = admitted else {
         let _ = socket
             .send(Message::Text(
                 json!({"error": "too many connections"}).to_string(),
             ))
             .await;
         return;
-    }
+    };
     if socket
         .send(Message::Text(
             json!({"ok": true, "bin": BIN_VERSION}).to_string(),
@@ -400,12 +556,20 @@ async fn serve(mut socket: WebSocket, s: RelayState) {
             let incoming = tokio::time::timeout(IDLE_TIMEOUT, stream.next()).await;
             let Ok(incoming) = incoming else { break }; // silent too long
             heard.store(s.now_ms(), Ordering::Relaxed);
+            if own_queue.closed.load(Ordering::Acquire) {
+                tokio::time::sleep(CLOSE_GRACE).await;
+                break;
+            }
             let (len, to, out) = match incoming {
                 Some(Ok(Message::Text(text))) => {
                     // Charged before parsing, as everything read is.
                     throttle(&s, &user_id, text.len()).await;
-                    let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
-                    let (Some(to), Some(data)) = (v["to"].as_str(), v.get("data")) else { continue };
+                    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+                        continue;
+                    };
+                    let (Some(to), Some(data)) = (v["to"].as_str(), v.get("data")) else {
+                        continue;
+                    };
                     let out = json!({"from": node_id, "data": data}).to_string();
                     (text.len(), to.to_string(), Out::Text(out))
                 }
@@ -414,7 +578,9 @@ async fn serve(mut socket: WebSocket, s: RelayState) {
                     let parsed = (frame.len() <= MAX_BIN_FRAME)
                         .then(|| parse_bin(&frame))
                         .flatten()
-                        .and_then(|(to, payload)| Some((to.to_string(), bin_out(&node_id, payload)?)));
+                        .and_then(|(to, payload)| {
+                            Some((to.to_string(), bin_out(&node_id, payload)?))
+                        });
                     let Some((to, out)) = parsed else {
                         s.stats.dropped.fetch_add(1, Ordering::Relaxed);
                         continue;
@@ -426,7 +592,10 @@ async fn serve(mut socket: WebSocket, s: RelayState) {
             };
             // Same account only: the target is looked up under the
             // sender's own user id.
-            let target = s.conns.lock().unwrap()
+            let target = s
+                .conns
+                .lock()
+                .unwrap()
                 .get(&(user_id.clone(), to.clone()))
                 .map(|(_, q, _)| q.clone());
             let delivered = target.map(|q| q.push(out)).unwrap_or(false);
@@ -437,13 +606,15 @@ async fn serve(mut socket: WebSocket, s: RelayState) {
                 // Through our own queue, so the writer is the only one
                 // that touches the socket.
                 let reply = json!({"error": "offline", "to": to}).to_string();
-                if !own_queue.push(Out::Text(reply)) { break; }
+                if !own_queue.push(Out::Text(reply)) {
+                    break;
+                }
             }
         }
     };
     let writer = async {
         while let Some(out) = rx.recv().await {
-            queued.fetch_sub(out.len(), Ordering::AcqRel);
+            own_queue.release(out.len());
             let msg = match out {
                 Out::Text(t) => Message::Text(t),
                 Out::Bin(b) => Message::Binary(b),
@@ -452,8 +623,14 @@ async fn serve(mut socket: WebSocket, s: RelayState) {
                     let _ = sink.send(Message::Text(bye)).await;
                     break;
                 }
+                Out::Replaced => {
+                    let _ = sink.send(Message::Close(None)).await;
+                    break;
+                }
             };
-            if sink.send(msg).await.is_err() { break; }
+            if sink.send(msg).await.is_err() {
+                break;
+            }
         }
     };
     // Either half ending ends the connection.
@@ -462,6 +639,11 @@ async fn serve(mut socket: WebSocket, s: RelayState) {
         _ = writer => {}
     }
     remove_if_ours(&s, &key, my_id);
+    // Give back what was still waiting, to the account's and server's counts.
+    rx.close();
+    while let Ok(out) = rx.try_recv() {
+        own_queue.release(out.len());
+    }
     tracing::info!(user = %user_id, node = %node_id, "relay: disconnected");
 }
 
@@ -838,11 +1020,7 @@ mod tests {
     #[test]
     fn a_device_that_stops_reading_cannot_make_the_server_hold_frames_without_end() {
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let q = Queue {
-            tx,
-            bytes: Arc::default(),
-            sid: "".into(),
-        };
+        let q = Queue::new(tx, "".into(), Arc::default(), Arc::default());
         let chunk = "x".repeat(1024 * 1024);
         let mut taken = 0;
         while q.push(Out::Text(chunk.clone())) {
@@ -853,18 +1031,14 @@ mod tests {
         assert!(!q.push(Out::Text("x".into())));
         // Draining (as the socket pump does) makes room again.
         let out = rx.try_recv().unwrap();
-        q.bytes.fetch_sub(out.len(), Ordering::AcqRel);
+        q.release(out.len());
         assert!(q.push(Out::Text(chunk)));
     }
 
     #[test]
     fn media_frames_are_dropped_silently_past_a_small_cap() {
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let q = Queue {
-            tx,
-            bytes: Arc::default(),
-            sid: "".into(),
-        };
+        let q = Queue::new(tx, "".into(), Arc::default(), Arc::default());
         let frame = vec![0u8; 100 * 1024];
         for _ in 0..10 {
             assert!(q.push(Out::Bin(frame.clone()))); // never "offline"
@@ -917,6 +1091,39 @@ mod tests {
         let mut keys: Vec<String> = s.buckets.lock().unwrap().keys().cloned().collect();
         keys.sort();
         assert_eq!(keys, vec!["busy".to_string(), "new".to_string()]);
+    }
+
+    #[test]
+    fn a_reconnect_closes_the_old_socket() {
+        let port = start();
+        let t = tok("alice");
+        let mut old = client(port, &t, "laptop");
+        next_json(&mut old);
+        let mut new = client(port, &t, "laptop");
+        assert_eq!(next_json(&mut new)["ok"], true);
+        assert!(matches!(old.read(), Ok(M::Close(_)) | Err(_)));
+    }
+
+    #[test]
+    fn one_accounts_sockets_share_a_queue_cap() {
+        let account: Arc<AtomicUsize> = Arc::default();
+        let total: Arc<AtomicUsize> = Arc::default();
+        let queue = || {
+            let (tx, rx) = mpsc::unbounded_channel();
+            let q = Queue::new(tx, "".into(), account.clone(), total.clone());
+            (q, rx)
+        };
+        let chunk = "x".repeat(1024 * 1024);
+        let (mut taken, mut held) = (0, Vec::new());
+        for _ in 0..4 {
+            let (q, rx) = queue();
+            while q.push(Out::Text(chunk.clone())) {
+                taken += 1;
+            }
+            held.push((q, rx));
+        }
+        // The cap, plus the frame each later device may always have.
+        assert!(taken <= MAX_QUEUED_ACCOUNT / chunk.len() + 3, "{taken}");
     }
 
     #[test]

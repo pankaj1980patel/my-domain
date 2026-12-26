@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import com.mydomain.android.core.Core
+import com.mydomain.android.core.PermsPlan
 import com.mydomain.android.core.TvPlan
 import com.mydomain.android.core.TvRemotePlan
 import com.mydomain.android.ui.tv.FormFactor
@@ -226,8 +227,33 @@ object Controls {
         ScreenShareService.current?.controls(from) == true ||
             (PeerPerms.screenAllowed(from) && ScreenShare.controlAlways(ctx, from))
 
+    /** [from] may work what plays and the volume here: the rule of the
+     *  guarded actions, for `media_command` too. Told when it may not. */
+    fun mayMedia(ctx: Context, from: String): Boolean {
+        if (from.isEmpty() || FormFactor.isTv(ctx) || mayControl(ctx, from)) return true
+        sayRefused(from)
+        return false
+    }
+
+    /** When each device was last told it isn't allowed to control this phone. */
+    private val refusedSaid = PermsPlan.Throttle()
+
+    /** Tell [from] why nothing happened (`perm_refused`, as the core does for
+     *  what it refuses itself), not too often. */
+    private fun sayRefused(from: String) {
+        if (!refusedSaid.due(from, PermsPlan.CONTROL, System.currentTimeMillis())) return
+        val msg = JSONObject().put("type", "perm_refused").put("from", Core.me?.nodeId ?: "")
+            .put("perm", PermsPlan.CONTROL).put("why", "not_allowed")
+        runCatching { Core.engine()?.sendLive(from, msg.toString()) }
+            .onFailure { Log.w(TAG, "can't say it's refused: $it") }
+    }
+
+    /** Actions that change nothing in the status, and come many a second
+     *  from a remote. */
+    private val MOMENTARY = setOf("key", "text")
+
     fun run(ctx: Context, name: String, args: JSONObject, fromName: String = "", from: String = ""): Boolean {
-        if (from.isNotEmpty() && name in GUARDED && !FormFactor.isTv(ctx) && !mayControl(ctx, from)) {
+        if (name in GUARDED && !mayMedia(ctx, from)) {
             Log.w(TAG, "$name from $fromName refused: not allowed to control this phone")
             return false
         }
@@ -327,7 +353,8 @@ object Controls {
                 else -> false
             }
         }.onFailure { Log.w(TAG, "action $name failed", it) }.getOrDefault(false)
-        onChange()
+        // Not worth rebuilding the status for each.
+        if (name !in MOMENTARY) onChange()
         return ok
     }
 }

@@ -3,6 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
+use crate::capabilities::Clipboard;
 use crate::engine::NetCtx;
 use crate::events::CoreEvent;
 use crate::platform::Platform;
@@ -38,6 +39,20 @@ pub fn remember<P: Platform>(ctx: &NetCtx<P>, text: &str, from: Option<&str>) {
         h.iter().cloned().collect()
     };
     ctx.sink.emit(CoreEvent::ClipboardHistory { entries });
+}
+
+/// Whether `text`, on the clipboard now, must stay on this device. A verdict
+/// taken when it got there counts first: a password received as sensitive
+/// (`features::share`) carries no mark of the OS's, and one the watcher
+/// judged private may be asked about with another app in front. Else, with
+/// the watcher not running, it's judged now.
+pub(crate) fn is_private<P: Platform>(ctx: &NetCtx<P>, clip: &dyn Clipboard, text: &str) -> bool {
+    let judged = ctx.clip_private.lock().clone();
+    match judged {
+        Some((t, true)) if t == text => true,
+        Some((t, false)) if t == text && ctx.clip_active.load(Ordering::Relaxed) => false,
+        _ => clip.keep_private(),
+    }
 }
 
 /// Largest clipboard text written here from another device.
@@ -84,25 +99,13 @@ impl<P: Platform> ControlHandler<P> for ClipboardHandler {
                 let requester = msg.sender();
                 if !requester.is_empty() {
                     let me = ctx.identity.lock().node_id.clone();
-                    // A password on the clipboard isn't handed out. With
-                    // the watcher running, its verdict from when the text
-                    // was copied counts (the app in front now may not be
-                    // the one copied from); else it's judged now.
+                    // A password on the clipboard isn't handed out.
                     let current = ctx
                         .platform
                         .clipboard()
                         .and_then(|c| {
                             let text = c.get()?;
-                            let judged = ctx.clip_private.lock().clone();
-                            let private = match judged {
-                                Some((t, p))
-                                    if t == text && ctx.clip_active.load(Ordering::Relaxed) =>
-                                {
-                                    p
-                                }
-                                _ => c.keep_private(),
-                            };
-                            (!private).then_some(text)
+                            (!is_private(ctx, c, &text)).then_some(text)
                         })
                         .unwrap_or_default();
                     let resp = serde_json::json!({

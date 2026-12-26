@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import com.mydomain.android.ui.tv.tvScrollable
 
 /**
  * Preview a file of another device's shared folder without downloading it:
@@ -222,12 +223,14 @@ fun FilePreviewDialog() {
                         val text by produceState("", s.file) {
                             value = withContext(Dispatchers.IO) { runCatching { FilePreview.readText(File(s.file)) }.getOrDefault("") }
                         }
+                        val scroll = rememberScrollState()
                         Text(
                             text,
                             color = T.text,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
-                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(16.dp),
+                            modifier = Modifier.fillMaxSize().tvScrollable(scroll).verticalScroll(scroll)
+                                .horizontalScroll(rememberScrollState()).padding(16.dp),
                         )
                     }
                     else -> Unit

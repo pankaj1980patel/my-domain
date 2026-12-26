@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.imePadding
 
 /** How wide the screens that are not laid out for a TV (lists, forms)
  *  get, centred: a phone column stretched over 1900 px reads badly. */
@@ -52,6 +53,8 @@ fun TvScaffold(
 ) {
     val entry = remember { FocusRequester() }
     var railFocused by remember { mutableStateOf(false) }
+    // Gone with the rail: its "I have focus" must not outlive it.
+    if (!showRail) railFocused = false
     LaunchedEffect(screenKey) {
         // After the new screen has composed and laid out.
         delay(300)
@@ -65,7 +68,8 @@ fun TvScaffold(
             Column(Modifier.weight(1f).fillMaxSize().padding(end = TvSafeHorizontal, top = TvSafeVertical, bottom = TvSafeVertical)) {
                 banner()
                 Box(
-                    Modifier.weight(1f).fillMaxSize().padding(start = if (showRail) 8.dp else TvSafeHorizontal),
+                    // Above the on-screen keyboard, so a field being typed in stays visible.
+                    Modifier.weight(1f).fillMaxSize().padding(start = if (showRail) 8.dp else TvSafeHorizontal).imePadding(),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Box(

@@ -564,7 +564,12 @@ pub fn file_manager_menu() -> FileManagerMenu {
 /// (Windows) or the file manager's menus (Linux).
 #[tauri::command]
 #[specta::specta]
-pub fn set_file_manager_menu(on: bool) -> Result<FileManagerMenu, mdcore::CoreError> {
+pub async fn set_file_manager_menu(on: bool) -> Result<FileManagerMenu, mdcore::CoreError> {
+    // PowerShell on Windows takes a while: off the window's thread.
+    crate::off_ui(move || set_menu(on)).await
+}
+
+fn set_menu(on: bool) -> Result<FileManagerMenu, mdcore::CoreError> {
     #[cfg(any(windows, target_os = "linux"))]
     {
         let done = if on { menu::install() } else { menu::remove() };

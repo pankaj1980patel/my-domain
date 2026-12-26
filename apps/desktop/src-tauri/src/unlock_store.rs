@@ -110,6 +110,21 @@ pub async fn unlock_forget(node_id: String, app: AppHandle) {
     off_ui(move || set_app_secret(&app, &key(&node_id), None)).await
 }
 
+/// The removed devices changed (removed here or on another computer): a
+/// removed phone's kept unlock goes with it (the ids also hold the ones
+/// allowed again, which keep theirs).
+pub fn on_revocations(app: &AppHandle, node_ids: &[String]) {
+    let Some(engine) = app.try_state::<Eng>() else {
+        return;
+    };
+    let removed = engine.removed_devices();
+    for node in node_ids {
+        if removed.iter().any(|d| &d.node_id == node) {
+            set_app_secret(app, &key(node), None);
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod bio {
     use std::sync::mpsc;

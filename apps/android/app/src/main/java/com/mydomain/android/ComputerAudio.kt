@@ -105,7 +105,7 @@ object ComputerAudio {
         main.post { offers[from] = System.currentTimeMillis() }
         PhoneAudio.channel(app)
         val ask = askIntent(app, from, ComputerAudioAskActivity.ASK)
-        if (Core.visible && runCatching { app.startActivity(ask) }.isSuccess) return
+        if (PeerPerms.openAsk(app, ask, from)) return
         val name = Core.peerName(from)
         val n = NotificationCompat.Builder(app, PhoneAudio.CH)
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
@@ -313,6 +313,9 @@ class ComputerAudioService : Service() {
         setLowLatency(Core.nearby[n]?.lowLatency == true)
         lastFrame = 0L
         startedAt = System.currentTimeMillis()
+        // The new one is asked at once, not at the old one's next renewal.
+        renewedAt = 0L
+        tries = 0
         current = this
         ResourceLedger.hold(ResourceBook.Kind.SERVICE, "ComputerAudioService")
         holdLocks()
@@ -426,8 +429,6 @@ class ComputerAudioService : Service() {
     /** Renew the listen every 10 s (connecting first if needed), and stop
      *  when the frames stop coming. */
     private fun renew() {
-        var renewedAt = 0L
-        var tries = 0
         while (running && current === this) {
             val now = System.currentTimeMillis()
             val n = node
@@ -437,7 +438,8 @@ class ComputerAudioService : Service() {
                 when {
                     r == null -> {}
                     r.isSuccess -> {
-                        renewedAt = now
+                        // Not if it was switched meanwhile: the new one is due.
+                        if (n == node) renewedAt = now
                         tries = 0
                     }
                     r.exceptionOrNull() is MdException.NotConnected && tries < TRIES -> {
@@ -473,6 +475,9 @@ class ComputerAudioService : Service() {
     }
 
     private var lockRenewedAt = 0L
+    /** When the listen was last renewed, and the tries with no link yet. */
+    @Volatile private var renewedAt = 0L
+    @Volatile private var tries = 0
 
     /** The player, on its own urgent-audio thread (frames arrive on the
      *  core's thread and only go into the buffer): [PlaybackPlan.PERIOD_MS]

@@ -71,6 +71,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Calendar
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 
 /** How long after the last change a note saves itself. */
 private const val SAVE_AFTER_MS = 600L
@@ -115,9 +116,13 @@ fun NotesScreen(onHelp: () -> Unit, onBack: () -> Unit, openNote: String? = null
             onOpened()
         }
     }
+    // The list's search, filter and place are kept while a note is open.
+    val places = rememberSaveableStateHolder()
     val o = open
     if (o == null) {
-        NotesList(onOpen = { show(it) }, onNew = { show(null) }, onHelp = onHelp, onBack = onBack)
+        places.SaveableStateProvider("list") {
+            NotesList(onOpen = { show(it) }, onNew = { show(null) }, onHelp = onHelp, onBack = onBack)
+        }
     } else {
         key(opened) {
             NoteEditor(

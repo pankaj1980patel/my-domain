@@ -95,8 +95,9 @@ fn max_age_of(text: &str) -> u64 {
         return MAX_AGE_SECS;
     };
     let momentary = match v.get("type").and_then(|t| t.as_str()) {
-        // A link opened hours later is no longer wanted.
-        Some("ring" | "open_url") => true,
+        // A link opened (or a notification button pressed) hours later is
+        // no longer wanted.
+        Some("ring" | "open_url" | "notif_action") => true,
         Some("action") => matches!(
             v.get("name").and_then(|n| n.as_str()),
             Some(
@@ -114,6 +115,17 @@ fn max_age_of(text: &str) -> u64 {
                     | "radio"
                     | "bt_connect"
                     | "bt_disconnect"
+                    // Typing and presses: replayed later they land in
+                    // whatever is in front then.
+                    | "key"
+                    | "text"
+                    | "wifi"
+                    | "screen_settings"
+                    | "dial"
+                    | "launch"
+                    | "search"
+                    | "screen_control"
+                    | "storage_access"
             )
         ),
         _ => false,
@@ -135,6 +147,38 @@ fn expired<P: Platform>(ctx: &NetCtx<P>, node_id: &str, ids: Vec<String>) {
     }
 }
 
+/// Drop what waited too long, noting the ids in `gone`.
+fn drop_old(q: &mut VecDeque<Queued>, now: u64, gone: &mut Vec<String>) {
+    q.retain(|m| {
+        let keep = now.saturating_sub(m.at) <= m.max_age;
+        if !keep {
+            gone.push(m.id.clone());
+        }
+        keep
+    });
+}
+
+/// Expire what waited too long for any peer, linked or not, so the UI hears
+/// "not sent" when it happens and not at the next link.
+fn expire_old<P: Platform>(ctx: &NetCtx<P>) {
+    let mut gone: Vec<(String, Vec<String>)> = Vec::new();
+    {
+        let now = now_secs();
+        let mut out = ctx.outbox.lock();
+        out.retain(|node, q| {
+            let mut ids = Vec::new();
+            drop_old(q, now, &mut ids);
+            if !ids.is_empty() {
+                gone.push((node.clone(), ids));
+            }
+            !q.is_empty()
+        });
+    }
+    for (node, ids) in gone {
+        expired(ctx, &node, ids);
+    }
+}
+
 /// Send what's due for `node_id`, in order: messages not sent yet, ones sent
 /// over `RESEND_SECS` ago, or (`all`, on a new link) everything unacknowledged.
 /// Stops at the first failure (no link). Returns whether message `id` went out.
@@ -146,13 +190,7 @@ pub fn pump<P: Platform>(ctx: &NetCtx<P>, node_id: &str, all: bool, id: Option<&
         return false;
     };
     let now = now_secs();
-    q.retain(|m| {
-        let keep = now.saturating_sub(m.at) <= m.max_age;
-        if !keep {
-            gone.push(m.id.clone());
-        }
-        keep
-    });
+    drop_old(q, now, &mut gone);
     let mut sent_it = false;
     let mut i = 0;
     while i < q.len() {
@@ -214,6 +252,7 @@ pub fn flush<P: Platform>(ctx: &NetCtx<P>, node_id: &str) {
 /// it and reconnect; the connect ladder wakes the device by push, and the
 /// new link gets everything unacknowledged.
 pub fn retry_due<P: Platform>(ctx: &NetCtx<P>) {
+    expire_old(ctx);
     let nodes: Vec<String> = ctx.outbox.lock().keys().cloned().collect();
     heard_forget_others(&nodes);
     for node in nodes {
@@ -375,6 +414,10 @@ mod age_tests {
             "brightness",
             "slides",
             "ringer",
+            "key",
+            "text",
+            "wifi",
+            "dial",
         ] {
             let m = format!(r#"{{"type":"action","name":"{n}","args":null}}"#);
             assert_eq!(max_age_of(&m), MOMENTARY_MAX_AGE_SECS, "{n}");

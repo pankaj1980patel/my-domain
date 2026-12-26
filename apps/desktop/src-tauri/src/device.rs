@@ -520,15 +520,13 @@ mod slides {
     #[cfg(target_os = "linux")]
     pub fn ready() -> Result<(), &'static str> {
         let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland");
-        // Wayland: wtype; X11 (or an X app under Wayland): xdotool.
-        let wtype = wayland && has("wtype", &["-h"]);
-        let xdotool = std::env::var_os("DISPLAY").is_some() && has("xdotool", &["version"]);
-        if wtype || xdotool {
-            Ok(())
-        } else if wayland {
-            Err("wtype")
+        // Wayland: wtype (xdotool would reach only the X apps under it);
+        // X11: xdotool.
+        if wayland {
+            has("wtype", &["-h"]).then_some(()).ok_or("wtype")
         } else {
-            Err("xdotool")
+            let xdotool = std::env::var_os("DISPLAY").is_some() && has("xdotool", &["version"]);
+            xdotool.then_some(()).ok_or("xdotool")
         }
     }
 
@@ -549,7 +547,7 @@ mod slides {
             "Install xdotool (X11) or wtype (Wayland) to change slides from your phone."
         })?;
         let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland");
-        let ok = if wayland && has("wtype", &["-h"]) {
+        let ok = if wayland {
             run("wtype", &["-k", w])
         } else {
             run("xdotool", &["key", x])

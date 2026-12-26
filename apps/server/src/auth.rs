@@ -102,7 +102,8 @@ impl Guesses {
         now: Instant,
     ) -> Result<(), std::time::Duration> {
         [
-            self.pair.blocked(&Self::pair_key(ip, user), GUESSES_PER_PAIR, now),
+            self.pair
+                .blocked(&Self::pair_key(ip, user), GUESSES_PER_PAIR, now),
             self.user.blocked(user, GUESSES_PER_USER, now),
             self.ip.blocked(ip, GUESSES_PER_IP, now),
         ]
@@ -133,7 +134,9 @@ impl Guard {
         Guard {
             guesses: Default::default(),
             rate: std::sync::Mutex::new(crate::limits::Buckets::per_minute(
-                per_min, burst, MAX_TRACKED,
+                per_min,
+                burst,
+                MAX_TRACKED,
             )),
             permits: std::sync::Arc::new(tokio::sync::Semaphore::new(permits)),
         }
@@ -436,16 +439,25 @@ pub async fn verify(
     }
     let users = s.db.collection::<User>(crate::models::USERS_COLL);
     let found = users.find_one(doc! { "username": &username }).await?;
-    check_password(&ip, &username, &req.password, found.map(|u| u.password_hash)).await?;
+    check_password(
+        &ip,
+        &username,
+        &req.password,
+        found.map(|u| u.password_hash),
+    )
+    .await?;
     Ok(StatusCode::OK)
 }
 
 /// `POST /auth/logout`: sign out the session this token belongs to (a token
 /// from before session ids signs out every session of the account).
 pub async fn logout(State(s): State<AppState>, user: AuthUser) -> Result<StatusCode, AppError> {
+    // Looked up first: signing out drops the session from the list.
+    let node = s.sessions.device_to_forget(&user.user_id, &user.sid).await;
     let all = s.sessions.logout(&user).await?;
     s.relay
         .sign_out(&user.user_id, (!all).then_some(user.sid.as_str()));
+    forget_signed_out(&s, &user.user_id, all, node.as_deref()).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -454,7 +466,18 @@ pub async fn logout(State(s): State<AppState>, user: AuthUser) -> Result<StatusC
 pub async fn logout_all(State(s): State<AppState>, user: AuthUser) -> Result<StatusCode, AppError> {
     s.sessions.logout_all(&user.user_id).await?;
     s.relay.sign_out(&user.user_id, None);
+    crate::devices::forget_all(&s, &user.user_id, None).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A signed-out device is no longer listed or pushed to (`all`: every
+/// session went, so every device does).
+async fn forget_signed_out(s: &AppState, user_id: &str, all: bool, node: Option<&str>) {
+    if all {
+        crate::devices::forget_all(s, user_id, None).await;
+    } else if let Some(node) = node {
+        crate::devices::forget(s, user_id, node).await;
+    }
 }
 
 /// `GET /auth/sessions`: the account's signed-in sessions (this one first,
@@ -483,6 +506,7 @@ pub async fn revoke_session(
     if req.id.is_empty() || req.id.len() > 64 {
         return Err(AppError::BadRequest("id must be a session id".into()));
     }
+    let node = s.sessions.device_to_forget(&user.user_id, &req.id).await;
     let all = s
         .sessions
         .revoke_session(&user, &req.id)
@@ -490,6 +514,7 @@ pub async fn revoke_session(
         .ok_or_else(|| AppError::NotFound("no such session".into()))?;
     s.relay
         .sign_out(&user.user_id, (!all).then_some(req.id.as_str()));
+    forget_signed_out(&s, &user.user_id, all, node.as_deref()).await;
     Ok(Json(serde_json::json!({ "signed_out_all": all })))
 }
 
@@ -535,6 +560,8 @@ pub async fn change_password(
         e => e,
     })?;
     let password_hash = hash_password_blocking(&req.new_password).await?;
+    // The caller stays listed; the update below empties the session list.
+    let mine = s.sessions.node_of(&user.user_id, &user.sid).await;
     users
         .update_one(
             doc! { "_id": oid },
@@ -546,6 +573,7 @@ pub async fn change_password(
         .await?;
     s.sessions.forget(&user.user_id);
     s.relay.sign_out(&user.user_id, None);
+    crate::devices::forget_all(&s, &user.user_id, mine.as_deref()).await;
     let token = s.sessions.issue(&user.user_id, &user.username).await?;
     Ok(Json(TokenResp {
         token,

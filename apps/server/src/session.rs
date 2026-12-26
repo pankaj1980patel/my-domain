@@ -264,6 +264,30 @@ impl Sessions {
         self.touch(user, Some((node_id, name))).await;
     }
 
+    /// The device that registered with session `sid`, if one did.
+    pub async fn node_of(&self, user_id: &str, sid: &str) -> Option<String> {
+        let a = self.account(user_id, true).await.ok()?;
+        let rec = a.sessions.iter().find(|r| r.sid == sid)?;
+        (!rec.node_id.is_empty()).then(|| rec.node_id.clone())
+    }
+
+    /// The device to drop from the registry when `sid` is signed out: the
+    /// one it registered, unless a newer session is signed in on it (an old
+    /// entry of a device that has since signed in again).
+    pub async fn device_to_forget(&self, user_id: &str, sid: &str) -> Option<String> {
+        let a = self.account(user_id, true).await.ok()?;
+        let rec = a.sessions.iter().find(|r| r.sid == sid)?;
+        let now = now_secs() as i64;
+        let newer = a.sessions.iter().any(|r| {
+            r.sid != rec.sid
+                && r.node_id == rec.node_id
+                && r.created > rec.created
+                && r.exp >= now
+                && !a.revoked.iter().any(|x| x.sid == r.sid)
+        });
+        (!rec.node_id.is_empty() && !newer).then(|| rec.node_id.clone())
+    }
+
     /// The account's signed-in sessions, this one first, then the most
     /// recently seen (signed-out and expired ones left out).
     pub async fn list(&self, user: &AuthUser) -> Result<Vec<SessionOut>, AppError> {
@@ -408,6 +432,24 @@ mod tests {
         let list = s.list(&uf).await.unwrap();
         assert_eq!(list.len(), 1);
         assert!(list[0].current);
+    }
+
+    #[tokio::test]
+    async fn a_signed_out_session_takes_its_device_unless_a_newer_one_has_it() {
+        let s = Sessions::test("k");
+        let rec = |sid: &str, created: i64| SessionRec {
+            sid: sid.into(),
+            created,
+            last_seen: created,
+            exp: now_secs() as i64 + 60,
+            node_id: "n1".into(),
+            name: "Pixel".into(),
+        };
+        s.store().put_session("u", rec("old", 1)).await.unwrap();
+        s.store().put_session("u", rec("new", 2)).await.unwrap();
+        assert_eq!(s.device_to_forget("u", "old").await, None);
+        assert_eq!(s.device_to_forget("u", "new").await.as_deref(), Some("n1"));
+        assert_eq!(s.node_of("u", "old").await.as_deref(), Some("n1"));
     }
 
     #[tokio::test]

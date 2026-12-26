@@ -109,6 +109,12 @@ pub fn on_watch(app: &AppHandle, from: &str, on: bool) {
             "Turn it off in my-domain's settings.",
         ),
         Err(why) => {
+            // macOS's own prompt, which also lists my-domain in its settings
+            // (it shows once).
+            #[cfg(target_os = "macos")]
+            if why == "screen_recording" {
+                mac::ask();
+            }
             crate::notify::post_always(app, &format!("{who} can't see this screen"), needs(why));
             return;
         }
@@ -778,6 +784,7 @@ mod mac {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGPreflightScreenCaptureAccess() -> bool;
+        fn CGRequestScreenCaptureAccess() -> bool;
     }
 
     /// my-domain may record the screen (Privacy & Security > Screen
@@ -785,6 +792,12 @@ mod mac {
     pub fn allowed() -> bool {
         // SAFETY: takes no arguments and only reads the permission.
         unsafe { CGPreflightScreenCaptureAccess() }
+    }
+
+    /// Have macOS ask for it (only the first time does anything).
+    pub fn ask() {
+        // SAFETY: takes no arguments; shows macOS's own prompt.
+        unsafe { CGRequestScreenCaptureAccess() };
     }
 }
 

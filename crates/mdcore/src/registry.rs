@@ -465,7 +465,8 @@ pub fn turn_credentials_cached(
 
 /// Outbound reachability: can we reach the server at all?
 pub fn health_ok(url: &str) -> bool {
-    ureq::get(&format!("{}/health", base(url)))
+    crate::tls::http()
+        .get(&format!("{}/health", base(url)))
         .timeout(Duration::from_secs(5))
         .call()
         .is_ok()
@@ -583,7 +584,8 @@ pub fn registry_fetch(
 ) -> Result<Vec<RegistryDevice>, String> {
     // `.query` percent-encodes the value; node ids are opaque strings and
     // were previously pasted into the URL raw.
-    ureq::get(&format!("{}/devices", base(url)))
+    crate::tls::http()
+        .get(&format!("{}/devices", base(url)))
         .query("exclude", exclude)
         .timeout(Duration::from_secs(10))
         .set("Authorization", &format!("Bearer {token}"))

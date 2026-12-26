@@ -537,17 +537,53 @@ class PhoneHelper : AccessibilityService() {
         return field.text?.toString() ?: ""
     }
 
+    /** What this helper last put in a box (the computer's keyboard): its
+     *  node, text, cursor and when. A box's own report lags behind a fast
+     *  typist (the next letters would overwrite the last), and a password
+     *  box reports only dots, so the helper goes by its own copy while it
+     *  is the one typing there. */
+    private var typedNode: AccessibilityNodeInfo? = null
+    private var typedText = ""
+    private var typedCursor = 0
+    private var typedAt = 0L
+
+    /** [field]'s text and selection as this helper should see them: its
+     *  own copy for the box it just typed into (always for a password box),
+     *  else what the box says. A password box it hasn't typed into yet
+     *  starts empty (its dots say nothing of what's there). */
+    private fun current(field: AccessibilityNodeInfo): Triple<String, Int, Int> {
+        // A password box's own copy holds only while its dots still match it:
+        // the box was cleared (sent, signed in) or typed into on the phone itself.
+        // Its report lags a fast typist, so a fresh copy is trusted either way.
+        val fresh = android.os.SystemClock.uptimeMillis() - typedAt < TYPED_FRESH_MS
+        val mine = typedNode == field &&
+            (fresh || (field.isPassword && fieldText(field).length == typedText.length))
+        if (mine) return Triple(typedText, typedCursor, typedCursor)
+        if (field.isPassword) return Triple("", 0, 0)
+        val now = fieldText(field)
+        val (a, b) = selection(field, now.length)
+        return Triple(now, a, b)
+    }
+
     /** Put [text] in [field] with the cursor at [cursor]. */
     private fun setField(field: AccessibilityNodeInfo, text: String, cursor: Int): Boolean {
         val set = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, set)) return false
         val at = cursor.coerceIn(0, text.length)
+        moveCursor(field, at)
+        typedNode = field
+        typedText = text
+        typedCursor = at
+        typedAt = android.os.SystemClock.uptimeMillis()
+        return true
+    }
+
+    private fun moveCursor(field: AccessibilityNodeInfo, at: Int): Boolean {
         val sel = Bundle().apply {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, at)
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, at)
         }
-        field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
-        return true
+        return field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
     }
 
     /** The cursor (or selection) in [field], within [len]. */
@@ -562,14 +598,13 @@ class PhoneHelper : AccessibilityService() {
     fun typeText(text: String): Boolean {
         markUse()
         val field = focusedField() ?: return false
-        val now = fieldText(field)
-        val (a, b) = selection(field, now.length)
+        val (now, a, b) = current(field)
         return setField(field, now.substring(0, a) + text + now.substring(b), a + text.length)
     }
 
     /** A computer's key while it controls this screen: Backspace and Enter
      *  in the focused box, Esc is Back, arrows move about (Android 13+) or
-     *  the cursor. */
+     *  the cursor (a whole character at a time: an emoji is one). */
     fun editKey(key: String): Boolean {
         markUse()
         val field = focusedField()
@@ -577,8 +612,7 @@ class PhoneHelper : AccessibilityService() {
             "esc" -> return performGlobalAction(GLOBAL_ACTION_BACK)
             "backspace" -> {
                 field ?: return false
-                val now = fieldText(field)
-                val (a, b) = selection(field, now.length)
+                val (now, a, b) = current(field)
                 if (a == b && a == 0) return true
                 val from = if (a == b) now.offsetByCodePoints(a, -1) else a
                 return setField(field, now.substring(0, from) + now.substring(b), from)
@@ -590,14 +624,18 @@ class PhoneHelper : AccessibilityService() {
                 return if (Build.VERSION.SDK_INT >= 33) performGlobalAction(20) else false
             }
             "left", "right" -> if (field != null) {
-                val now = fieldText(field)
-                val (a, b) = selection(field, now.length)
-                val at = if (key == "left") (if (a == b) maxOf(0, a - 1) else a) else (if (a == b) minOf(now.length, b + 1) else b)
-                val sel = Bundle().apply {
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, at)
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, at)
+                val (now, a, b) = current(field)
+                val at = when {
+                    a != b -> if (key == "left") a else b
+                    key == "left" -> if (a == 0) 0 else now.offsetByCodePoints(a, -1)
+                    else -> if (b >= now.length) now.length else now.offsetByCodePoints(b, 1)
                 }
-                return field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
+                if (!moveCursor(field, at)) return false
+                if (typedNode == field) {
+                    typedCursor = at
+                    typedAt = android.os.SystemClock.uptimeMillis()
+                }
+                return true
             }
         }
         return press("dpad_$key")
@@ -647,6 +685,9 @@ class PhoneHelper : AccessibilityService() {
 
     companion object {
         private const val TAG = "mydomain_helper"
+        /** How long the helper trusts its own copy of a box it typed into
+         *  over the box's report (which lags behind fast typing). */
+        private const val TYPED_FRESH_MS = 1_500L
         /** The panel's first draw. */
         private const val FIRST_LOOK_MS = 700L
         private const val STEP_MS = 300L

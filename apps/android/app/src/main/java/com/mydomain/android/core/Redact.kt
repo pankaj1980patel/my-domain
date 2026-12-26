@@ -24,6 +24,9 @@ object Redact {
     private val TEXT_EVENTS = setOf(
         "code-copied", "verification-code", "verification-code-gone",
         "clipboard-event", "clipboard-history",
+        // Typed from a computer or a phone's TV remote (maybe a password),
+        // and a text message being sent.
+        "input-event", "action-event", "phone-data-request",
     )
 
     /** Text fields of an event that may carry a secret. */

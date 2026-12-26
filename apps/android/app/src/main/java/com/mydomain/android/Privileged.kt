@@ -71,16 +71,27 @@ object Privileged {
             )
             m.isAccessible = true
             val p = m.invoke(null, arrayOf(*cmd), null, null) as Process
-            val done = waitFor(p, TimeUnit.SECONDS.toMillis(10))
-            if (!done) p.destroy()
-            val code = if (done) p.exitValue() else -1
-            if (code != 0) {
-                val err = runCatching { p.errorStream.bufferedReader().readText().take(200) }.getOrDefault("")
-                Log.w(TAG, "${cmd.joinToString(" ")} → $code $err")
+            try {
+                val done = waitFor(p, TimeUnit.SECONDS.toMillis(10))
+                // Killed before its errors are read, or the read would wait with it.
+                if (!done) p.destroy()
+                val code = if (done) p.exitValue() else -1
+                if (code != 0) {
+                    val err = runCatching { p.errorStream.bufferedReader().readText().take(200) }.getOrDefault("")
+                    Log.w(TAG, "${shown(cmd)} → $code $err")
+                }
+                code == 0
+            } finally {
+                // Its pipes and the remote process, also when it ended well.
+                runCatching { p.destroy() }
             }
-            code == 0
-        }.onFailure { Log.w(TAG, "${cmd.joinToString(" ")} failed: $it") }.getOrDefault(false)
+        }.onFailure { Log.w(TAG, "${shown(cmd)} failed: $it") }.getOrDefault(false)
     }
+
+    /** [cmd] for the log, less anything typed (`input text`: it may be a
+     *  password typed from a computer). */
+    private fun shown(cmd: Array<out String>): String =
+        if (cmd.size >= 2 && cmd[0] == "input" && cmd[1] == "text") "input text <${cmd.size - 2} typed>" else cmd.joinToString(" ")
 
     /** Wait up to [ms] for [p] to exit. Not Process.waitFor(timeout): it
      *  polls exitValue() and expects IllegalThreadStateException while the

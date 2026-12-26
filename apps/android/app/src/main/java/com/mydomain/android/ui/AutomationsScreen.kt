@@ -43,6 +43,7 @@ import com.mydomain.android.core.TriggerKind
 import com.mydomain.android.core.timeAgo
 import org.json.JSONObject
 import java.util.UUID
+import androidx.compose.foundation.ScrollState
 
 /** What can start one, with how the form says it. */
 private val KINDS = listOf(
@@ -75,8 +76,12 @@ fun AutomationsScreen(onBack: () -> Unit, found: String? = null) {
 
     BackHandler(enabled = editing != null) { editing = null }
 
+    // The list keeps its place while the form (which starts at its top) is open.
+    val listScroll = rememberScrollState()
+    val formScroll = remember(editing?.id) { ScrollState(0) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        Modifier.fillMaxSize().verticalScroll(if (editing == null) listScroll else formScroll)
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         BackBar(stringResource(R.string.automations_title), { if (editing != null) editing = null else onBack() })

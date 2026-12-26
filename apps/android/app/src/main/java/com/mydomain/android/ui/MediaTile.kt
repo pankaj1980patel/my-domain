@@ -43,6 +43,7 @@ import com.mydomain.android.core.friendlyError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.mydomain.android.ui.tv.tvSliderKeys
 
 /**
  * What plays on another of your devices ([node], [name]), with previous /
@@ -153,7 +154,14 @@ fun MediaTile(node: String, name: String) {
                     dragging = null
                 },
                 enabled = p.canSeek,
-                modifier = Modifier.fillMaxWidth().semantics {
+                modifier = Modifier.fillMaxWidth().tvSliderKeys(
+                    p.canSeek,
+                    onStep = { dragging = ((dragging ?: (pos.toFloat() / duration)) + it * 0.05f).coerceIn(0f, 1f) },
+                    onDone = {
+                        dragging?.let { cmd("seek", MediaPlan.seekTarget(it, duration)) }
+                        dragging = null
+                    },
+                ).semantics {
                     contentDescription = label
                     stateDescription = MediaPlan.clock(pos)
                 },
@@ -209,7 +217,11 @@ fun MediaTile(node: String, name: String) {
                         onValueChange = { level = it },
                         onValueChangeFinished = { cmd("volume_set", Math.round(level).toLong(), session = null) },
                         valueRange = 0f..max.toFloat(),
-                        modifier = Modifier.weight(1f).semantics {
+                        modifier = Modifier.weight(1f).tvSliderKeys(
+                            true,
+                            onStep = { level = (Math.round(level) + it).toFloat().coerceIn(0f, max.toFloat()) },
+                            onDone = { cmd("volume_set", Math.round(level).toLong(), session = null) },
+                        ).semantics {
                             contentDescription = label
                             stateDescription = "${Math.round(level * 100 / max)}%"
                         },

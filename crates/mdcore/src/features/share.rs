@@ -61,6 +61,11 @@ impl<P: Platform> ControlHandler<P> for ShareHandler {
             if let Some(clip) = ctx.platform.clipboard() {
                 // Not sent on by the clipboard sync: it came from that device.
                 *ctx.clip_last.lock() = text.clone();
+                // Set plainly (the OS has no mark to add here), so said
+                // private for a later pull (`clipboard::is_private`).
+                if sensitive {
+                    *ctx.clip_private.lock() = Some((text.clone(), true));
+                }
                 clip.set(&text);
                 if !sensitive {
                     super::clipboard::remember(ctx, &text, Some(&from));

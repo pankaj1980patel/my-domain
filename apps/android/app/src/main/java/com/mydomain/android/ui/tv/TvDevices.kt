@@ -64,6 +64,7 @@ fun TvDevicesScreen(onOpen: (String) -> Unit, onAdd: () -> Unit) {
         else -> all
     }
     FollowLinksMap()
+    val focus = rememberTvFocusMemory()
     LazyVerticalGrid(
         GridCells.Adaptive(300.dp), Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp, end = 12.dp),
@@ -88,7 +89,7 @@ fun TvDevicesScreen(onOpen: (String) -> Unit, onAdd: () -> Unit) {
         } else if (list.isEmpty() && all.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) { Muted(stringResource(R.string.devices_none_here), Modifier.padding(8.dp)) }
         }
-        itemsIndexed(list, key = { _, n -> n }) { i, n -> DeviceCard(n, Modifier.tvInitialFocus(i == 0)) { onOpen(n) } }
+        itemsIndexed(list, key = { _, n -> n }) { i, n -> DeviceCard(n, Modifier.tvInitialFocus(focus, n, i == 0)) { onOpen(n) } }
         item(key = "add") {
             SoftCard(onClick = onAdd) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

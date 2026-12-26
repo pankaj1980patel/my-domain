@@ -43,6 +43,17 @@ import com.mydomain.android.ui.greeting
 import com.mydomain.android.ui.heroPeer
 import com.mydomain.android.ui.rememberFileSender
 import com.mydomain.android.ui.sortedPeers
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.launch
 
 /**
  * Home on a TV: two panes side by side. Left, the device you used last
@@ -62,14 +73,21 @@ fun TvHomeScreen(
     onActivityRow: (ActivityRow) -> Unit,
     onOnboarding: () -> Unit,
 ) {
-    val devices = sortedPeers()
-    val online = devices.count { Core.links.containsKey(it) }
+    // Re-sorted when peers, links or names change; redrawn only if the order did.
+    val devices by remember { derivedStateOf { sortedPeers() } }
+    val online by remember { derivedStateOf { devices.count { Core.links.containsKey(it) } } }
     val hero = remember(Core.peers, ActivityLog.version) { heroPeer() }
     val send = rememberFileSender { hero }
     FollowLinksMap()
     val pad = PaddingValues(top = 8.dp, bottom = 24.dp, end = 12.dp)
+    // Headers above the first button can't be scrolled back with a D-pad:
+    // when that button gets focus, the pane goes to the top.
+    val leftList = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var cardsHeight by remember { mutableIntStateOf(0) }
+    val toTop = { focused: Boolean -> if (focused) scope.launch { leftList.animateScrollToItem(0) }; Unit }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        LazyColumn(Modifier.weight(1f).fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxSize(), state = leftList, contentPadding = pad, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Column(Modifier.padding(horizontal = 4.dp)) {
                     Text(
@@ -85,7 +103,11 @@ fun TvHomeScreen(
                 }
             }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    Modifier.onSizeChanged { cardsHeight = it.height }.onFocusChanged { toTop(it.hasFocus) },
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TvSharingCard()
                     SetupResumeCard(onOnboarding)
                     KeyRotationPrompt()
                     SecureModeHomeCard()
@@ -103,7 +125,12 @@ fun TvHomeScreen(
                     item(key = "skeleton") { DeviceSkeleton(rows = 3, hero = true) }
                 }
             } else {
-                item(key = "hero") { HeroCard(hero, onOpen = { onOpen(hero) }, onRename = { onRename(hero) }) }
+                item(key = "hero") {
+                    // The first button, unless a card above has one.
+                    Box(Modifier.onFocusChanged { toTop(it.hasFocus && cardsHeight == 0) }) {
+                        HeroCard(hero, onOpen = { onOpen(hero) }, onRename = { onRename(hero) })
+                    }
+                }
                 item(key = "quick") { HomeQuickActions(hero, send, onOpenFocus) }
                 item(key = "stats") { StatRow(hero) { onOpen(hero) } }
             }
@@ -116,7 +143,7 @@ fun TvHomeScreen(
                     item { SectionTitle(stringResource(R.string.home_title), stringResource(R.string.home_view_all), onDevices) }
                     item {
                         SoftCard(padding = PaddingValues(4.dp)) {
-                            others.take(5).forEach { n -> DeviceListRow(n) { onOpen(n) } }
+                            others.take(5).forEach { n -> key(n) { DeviceListRow(n) { onOpen(n) } } }
                         }
                     }
                 }

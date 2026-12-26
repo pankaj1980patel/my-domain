@@ -619,8 +619,10 @@ pub fn undecryptable<P: Platform>(ctx: &NetCtx<P>, env: &crate::model::Envelope,
             if s.active() {
                 return;
             }
-            // It was in our last change and never took it: it's behind.
-            if s.is_member(from) && !s.switched.contains(from) {
+            // It was in our last change, which we switched to, and never
+            // took it: it's behind. (Had we not switched — the commit never
+            // came — a different key means we're the one behind.)
+            if s.committed && s.is_member(from) && !s.switched.contains(from) {
                 if s.by == me {
                     if let Some(t) = s.targets.get_mut(from) {
                         if t.status != Status::Expired {

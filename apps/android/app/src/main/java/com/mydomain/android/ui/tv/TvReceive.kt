@@ -49,6 +49,9 @@ import com.mydomain.android.ui.SoftCard
 import com.mydomain.android.ui.T
 import com.mydomain.android.ui.logoRes
 import com.mydomain.android.ui.sortedPeers
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
 
 /**
  * How the TV app looks. "Receive only", the default, is one quiet screen:
@@ -94,7 +97,11 @@ fun TvReceiveScreen(
     val online = devices.filter { Core.links.containsKey(it) }
     FollowLinksMap()
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 8.dp), verticalArrangement = Arrangement.Center) {
+        // Scrolls when banners leave less room than it needs.
+        Column(
+            Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 8.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
             Image(painterResource(logoRes()), null, Modifier.size(88.dp))
             Spacer(Modifier.height(20.dp))
             Text(
@@ -130,6 +137,7 @@ fun TvReceiveScreen(
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp, end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            item { TvSharingCard() }
             item { SectionTitle(stringResource(R.string.tv_receive_connected)) }
             item {
                 if (online.isEmpty()) {
@@ -141,7 +149,7 @@ fun TvReceiveScreen(
                         }
                     }
                 } else {
-                    SoftCard(padding = PaddingValues(4.dp)) { online.forEach { n -> DeviceListRow(n) { onOpen(n) } } }
+                    SoftCard(padding = PaddingValues(4.dp)) { online.forEach { n -> key(n) { DeviceListRow(n) { onOpen(n) } } } }
                 }
             }
             item { SectionTitle(stringResource(R.string.home_recent)) }

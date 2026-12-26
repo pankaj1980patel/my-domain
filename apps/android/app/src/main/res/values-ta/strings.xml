@@ -1376,6 +1376,7 @@
     <string name="settings_backup_will_change">மாறும்</string>
     <string name="settings_backup_same">இப்போது உள்ளதைப் போலவே</string>
     <string name="settings_backup_unknown_devices">இங்கே இன்னும் உங்களுடையதாக இல்லாத சாதனங்களுக்குப் பெயரிடுகிறது: %1$s</string>
+    <string name="settings_backup_sensitive">ஒரு பகிர்வை இயக்கும் அல்லது ஒரு பாதுகாப்பை முடக்கும். மீட்டெடுக்க டிக் செய்யவும்.</string>
     <string name="settings_backup_not_yours">%1$s: அந்தச் சாதனம் இங்கே உங்களுடையது அல்ல</string>
     <string name="settings_backup_apply">மீட்டெடு</string>
     <string name="settings_backup_restored">அமைப்புகள் மீட்டெடுக்கப்பட்டன</string>

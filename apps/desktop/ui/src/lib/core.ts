@@ -554,6 +554,8 @@ const [devVersion, setDevVersion] = createSignal(0);
 let devWatchers = 0;
 
 function logDev(name: string, payload: unknown) {
+  // A sign-in code stays out of the log.
+  if (name === "verification-code") payload = { ...(payload as object), code: "•••" };
   devRing.unshift({ ts: now(), name, payload });
   if (devRing.length > 500) devRing.length = 500;
   if (devWatchers > 0) setDevVersion((v) => v + 1);

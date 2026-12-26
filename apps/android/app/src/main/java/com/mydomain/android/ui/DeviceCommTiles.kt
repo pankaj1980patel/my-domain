@@ -87,6 +87,8 @@ import com.mydomain.android.core.friendlyError
 import com.mydomain.android.core.linkStateOf
 import com.mydomain.android.core.progressLabel
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.snapshotFlow
 
 // The device features' Messages and Clipboard tiles (DeviceTiles.kt lists them).
 
@@ -148,6 +150,15 @@ internal fun ChatTile(node: String, found: Long? = null) {
             if (Core.chatOnScreen == node) Core.chatOnScreen = null
         }
     }
+    // One key per bubble; a clash (saved and live ids) still gets its own.
+    val keys = remember(thread) {
+        val seen = HashSet<String>()
+        thread.map { m ->
+            var k = m.id.toString()
+            while (!seen.add(k)) k += "+"
+            k
+        }
+    }
     val state = rememberLazyListState()
     val lastTs = thread.lastOrNull()?.ts
     var jumped by remember(node, found) { mutableStateOf(false) }
@@ -172,6 +183,16 @@ internal fun ChatTile(node: String, found: Long? = null) {
         }
     }
     LaunchedEffect(state.canScrollForward) { if (!state.canScrollForward) newBelow = false }
+    // The keyboard (or a growing input) shrinks the list: at the newest, stay there.
+    LaunchedEffect(state) {
+        var height = 0
+        var atEnd = true
+        snapshotFlow { state.layoutInfo.viewportSize.height to !state.canScrollForward }.collect { (h, end) ->
+            val shrunk = height - h
+            height = h
+            if (shrunk > 0 && atEnd) state.scrollBy(shrunk.toFloat()) else atEnd = end
+        }
+    }
     // Arriving while on screen: read as it comes.
     LaunchedEffect(node, lastTs) { if (Core.visible) ChatSeen.mark(node) }
     val live1 = linkStateOf(node)
@@ -204,13 +225,13 @@ internal fun ChatTile(node: String, found: Long? = null) {
                 }
             }
             if (more) {
-                item {
+                item(key = "more") {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         GhostButton(stringResource(R.string.chat_older), { shown += CHAT_PAGE }, small = true)
                     }
                 }
             }
-            items(thread.size) { i ->
+            items(thread.size, key = { keys[it] }) { i ->
                 val m = thread[i]
                 val prev = thread.getOrNull(i - 1)
                 // A chip when the day changes; a run is the same sender within 5 minutes,
@@ -300,7 +321,7 @@ internal fun ChatTile(node: String, found: Long? = null) {
                     }
                 }
             }
-            if (keep) item { Muted(stringResource(R.string.chat_kept)) }
+            if (keep) item(key = "kept") { Muted(stringResource(R.string.chat_kept)) }
         }
         if (newBelow) {
             Row(

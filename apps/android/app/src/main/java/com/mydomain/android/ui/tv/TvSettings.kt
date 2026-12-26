@@ -36,6 +36,12 @@ import com.mydomain.android.ui.SettingsGroupPage
 import com.mydomain.android.ui.SoftCard
 import com.mydomain.android.ui.T
 import com.mydomain.android.BuildConfig
+import androidx.compose.foundation.focusGroup
+import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 
 /**
  * Settings on a TV, as master-detail: the groups down the left (the signed-in
@@ -44,6 +50,7 @@ import com.mydomain.android.BuildConfig
  * leaves Settings, from anywhere on it. The groups a TV has no use for
  * ([TvPlan.hiddenSettingsGroups]: Save battery) are left out.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TvSettingsScreen(
     prefs: SharedPreferences,
@@ -58,11 +65,17 @@ fun TvSettingsScreen(
     val groups = SettingsGroup.entries.filter { it.name !in TvPlan.hiddenSettingsGroups }
     var selected by rememberSaveable(focus) { mutableStateOf((SettingsGroup.of(focus) ?: SettingsGroup.Account).name) }
     val group = groups.firstOrNull { it.name == selected } ?: SettingsGroup.Account
+    val memory = rememberTvFocusMemory()
+    val current = remember { FocusRequester() }
     Column(Modifier.fillMaxSize()) {
         BackBar(stringResource(R.string.settings_title), onBack)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(
-                Modifier.width(380.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(end = 4.dp, bottom = 24.dp),
+                Modifier.width(380.dp).fillMaxHeight()
+                    // Back into the list (Left from the page) lands on the chosen
+                    // group, not the card level with where you were.
+                    .focusProperties { enter = { current } }.focusGroup()
+                    .verticalScroll(rememberScrollState()).padding(end = 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 groups.forEach { g ->
@@ -76,7 +89,8 @@ fun TvSettingsScreen(
                     // the list as you move down it.
                     Column(Modifier.onFocusChanged { if (it.hasFocus) selected = g.name }) {
                         SoftCard(
-                            Modifier.tvInitialFocus(g == group),
+                            (if (g == group) Modifier.focusRequester(current) else Modifier)
+                                .tvInitialFocus(memory, g.name, g == group),
                             onClick = { selected = g.name },
                             color = if (g == group) T.surfaceSelected else T.surface,
                             padding = androidx.compose.foundation.layout.PaddingValues(10.dp),

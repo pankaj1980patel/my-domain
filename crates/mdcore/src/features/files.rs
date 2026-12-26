@@ -268,12 +268,29 @@ struct FailedOut {
     extra: Option<serde_json::Value>,
 }
 
+/// An outgoing transfer not offered yet (a backup's file is hashed first).
+struct Starting {
+    node: String,
+    path: PathBuf,
+    name: String,
+    extra: Option<serde_json::Value>,
+    /// Set (under the map's lock) once it was cancelled.
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Cancels of requested files that weren't offered yet, kept at most.
+const EARLY_KEPT: usize = 32;
+
 /// Transfers in progress, both ways.
 #[derive(Default)]
 pub struct Files {
     /// Where received files go; `None` = this device doesn't take files.
     pub download_dir: Mutex<Option<PathBuf>>,
     out: Mutex<HashMap<String, Outgoing>>,
+    /// Started but not in `out` yet. Locked before `out`.
+    starting: Mutex<HashMap<String, Starting>>,
+    /// Ids cancelled before their offer came (a file asked for from here).
+    cancelled_early: Mutex<std::collections::VecDeque<String>>,
     acked: Condvar,
     inc: Mutex<HashMap<String, Incoming>>,
     /// Transfers this device finished receiving lately, with how they ended
@@ -340,6 +357,9 @@ struct PartMeta {
     /// The batch it's part of (to show it in its row after a restart).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     batch: Option<String>,
+    /// Fetched to preview: not taken up again after a restart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    preview: bool,
 }
 
 impl PartMeta {
@@ -431,9 +451,25 @@ pub fn safe_name(name: &str) -> String {
         .to_string();
     if clean.is_empty() {
         "file".to_string()
+    } else if cfg!(windows) && is_reserved_name(&clean) {
+        format!("_{clean}")
     } else {
         clean
     }
+}
+
+/// A Windows device name (`CON`, `COM1`, ..., with any extension): opening
+/// it opens the device, not a file.
+pub(crate) fn is_reserved_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end();
+    let stem = stem.to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
 }
 
 /// The subfolder an offer's `folder` names (`Trip/day 1`), if it's safe
@@ -825,6 +861,14 @@ fn restore_incoming<P: Platform>(ctx: &NetCtx<P>) {
         else {
             continue;
         };
+        // A preview's viewer is gone with the last run: it must not arrive
+        // later as a download.
+        if note.preview {
+            remove_partial(&path.with_extension("part"));
+            ctx.files
+                .finished(ctx, &id, Some("cancelled on the other device"));
+            continue;
+        }
         let done = std::fs::metadata(path.with_extension("part"))
             .map(|m| m.len())
             .unwrap_or(0);
@@ -853,12 +897,12 @@ fn remove_partial(part: &Path) {
 
 /// Remove the partial file of transfer `id` that this run never took up
 /// (it's from before a restart), if it's from `from` (any device for
-/// `None`). Returns the device it was from.
+/// `None`). Returns the device it was from and the file's name.
 fn drop_stale_partial<P: Platform>(
     ctx: &NetCtx<P>,
     id: &str,
     from: Option<&str>,
-) -> Option<String> {
+) -> Option<(String, String)> {
     if !is_transfer_id(id) {
         return None;
     }
@@ -871,7 +915,7 @@ fn drop_stale_partial<P: Platform>(
         return None;
     }
     remove_partial(&part);
-    Some(note.from)
+    Some((note.from, note.name))
 }
 
 /// Drop partial files (and their notes) nobody has fed for
@@ -980,6 +1024,18 @@ pub fn start_with_extra<P: Platform>(
         resumed: false,
         batch: batch.clone(),
     });
+    // Cancellable from now on, before it's in the transfers.
+    let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    ctx.files.starting.lock().insert(
+        id.clone(),
+        Starting {
+            node: node.to_string(),
+            path: path.to_path_buf(),
+            name: name.clone(),
+            extra: extra.clone(),
+            cancelled: cancelled.clone(),
+        },
+    );
     let (ctx, node, path, id2) = (
         ctx.clone(),
         node.to_string(),
@@ -991,16 +1047,27 @@ pub fn start_with_extra<P: Platform>(
         // has (`backup::already_there`). Everything else is hashed as it's
         // read for sending.
         let sha = if extra.as_ref().is_some_and(|e| e.get("backup").is_some()) {
-            match sha256_file(&path) {
-                Ok(s) => s,
-                Err(e) => {
-                    return failed(&ctx, &id2, &node, &name, false, &format!("can't read: {e}"));
-                }
-            }
-        } else if let Err(e) = File::open(&path) {
-            return failed(&ctx, &id2, &node, &name, false, &format!("can't read: {e}"));
+            sha256_file(&path)
         } else {
-            String::new()
+            File::open(&path).map(|_| String::new())
+        };
+        let mut starting = ctx.files.starting.lock();
+        if starting
+            .get(&id2)
+            .is_some_and(|s| std::sync::Arc::ptr_eq(&s.cancelled, &cancelled))
+        {
+            starting.remove(&id2);
+        }
+        // Cancelled (and said so) or forgotten meanwhile.
+        if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let sha = match sha {
+            Ok(s) => s,
+            Err(e) => {
+                drop(starting);
+                return failed(&ctx, &id2, &node, &name, false, &format!("can't read: {e}"));
+            }
         };
         let persist = persists(extra.as_ref());
         let t = Outgoing {
@@ -1029,6 +1096,7 @@ pub fn start_with_extra<P: Platform>(
         };
         let msg = offer_msg(&me(&ctx), &id2, &t);
         ctx.files.out.lock().insert(id2.clone(), t);
+        drop(starting);
         if persist {
             save_outgoing(&ctx);
         }
@@ -1076,8 +1144,18 @@ fn failed<P: Platform>(
 /// and the receiver keeps the partial file, so starting it again under the
 /// same id resumes it (`features::backup` pausing off Wi-Fi).
 pub fn forget<P: Platform>(ctx: &NetCtx<P>, id: &str) {
+    stop_starting(&ctx.files, id);
     ctx.files.out.lock().remove(id);
     ctx.files.acked.notify_all();
+}
+
+/// Take `id` out of the transfers not offered yet, so its thread drops it.
+fn stop_starting(files: &Files, id: &str) -> Option<Starting> {
+    let mut starting = files.starting.lock();
+    let s = starting.remove(id)?;
+    s.cancelled
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    Some(s)
 }
 
 /// A transfer with `node` is going (either way, paused ones included).
@@ -1723,6 +1801,13 @@ pub fn cancel<P: Platform>(ctx: &NetCtx<P>, id: &str) {
     if super::batches::cancel(ctx, id, None) {
         return;
     }
+    if let Some(s) = stop_starting(&ctx.files, id) {
+        remember_failed(ctx, id, &s.node, &s.path, s.extra.as_ref());
+        failed(ctx, id, &s.node, &s.name, false, "cancelled");
+        // The receiver may hold a part of it from an earlier try.
+        send_cancel(ctx, &s.node, id);
+        return;
+    }
     let outgoing = ctx.files.out.lock().remove(id);
     let incoming = match outgoing {
         Some(_) => None,
@@ -1743,12 +1828,26 @@ pub fn cancel<P: Platform>(ctx: &NetCtx<P>, id: &str) {
         Some(t.from)
     } else {
         // A partial file from before a restart, not offered again yet.
-        let from = drop_stale_partial(ctx, id, None);
-        if from.is_some() {
-            ctx.files
-                .finished(ctx, id, Some("cancelled on the other device"));
+        match drop_stale_partial(ctx, id, None) {
+            Some((from, name)) => {
+                ctx.files
+                    .finished(ctx, id, Some("cancelled on the other device"));
+                // Its row (from `restore_incoming`) ends.
+                failed(ctx, id, &from, &name, true, "cancelled");
+                Some(from)
+            }
+            None => {
+                // Asked for and not offered yet: refused when it is.
+                if is_transfer_id(id) {
+                    let mut early = ctx.files.cancelled_early.lock();
+                    if early.len() >= EARLY_KEPT {
+                        early.pop_front();
+                    }
+                    early.push_back(id.to_string());
+                }
+                None
+            }
         }
-        from
     };
     ctx.files.acked.notify_all();
     // Even with no link now: a paused transfer's other side drops its
@@ -1791,6 +1890,25 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
             done["error"] = why.into();
         }
         return reply(done);
+    }
+    // Before anything is opened: a preview of the last run is refused.
+    restore_incoming(ctx);
+    if let Some(ended) = ctx.files.how_it_ended(ctx, &id) {
+        return reply(json!({
+            "type": "file_done", "from": me(ctx), "id": id,
+            "ok": ended.is_none(), "error": ended,
+        }));
+    }
+    let early = {
+        let mut early = ctx.files.cancelled_early.lock();
+        let at = early.iter().position(|x| x == &id);
+        at.and_then(|i| early.remove(i))
+    };
+    if early.is_some() {
+        ctx.files
+            .finished(ctx, &id, Some("cancelled on the other device"));
+        failed(ctx, &id, from, &name, true, "cancelled");
+        return reply(json!({ "type": "file_cancel", "from": me(ctx), "id": id }));
     }
     let mut placed = false;
     let mut place = None;
@@ -1888,6 +2006,7 @@ fn on_offer<P: Platform>(ctx: &NetCtx<P>, msg: &ControlMsg, from: &str) {
         size,
         sha256: sha.clone(),
         batch: batch.clone(),
+        preview,
     };
     // Already going: the same file carries on where it is; a different
     // one under this id starts over (from another device: ignored).
@@ -2610,7 +2729,16 @@ impl<P: Platform> ControlHandler<P> for FilesHandler {
                     );
                 } else {
                     // A partial file from before a restart here.
-                    drop_stale_partial(ctx, &id, Some(&from));
+                    if let Some((_, name)) = drop_stale_partial(ctx, &id, Some(&from)) {
+                        failed(
+                            ctx,
+                            &id,
+                            &from,
+                            &name,
+                            true,
+                            "cancelled on the other device",
+                        );
+                    }
                 }
             }
             _ => {}

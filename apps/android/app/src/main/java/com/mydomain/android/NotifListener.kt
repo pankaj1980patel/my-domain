@@ -328,7 +328,7 @@ class NotifListener : NotificationListenerService() {
      *  text. */
     private fun act(from: String, key: String, index: Int, text: String?) {
         val sbn = runCatching { activeNotifications }.getOrNull()?.firstOrNull { it.key == key }
-            ?: return Core.labLog("notification action from $from: notification gone")
+            ?: return gone(from, key)
         val label = appLabel(sbn.packageName)
         val device = Core.peerName(from)
         if (index == -1) {
@@ -365,6 +365,16 @@ class NotifListener : NotificationListenerService() {
         val msg = if (replied) getString(R.string.act_notif_replied, label, device)
         else getString(R.string.act_notif_pressed, action.title?.toString().orEmpty(), label, device)
         Core.addActivity(msg, Tone.Ok)
+    }
+
+    /** A button pressed elsewhere on a notification that's no longer here:
+     *  say it went (`notif_removed`), so it leaves there too instead of
+     *  showing as handled. */
+    private fun gone(from: String, key: String) {
+        Core.labLog("notification action from $from: notification gone")
+        // A key is "user|package|id|tag|uid".
+        val pkg = synchronized(shared) { shared.remove(key) } ?: key.split('|').getOrNull(1) ?: return
+        ffi("shareAppNotificationRemoved") { Core.engine()?.shareAppNotificationRemoved(pkg, key) }
     }
 
     companion object {

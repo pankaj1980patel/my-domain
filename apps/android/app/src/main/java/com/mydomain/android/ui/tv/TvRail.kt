@@ -2,7 +2,7 @@ package com.mydomain.android.ui.tv
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,7 +77,7 @@ private val RAIL_EXPANDED = 340.dp
 @Composable
 fun TvRail(top: List<RailItem>, bottom: List<RailItem>, onFocusChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
-    val width by animateDpAsState(if (expanded) RAIL_EXPANDED else RAIL_COLLAPSED, tween(160), label = "rail")
+    val width by animateDpAsState(if (expanded) RAIL_EXPANDED else RAIL_COLLAPSED, snap(), label = "rail")
     val entryReq = remember { FocusRequester() }
     // Reserve the collapsed width; the expanded panel overlaps the content.
     Box(modifier.width(RAIL_COLLAPSED).fillMaxHeight()) {

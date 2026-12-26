@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A question a TV can't put on screen (PeerPerms.tvHint). -->
+    <string name="tv_ask_open_app">%1$s pide tu permiso. Abre my-domain en este televisor y vuelve a intentarlo en %1$s.</string>
+</resources>

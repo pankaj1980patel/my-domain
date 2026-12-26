@@ -129,6 +129,8 @@ private object SettingsBackupIo {
             }
         }
         withContext(Dispatchers.IO) { edit.commit() }
+        // Held in memory: read again, or the next change saves the old ones back.
+        if ("device_labels" in chosen) Core.reloadDeviceLabels()
         // The core keeps its own copy of these.
         com.mydomain.android.NearbyMode.apply(ctx)
         com.mydomain.android.PhoneWallpaper.report(ctx)
@@ -142,6 +144,7 @@ private object SettingsBackupIo {
                         tmp.writeText(text)
                         if (!tmp.renameTo(f)) error("rename")
                     }
+                    com.mydomain.android.PhoneAutomations.reload(ctx.applicationContext)
                 }.onFailure { failed.add("${ctx.getString(R.string.settings_backup_section_automations)}: ${friendlyError(it)}") }
             }
         }
@@ -229,6 +232,8 @@ fun SettingsBackupTile(modifier: Modifier = Modifier) {
     var askRestart by remember { mutableStateOf(false) }
     val saved = stringResource(R.string.settings_backup_saved)
     val restored = stringResource(R.string.settings_backup_restored)
+    val canCreate = rememberHasPicker(Intent.ACTION_CREATE_DOCUMENT)
+    val canOpen = rememberHasPicker(Intent.ACTION_OPEN_DOCUMENT)
 
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -272,13 +277,18 @@ fun SettingsBackupTile(modifier: Modifier = Modifier) {
     Tile(modifier, title = stringResource(R.string.settings_backup_title)) {
         Muted(stringResource(R.string.settings_restore_hint))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryButton(stringResource(R.string.settings_backup_save), {
-                val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(Date())
-                create.launch("my-domain settings $day.json")
-            }, enabled = !busy)
-            SoftButton(stringResource(R.string.settings_backup_restore), {
-                open.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
-            }, enabled = !busy)
+            // A TV has no file picker: no button that could only fail.
+            if (canCreate) {
+                PrimaryButton(stringResource(R.string.settings_backup_save), {
+                    val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(Date())
+                    create.launch("my-domain settings $day.json")
+                }, enabled = !busy)
+            }
+            if (canOpen) {
+                SoftButton(stringResource(R.string.settings_backup_restore), {
+                    open.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                }, enabled = !busy)
+            }
         }
         Muted(stringResource(R.string.settings_backup_never))
         problem?.let { Text(problemText(it), style = MaterialTheme.typography.bodySmall, color = T.warning) }
@@ -313,6 +323,9 @@ fun SettingsBackupTile(modifier: Modifier = Modifier) {
                                     stringResource(R.string.settings_backup_unknown_devices, s.unknownDevices.joinToString(", ")),
                                     style = MaterialTheme.typography.bodySmall, color = T.warning,
                                 )
+                            }
+                            if (s.sensitive) {
+                                Text(stringResource(R.string.settings_backup_sensitive), style = MaterialTheme.typography.bodySmall, color = T.warning)
                             }
                         }
                     }

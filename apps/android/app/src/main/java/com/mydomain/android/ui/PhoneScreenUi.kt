@@ -52,6 +52,7 @@ import com.mydomain.android.core.friendlyError
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import com.mydomain.android.ui.tv.LocalIsTv
 
 /** The watch lasts 25 s at the phone: renewed this often (core `RENEW_EVERY`). */
 private const val RENEW_MS = 10_000L
@@ -76,11 +77,14 @@ private fun controlOf(st: DeviceStatus?): PhoneScreenPlan.Control =
     PhoneScreenPlan.control(st != null, st?.screenSend == true, st?.helper == true, st?.screenControl == true)
 
 @Composable
-private fun controlHint(c: PhoneScreenPlan.Control, name: String): String? = when (c) {
+private fun controlHint(c: PhoneScreenPlan.Control, name: String): String? = when (c.takeUnless {
+    // Watching from a TV: nothing to tap or swipe with, only why it's view only.
+    LocalIsTv.current && it != PhoneScreenPlan.Control.NEEDS_HELPER
+}) {
     PhoneScreenPlan.Control.OK -> stringResource(R.string.phone_screen_control_ok)
     PhoneScreenPlan.Control.NEEDS_HELPER -> stringResource(R.string.phone_screen_control_helper, name)
     PhoneScreenPlan.Control.NOT_ALLOWED -> stringResource(R.string.phone_screen_control_allow, name)
-    PhoneScreenPlan.Control.UNKNOWN -> null
+    PhoneScreenPlan.Control.UNKNOWN, null -> null
 }
 
 /**
@@ -106,6 +110,7 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
     // with every frame.
     val hasFrame by remember(node) { derivedStateOf { Core.screens[node] != null } }
     val control = controlOf(status)
+    val localTv = LocalIsTv.current
 
     // When the last picture came: not state (it changes every frame); read
     // by the once-a-second `now` tick.
@@ -227,7 +232,9 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
                 }
             }
         }
-        val canAsk = control == PhoneScreenPlan.Control.NOT_ALLOWED && hasFrame
+        // From a TV, control of a phone is only taps (no touch screen here); a
+        // TV's keys work with the D-pad.
+        val canAsk = control == PhoneScreenPlan.Control.NOT_ALLOWED && hasFrame && (tv || !localTv)
         if (!canAsk) controlHint(control, name)?.let { Muted(it, Modifier.fillMaxWidth(), center = true) }
         // Not allowed yet: ask for it. A TV allows it at once; a phone asks
         // its owner (then this checks back a few times while they answer).

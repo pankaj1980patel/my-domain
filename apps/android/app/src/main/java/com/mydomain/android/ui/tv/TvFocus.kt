@@ -35,6 +35,25 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mydomain.android.ui.T
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 
 /** Text on a TV is read from a few metres: sp text is this much larger. */
 const val TV_FONT_SCALE = 1.25f
@@ -109,22 +128,109 @@ private class FocusNode(
 }
 
 /**
- * Takes focus when the screen first shows (after it has laid out and the
- * shell's own first-focus has run): put it on the control a user most likely
- * wants, instead of the first one in reading order (usually Back). Does
- * nothing on a phone, where nothing has focus to start with.
+ * Where a screen's focus was. [last] survives leaving the screen and coming
+ * back (saved state); [pending] is true once per visit, so a lazy item that
+ * scrolls back into view doesn't pull the focus to itself again.
+ */
+class TvFocusMemory(var last: String?) {
+    var pending = true
+}
+
+/** One per screen, for its [tvInitialFocus] controls. */
+@Composable
+fun rememberTvFocusMemory(): TvFocusMemory {
+    val memory = rememberSaveable(saver = Saver<TvFocusMemory, String>({ it.last ?: "" }, { TvFocusMemory(it.ifEmpty { null }) })) {
+        TvFocusMemory(null)
+    }
+    // The remembered control may be gone: stop waiting for it.
+    LaunchedEffect(memory) {
+        delay(FOCUS_WAIT_MS + 150)
+        memory.pending = false
+    }
+    return memory
+}
+
+/** After the screen has laid out and the shell's own first-focus has run. */
+private const val FOCUS_WAIT_MS = 450L
+
+/**
+ * Takes focus when the screen shows: the control that had it last time
+ * ([memory]), else the one marked [first] (what a user most likely wants,
+ * not the first in reading order, usually Back). Does nothing on a phone,
+ * where nothing has focus to start with.
  */
 @Composable
-fun Modifier.tvInitialFocus(enabled: Boolean = true): Modifier {
-    val tv = LocalIsTv.current
+fun Modifier.tvInitialFocus(memory: TvFocusMemory, key: String, first: Boolean): Modifier {
+    if (!LocalIsTv.current) return this
     val req = remember { FocusRequester() }
-    if (tv && enabled) {
+    if (memory.pending && (if (memory.last == null) first else memory.last == key)) {
         LaunchedEffect(Unit) {
-            delay(450)
-            runCatching { req.requestFocus() }
+            delay(FOCUS_WAIT_MS)
+            if (memory.pending && runCatching { req.requestFocus() }.isSuccess) memory.pending = false
         }
     }
-    return if (tv && enabled) this.focusRequester(req) else this
+    return this.focusRequester(req).onFocusChanged { if (it.hasFocus && !memory.pending) memory.last = key }
+}
+
+/** How far one press of Up or Down moves a [tvScrollable]. */
+private val SCROLL_STEP = 120.dp
+
+/**
+ * TV: a scroller with nothing focusable inside can't be moved by a D-pad.
+ * It takes focus itself; Up and Down scroll it while it can, then move on.
+ * Goes before the `verticalScroll` in the chain.
+ */
+@Composable
+fun Modifier.tvScrollable(state: ScrollState): Modifier {
+    if (!LocalIsTv.current) return this
+    val scope = rememberCoroutineScope()
+    val step = with(LocalDensity.current) { SCROLL_STEP.toPx() }
+    var focused by remember { mutableStateOf(false) }
+    val ring = T.accent
+    return this
+        .onFocusChanged { focused = it.isFocused }
+        .then(if (focused) Modifier.border(2.dp, ring, RoundedCornerShape(8.dp)) else Modifier)
+        .onPreviewKeyEvent { e ->
+            val dir = when (e.key) {
+                Key.DirectionUp -> -1
+                Key.DirectionDown -> 1
+                else -> return@onPreviewKeyEvent false
+            }
+            val can = if (dir > 0) state.canScrollForward else state.canScrollBackward
+            if (can && e.type == KeyEventType.KeyDown) scope.launch { state.animateScrollBy(dir * step) }
+            can
+        }
+        .focusable()
+}
+
+/** TV: a block of text the D-pad stops at, so a long page of text can be
+ *  read down (the page scrolls to what has focus). */
+@Composable
+fun Modifier.tvReadStop(): Modifier {
+    if (!LocalIsTv.current) return this
+    val source = remember { MutableInteractionSource() }
+    return this.indication(source, LocalIndication.current).focusable(interactionSource = source)
+}
+
+/** TV: Left and Right step a slider (a D-pad can't drag it), with an
+ *  outline while it has focus. [onDone] on release, as a drag's end. */
+@Composable
+fun Modifier.tvSliderKeys(enabled: Boolean, onStep: (Int) -> Unit, onDone: () -> Unit): Modifier {
+    if (!LocalIsTv.current || !enabled) return this
+    var focused by remember { mutableStateOf(false) }
+    val ring = T.accent
+    return this
+        .onFocusChanged { focused = it.hasFocus }
+        .then(if (focused) Modifier.border(2.dp, ring, RoundedCornerShape(12.dp)) else Modifier)
+        .onPreviewKeyEvent { e ->
+            val dir = when (e.key) {
+                Key.DirectionLeft -> -1
+                Key.DirectionRight -> 1
+                else -> return@onPreviewKeyEvent false
+            }
+            if (e.type == KeyEventType.KeyDown) onStep(dir) else if (e.type == KeyEventType.KeyUp) onDone()
+            true
+        }
 }
 
 /**

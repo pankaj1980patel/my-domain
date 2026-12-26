@@ -70,7 +70,10 @@ const PEERS = [
 
 const KINDS: Record<string, { os: string; form: string; model: string; maker: string; icon: string }> = {
   [MACBOOK]: { os: "macos", form: "laptop", model: "MacBook Pro", maker: "Apple", icon: "mac_laptop" },
-  [PIXEL]: { os: "android", form: "phone", model: "Pixel 8", maker: "Google", icon: "android_phone" },
+  // `?tv=1`: the phone is a TV instead (its remote, its 10-foot page).
+  [PIXEL]: new URLSearchParams(location.search).has("tv")
+    ? { os: "android", form: "tv", model: "Chromecast", maker: "Google", icon: "android_tv" }
+    : { os: "android", form: "phone", model: "Pixel 8", maker: "Google", icon: "android_phone" },
   [OFFICE]: { os: "windows", form: "desktop", model: "OptiPlex 7010", maker: "Dell", icon: "win_desktop" },
   [LAB]: { os: "linux", form: "laptop", model: "ThinkPad X1 Carbon", maker: "Lenovo", icon: "linux_laptop" },
 };

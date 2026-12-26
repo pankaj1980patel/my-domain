@@ -192,7 +192,7 @@ fun LinksMapScreen(onBack: () -> Unit, onHelp: () -> Unit, onDevice: (String) ->
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
+        item(key = "header") {
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     LIcon(R.drawable.ic_lucide_arrow_left, T.text, 24.dp, stringResource(R.string.back))
@@ -208,17 +208,17 @@ fun LinksMapScreen(onBack: () -> Unit, onHelp: () -> Unit, onDevice: (String) ->
             Muted(stringResource(R.string.map_subtitle))
         }
         if (map == null) return@LazyColumn
-        if (map.devices.isEmpty()) item { Muted(stringResource(R.string.map_empty)) }
-        item {
+        if (map.devices.isEmpty()) item(key = "empty") { Muted(stringResource(R.string.map_empty)) }
+        item(key = "picture") {
             Tile {
                 MapPicture(map, pick, onPick = { picked = it })
                 Legend()
             }
         }
         if (pick != null) {
-            item { Details(map, pick, onClose = { picked = null }, onDevice = onDevice) }
+            item(key = "details") { Details(map, pick, onClose = { picked = null }, onDevice = onDevice) }
         }
-        item {
+        item(key = "list") {
             Tile(title = stringResource(R.string.map_list_title)) {
                 for (d in map.devices) DeviceRow(d, onDetails = { picked = "d:" + d.nodeId })
                 Text(stringResource(R.string.map_others), style = MaterialTheme.typography.titleSmall, color = T.text)

@@ -220,6 +220,9 @@ pub struct Transfers {
     /// Devices whose transfers go over a side route right now, and which
     /// ("wifi_direct", "hotspot").
     wifi_direct: std::collections::HashMap<String, String>,
+    /// Files fetched to preview: the viewer's, never listed (nothing would
+    /// ever end their row).
+    previews: std::collections::HashSet<String>,
 }
 
 impl Transfers {
@@ -272,6 +275,9 @@ impl Transfers {
         batch: Option<&str>,
         now: f64,
     ) {
+        if self.previews.contains(id) {
+            return;
+        }
         let via = self.wifi_direct.get(node_id).cloned();
         let e = self.entry(id, node_id, name, incoming, now);
         if e.finished() {
@@ -394,6 +400,9 @@ impl Transfers {
         reason: &str,
         now: f64,
     ) -> bool {
+        if self.previews.contains(id) {
+            return false;
+        }
         let e = self.entry(id, node_id, name, incoming, now);
         if e.state == TransferState::Done {
             return false;
@@ -438,6 +447,12 @@ impl Transfers {
             e.total = item.size as f64;
         }
         e.stage = (!item.finished()).then(|| item.state.clone());
+    }
+
+    /// Transfer `id` is a preview: drop its row and ignore what follows.
+    pub fn preview(&mut self, id: &str) {
+        self.previews.insert(id.to_string());
+        self.list.retain(|e| e.id != id);
     }
 
     /// Forget one finished transfer (a failed one that was sent again).
@@ -660,6 +675,15 @@ pub fn on_paused(app: &AppHandle, id: &str, paused: bool) {
     update(app, |t, _| {
         t.paused(id, paused);
         false
+    });
+}
+
+/// `preview_file` started transfer `id`.
+pub fn on_preview(app: &AppHandle, id: &str) {
+    // A save: it may have failed (and been listed) before this.
+    update(app, |t, _| {
+        t.preview(id);
+        true
     });
 }
 

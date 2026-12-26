@@ -1176,6 +1176,9 @@ struct Slot {
     /// The index (`None` until read from the folder). Held for a whole
     /// round, so rounds and arriving files of one pair take turns.
     work: Mutex<Option<Index>>,
+    /// Transfer id -> size of every file asked for, as of the last look at
+    /// the index: what an offer is checked against while a round holds it.
+    asked: Mutex<HashMap<String, u64>>,
     live: Mutex<Live>,
     /// What the folder's disk takes for one name (`None` until asked).
     disk: Mutex<Option<Disk>>,
@@ -1781,6 +1784,7 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
         return;
     }
     let idx = work.get_or_insert_with(|| load_index(&root, id));
+    note_asked(&slot, idx);
     let now = now_secs();
     let before = live_count(&idx.entries);
     // Kept only when a mass deletion is possible, to put back.
@@ -1995,6 +1999,8 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
             live.differing = d;
         }
     }
+    // Before the requests go out: their offers may come during a round.
+    note_asked(&slot, idx);
     save_index(&root, id, idx);
     let manifest: Vec<Value> = local_view(&idx.entries)
         .0
@@ -2033,6 +2039,11 @@ fn round<P: Platform>(ctx: &NetCtx<P>, id: &str, remote: Option<(BTreeMap<String
         send_manifest(ctx, &c.peer, id, &my_node, &manifest, ask);
     }
     announce(ctx);
+}
+
+/// Remember what's asked for, for `offer_dir`.
+fn note_asked(slot: &Slot, idx: &Index) {
+    *slot.asked.lock() = idx.pulls.values().map(|p| (p.id.clone(), p.s)).collect();
 }
 
 fn send_manifest<P: Platform>(
@@ -2147,11 +2158,20 @@ pub fn offer_dir<P: Platform>(
     if !root.is_dir() {
         return Err("the synced folder is missing");
     }
+    // On the link's thread: never wait for a round (a long scan) here.
     let asked = {
         let slot = slot(ctx, pair);
-        let mut work = slot.work.lock();
-        let idx = work.get_or_insert_with(|| load_index(root, pair));
-        idx.pulls.values().any(|p| p.id == id && p.s == size)
+        let work = slot.work.try_lock();
+        match work {
+            Some(mut work) => {
+                let idx = work.get_or_insert_with(|| load_index(root, pair));
+                idx.pulls.values().any(|p| p.id == id && p.s == size)
+            }
+            None => {
+                let listed = slot.asked.lock().get(id) == Some(&size);
+                listed
+            }
+        }
     };
     if !asked {
         return Err("that file wasn't asked for");

@@ -20,21 +20,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mydomain.android.R
+import androidx.compose.runtime.State
+import androidx.compose.ui.graphics.graphicsLayer
+
+/** The pulse's alpha, read while drawing only: no recomposition per frame. */
+private fun Modifier.pulsing(pulse: State<Float>?) = graphicsLayer { alpha = pulse?.value ?: 1f }
 
 /** A grey bar standing in for a line of text while it loads. */
 @Composable
-private fun SkeletonBar(width: Float, height: Dp, alpha: Float) {
-    Box(Modifier.fillMaxWidth(width).height(height).alpha(alpha).background(T.surface2, RoundedCornerShape(6.dp)))
+private fun SkeletonBar(width: Float, height: Dp, pulse: State<Float>?) {
+    Box(Modifier.fillMaxWidth(width).height(height).pulsing(pulse).background(T.surface2, RoundedCornerShape(6.dp)))
 }
 
 /** Placeholder cards while the device list is read the first time:
@@ -43,12 +46,11 @@ private fun SkeletonBar(width: Float, height: Dp, alpha: Float) {
 @Composable
 fun DeviceSkeleton(rows: Int, hero: Boolean = false) {
     val loading = stringResource(R.string.devices_loading)
-    val pulse = if (reducedMotion()) {
-        1f
+    val pulse: State<Float>? = if (reducedMotion()) {
+        null
     } else {
-        val tr = rememberInfiniteTransition(label = "skeleton")
-        val a by tr.animateFloat(0.45f, 0.9f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
-        a
+        rememberInfiniteTransition(label = "skeleton")
+            .animateFloat(0.45f, 0.9f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
     }
     Column(
         Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = loading },
@@ -57,7 +59,7 @@ fun DeviceSkeleton(rows: Int, hero: Boolean = false) {
         if (hero) {
             SoftCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(96.dp).alpha(pulse).background(T.surface2, RoundedCornerShape(20.dp)))
+                    Box(Modifier.size(96.dp).pulsing(pulse).background(T.surface2, RoundedCornerShape(20.dp)))
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SkeletonBar(0.7f, 20.dp, pulse)
@@ -70,7 +72,7 @@ fun DeviceSkeleton(rows: Int, hero: Boolean = false) {
         SoftCard(padding = PaddingValues(12.dp)) {
             repeat(rows) {
                 Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(48.dp).alpha(pulse).background(T.surface2, CircleShape))
+                    Box(Modifier.size(48.dp).pulsing(pulse).background(T.surface2, CircleShape))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SkeletonBar(0.55f, 14.dp, pulse)

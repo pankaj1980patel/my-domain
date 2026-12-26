@@ -56,6 +56,7 @@ import com.mydomain.android.core.timeAgo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.saveable.rememberSaveable
 
 /** Speed older than this (no bytes moved) isn't shown. */
 private const val STALE_MS = 5_000L
@@ -78,9 +79,20 @@ fun TransfersScreen(onOpenDevice: (String) -> Unit, found: String? = null) {
     val active = list.filter { !it.finished }
     val finished = list.filter { it.finished }
     val listState = rememberLazyListState()
-    LaunchedEffect(found) {
-        val t = found?.let { id -> list.firstOrNull { it.id == id } } ?: return@LaunchedEffect
-        listState.scrollToKey((if (t.finished) "f-" else "a-") + t.id)
+    // Once: coming back to the screen keeps your place.
+    var jumped by rememberSaveable(found) { mutableStateOf(false) }
+    // Its row: after the line at the top and its section's heading.
+    val inActive = active.indexOfFirst { it.id == found }
+    val inFinished = finished.indexOfFirst { it.id == found }
+    val at = when {
+        inActive >= 0 -> 2 + inActive
+        inFinished >= 0 -> 2 + inFinished + if (active.isEmpty()) 0 else 1 + active.size
+        else -> -1
+    }
+    LaunchedEffect(at >= 0) {
+        if (jumped || at < 0) return@LaunchedEffect
+        listState.scrollToItem(at)
+        jumped = true
     }
     // A clock for stale speeds and "2 min ago".
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
