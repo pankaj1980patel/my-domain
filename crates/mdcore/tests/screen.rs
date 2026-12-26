@@ -348,6 +348,7 @@ fn a_viewer_that_plays_video_gets_video_and_can_ask_for_a_key_frame() {
                     width,
                     height,
                     data,
+                    ..
                 } if *from == pc.node_id() && *seq == want => {
                     Some((*seq, *key, *width, *height, data.clone()))
                 }

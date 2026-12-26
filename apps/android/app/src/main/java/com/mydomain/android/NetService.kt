@@ -36,6 +36,7 @@ import com.mydomain.android.ffi.MdEngine
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
+import com.sun.jna.Native
 
 class NetService : Service() {
     private val serviceJob = SupervisorJob()
@@ -475,12 +476,20 @@ class NetService : Service() {
      * needs Android: OS notifications and the clipboard.
      */
     private val coreEvents = object : EventListener {
+        // The core's threads call in here. Unless told otherwise JNA attaches
+        // one to the VM and detaches it around every call, making a new
+        // java.lang.Thread each time: with audio's 50 frames a second that
+        // cost more CPU than playing it. Attached once, a thread stays until
+        // it ends, when JNA detaches it.
+        private fun keepAttached() = Native.detach(false)
+
         // A computer's sound, many frames a second, as bytes (no JSON or
         // base64 on this path): straight to the player's buffer, never
         // logged or kept.
         // Neither may throw back into Rust: a failure there is caught and
         // logged here, and the next event still comes (lib.rs `emit`).
         override fun onAudioFrame(from: String, seq: ULong, rate: UInt, channels: UByte, pcm: ByteArray) {
+            keepAttached()
             try {
                 ComputerAudio.onFrame(from, seq.toLong(), rate.toInt(), channels.toInt(), pcm)
             } catch (e: Throwable) {
@@ -491,6 +500,7 @@ class NetService : Service() {
         // A snapshot of a watched computer's screen, as bytes (no JSON or
         // base64): decoded off the main thread by [Core].
         override fun onScreenFrame(from: String, seq: ULong, jpeg: ByteArray) {
+            keepAttached()
             try {
                 Core.onScreenFrame(from, jpeg)
             } catch (e: Throwable) {
@@ -500,7 +510,8 @@ class NetService : Service() {
 
         // A frame of a watched screen's video, as bytes: played by
         // [com.mydomain.android.core.ScreenPlayer].
-        override fun onScreenVideo(from: String, seq: ULong, key: Boolean, width: UShort, height: UShort, data: ByteArray) {
+        override fun onScreenVideo(from: String, seq: ULong, tsMs: ULong, key: Boolean, width: UShort, height: UShort, data: ByteArray) {
+            keepAttached()
             try {
                 com.mydomain.android.core.ScreenPlayer.onFrame(from, seq.toLong(), key, width.toInt(), height.toInt(), data)
             } catch (e: Throwable) {
@@ -508,7 +519,19 @@ class NetService : Service() {
             }
         }
 
+        // The viewers' links take less (or more again): the encoder follows.
+        // Its frame rate is read where it's started (ScreenShare.videoOn).
+        override fun onVideoRate(to: String, kbps: UInt, fps: UInt) {
+            keepAttached()
+            try {
+                ScreenShareService.current?.videoRate(kbps.toInt())
+            } catch (e: Throwable) {
+                Log.e("NetService", "video rate for $to failed", e)
+            }
+        }
+
         override fun onEvent(name: String, payloadJson: String) {
+            keepAttached()
             try {
                 handleEvent(name, payloadJson)
             } catch (e: Throwable) {

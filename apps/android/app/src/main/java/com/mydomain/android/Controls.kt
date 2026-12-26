@@ -102,6 +102,8 @@ object Controls {
         // Phone keys (they work with the Accessibility helper on; the
         // status says whether it is, so computers can grey them out).
         put("key")
+        // A computer may drag on its picture of this screen (ScreenDrag).
+        put("pointer")
         // Computers can see this screen (Android asks each time).
         put("screen")
         // Computers can browse its photos and videos (Gallery; the phone

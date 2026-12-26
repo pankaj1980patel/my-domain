@@ -10,7 +10,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use md_testkit::{test_config, FakeRegistry, FakeRelay, SignalHub, TestNode, WAIT};
 use mdcore::features::audio_share::RATE_DIRECT;
 use mdcore::{ConnectRungs, CoreConfig, CoreEvent};
@@ -134,12 +133,6 @@ fn pattern(len: usize, salt: usize) -> Vec<u8> {
         .collect()
 }
 
-fn decode(b64: &str) -> Vec<u8> {
-    base64::engine::general_purpose::STANDARD
-        .decode(b64)
-        .unwrap()
-}
-
 fn audio_from(dst: &TestNode, src: &TestNode) -> Vec<(u64, Vec<u8>)> {
     let who = src.node_id();
     dst.sink
@@ -154,7 +147,7 @@ fn audio_from(dst: &TestNode, src: &TestNode) -> Vec<(u64, Vec<u8>)> {
                 pcm,
             } if from == who => {
                 assert_eq!((rate, channels), (RATE_DIRECT, 2));
-                Some((seq, decode(&pcm)))
+                Some((seq, pcm))
             }
             _ => None,
         })

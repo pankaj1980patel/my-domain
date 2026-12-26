@@ -4,6 +4,7 @@ import com.mydomain.android.core.AppScope
 import com.mydomain.android.core.ffi
 import com.mydomain.android.core.NotificationIds
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.Notification
 import android.app.NotificationManager
@@ -400,14 +401,15 @@ class ComputerAudioService : Service() {
     private fun publishStats() {
         val n = node
         if (n.isEmpty()) return ComputerAudio.publishStats(null)
-        val rx = runCatching { JSONObject(Core.engine()?.audioRxStats(n) ?: "{}") }
-            .getOrDefault(JSONObject())
-        val recovered = rx.optLong("recovered")
         val viaBle = AudioRoutes.viaBluetooth(runCatching { Core.engine()?.audioVia(n) }.getOrNull())
         // Over Bluetooth the buffer keeps more (records come 60 ms at a time).
         if (viaBle != jitter.bluetooth()) {
             if (viaBle) jitter.setBluetooth(true) else jitter.setLowLatency(lowLatency)
         }
+        // The numbers are only for a screen showing them.
+        if (!onScreen()) return
+        val rx = runCatching { JSONObject(Core.engine()?.audioRxStats(n) ?: "{}") }
+            .getOrDefault(JSONObject())
         val s = jitter.stats()
         ComputerAudio.publishStats(
             ComputerAudio.PlayStats(
@@ -416,7 +418,7 @@ class ComputerAudioService : Service() {
                 underruns = s.underruns,
                 concealedMs = s.concealedMs,
                 late = s.late,
-                recovered = recovered,
+                recovered = rx.optLong("recovered"),
                 outputUnderruns = outputUnderruns,
                 driftPpm = s.driftPpm,
                 lowLatency = jitter.lowLatency(),
@@ -424,6 +426,15 @@ class ComputerAudioService : Service() {
                 viaBluetooth = viaBle,
             ),
         )
+    }
+
+    private val process = ActivityManager.RunningAppProcessInfo()
+
+    /** One of the app's screens is in front (the service alone ranks
+     *  lower, and so does a screen while the display is off). */
+    private fun onScreen(): Boolean {
+        ActivityManager.getMyMemoryState(process)
+        return process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     /** Renew the listen every 10 s (connecting first if needed), and stop
@@ -489,29 +500,37 @@ class ComputerAudioService : Service() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         var track: AudioTrack? = null
         var opened: PlaybackPlan.Track? = null
+        var openedFor = false
         var underrunBase = 0
         var buf = ShortArray(0)
         try {
             while (running && current === this) {
-                val wanted = PlaybackPlan.trackFor(jitter.rate, lowLatency, Build.VERSION.SDK_INT)
-                if (wanted.rate == 0) {
+                val rate = jitter.rate
+                if (rate == 0) {
                     // Nothing heard yet: wait for the first frames (a
                     // short sleep, not a spin).
                     Thread.sleep(WAIT_FIRST_MS)
                     continue
                 }
-                if (PlaybackPlan.reopen(opened, wanted)) {
-                    track?.let { runCatching { it.stop() }; it.release() }
-                    track = openTrack(wanted)
-                    opened = wanted
-                    if (track == null) {
-                        main.post { stopSaying(getString(R.string.caudio_cant_play)) }
-                        return
+                // Asked only when something it depends on changed: not an
+                // object per write.
+                val low = lowLatency
+                if (rate != opened?.rate || low != openedFor) {
+                    openedFor = low
+                    val wanted = PlaybackPlan.trackFor(rate, low, Build.VERSION.SDK_INT)
+                    if (PlaybackPlan.reopen(opened, wanted)) {
+                        track?.let { runCatching { it.stop() }; it.release() }
+                        track = openTrack(wanted)
+                        opened = wanted
+                        if (track == null) {
+                            main.post { stopSaying(getString(R.string.caudio_cant_play)) }
+                            return
+                        }
+                        underrunBase = underrunsOf(track)
+                        track.play()
                     }
-                    underrunBase = underrunsOf(track)
-                    track.play()
                 }
-                val frames = PlaybackPlan.periodFrames(wanted.rate)
+                val frames = PlaybackPlan.periodFrames(rate)
                 if (buf.size != frames * 2) buf = ShortArray(frames * 2)
                 jitter.pull(buf, frames)
                 val t = track ?: break

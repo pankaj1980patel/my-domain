@@ -1,5 +1,8 @@
 package com.mydomain.android.core
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
 /**
  * Audio waiting to be played: a computer's sound on this phone
  * (ComputerAudio.kt), kept free of Android so it's tested on the JVM. The
@@ -21,6 +24,9 @@ package com.mydomain.android.core
  *    at the target. A fill more than [TRIM_OVER_MS] over the target for
  *    [TRIM_AFTER_MS] is trimmed to the target, as is a pile-up past
  *    [CEIL_MS] + target at once.
+ *
+ * Samples move in blocks (bulk copies, one tight loop per run): a TV's
+ * small cores spent more on a call per sample than on the sound.
  *
  * Holds stereo 16-bit samples at the computer's rate (mono is doubled);
  * the player opens its output at [rate], so the only resampling is the
@@ -50,7 +56,7 @@ class AudioJitter {
     /** Output frames played since the last trouble. */
     private var calm = 0L
     /** The last frames played (L, R), a ring, for concealment. */
-    private var history = FloatArray(0)
+    private var history = ShortArray(0)
     private var histCount = 0
     private var histNext = 0
     /** Frames made up so far while concealing; -1: not concealing. */
@@ -58,8 +64,8 @@ class AudioJitter {
     private var xfadeLeft = 0
     private var xfadeFrom = 0f
     private var concealAt = 0
-    private var outL = 0f
-    private var outR = 0f
+    /** A mono frame on its way to being doubled, reused. */
+    private var mono = ShortArray(0)
 
     /** Times it ran dry while playing. */
     var underruns = 0
@@ -154,7 +160,7 @@ class AudioJitter {
             nextSeq = null
             priming = true
             pos = 0.0
-            history = FloatArray(maxOf(rate * HISTORY_MS / 1000, 1) * 2)
+            history = ShortArray(maxOf(rate * HISTORY_MS / 1000, 1) * 2)
             histCount = 0
             histNext = 0
         }
@@ -168,17 +174,18 @@ class AudioJitter {
         val samples = pcm.size / 2
         val add = if (channels == 1) samples * 2 else samples - samples % 2
         ensure(len + add)
-        var w = start + len
-        var i = 0
-        while (i < samples) {
-            val s = ((pcm[2 * i].toInt() and 0xff) or (pcm[2 * i + 1].toInt() shl 8)).toShort()
-            if (channels == 1) {
-                buf[w++] = s
-                buf[w++] = s
-            } else if (i < add) {
-                buf[w++] = s
+        val src = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        if (channels == 2) {
+            src.get(buf, start + len, add)
+        } else {
+            if (mono.size < samples) mono = ShortArray(samples)
+            src.get(mono, 0, samples)
+            var w = start + len
+            for (i in 0 until samples) {
+                val v = mono[i]
+                buf[w++] = v
+                buf[w++] = v
             }
-            i++
         }
         len += add
         // Far past the ceiling (a burst after a stall): back to the target.
@@ -223,63 +230,86 @@ class AudioJitter {
         val concealMax = rate.toLong() * CONCEAL_MS / 1000
         val xfadeFrames = maxOf(rate * XFADE_MS / 1000, 1)
         val stable = rate.toLong() * STABLE_MS / 1000
-        for (k in 0 until n) {
-            next(ratio, concealMax, xfadeFrames)
-            out[2 * k] = toShort(outL)
-            out[2 * k + 1] = toShort(outR)
-            if (!priming && concealing < 0) {
-                calm++
-                if (calm >= stable) trouble(Event.Stable)
-            }
-        }
-    }
-
-    /** One output frame, into [outL] / [outR]. */
-    private fun next(step: Double, concealMax: Long, xfadeFrames: Int) {
-        if (priming) {
-            if (frames() >= maxOf(framesFor(targetMs), 2)) {
+        var k = 0
+        while (k < n) {
+            if (priming) {
+                // Neither the fill nor the target moves here: silent to the end.
+                if (frames() < maxOf(framesFor(targetMs), 2)) {
+                    out.fill(0, 2 * k, 2 * n)
+                    return
+                }
                 priming = false
                 // Fade in from silence.
                 xfadeLeft = xfadeFrames
                 xfadeFrom = 0f
-            } else {
-                outL = 0f
-                outR = 0f
-                return
             }
-        }
-        val i = pos.toInt()
-        if (i + 1 < frames()) {
+            if (pos.toInt() + 1 >= frames()) {
+                dry(out, k++, concealMax)
+                continue
+            }
             if (concealing >= 0) {
                 xfadeFrom = concealGain(concealMax)
                 xfadeLeft = xfadeFrames
                 concealing = -1
             }
-            val f = (pos - i).toFloat()
-            val a = start + 2 * i
-            var l = buf[a] + (buf[a + 2] - buf[a]) * f
-            var r = buf[a + 1] + (buf[a + 3] - buf[a + 1]) * f
-            if (xfadeLeft > 0) {
-                val t = 1f - xfadeLeft.toFloat() / xfadeFrames
-                repeat()
-                l = l * t + outL * xfadeFrom * (1f - t)
-                r = r * t + outR * xfadeFrom * (1f - t)
-                xfadeLeft--
+            val played = if (xfadeLeft > 0) crossfade(out, k, xfadeFrames) else run(out, k, n)
+            k += played
+            calm += played
+            while (calm >= stable) {
+                val left = calm - stable
+                trouble(Event.Stable)
+                calm = left
             }
-            pos += step
-            val whole = pos.toInt()
-            if (whole > 0) {
-                val drop = minOf(whole * 2, len)
-                start += drop
-                len -= drop
-                pos -= whole
-            }
-            remember(l, r)
-            outL = l
-            outR = r
-            return
         }
-        // Dry.
+    }
+
+    /** Frames from [from] until [to] or the buffer's end, interpolated at
+     *  [ratio]; how many. Between two samples, so no clamping is needed. */
+    private fun run(out: ShortArray, from: Int, to: Int): Int {
+        val src = buf
+        val base = start
+        val last = frames() - 1
+        val step = ratio
+        var p = pos
+        var k = from
+        while (k < to) {
+            val i = p.toInt()
+            if (i >= last) break
+            val f = (p - i).toFloat()
+            val a = base + 2 * i
+            val l = src[a].toInt()
+            val r = src[a + 1].toInt()
+            out[2 * k] = (l + (src[a + 2] - l) * f).toInt().toShort()
+            out[2 * k + 1] = (r + (src[a + 3] - r) * f).toInt().toShort()
+            p += step
+            k++
+        }
+        consume(p)
+        remember(out, from, k)
+        return k - from
+    }
+
+    /** One frame mixing the audio that's back into the concealment. */
+    private fun crossfade(out: ShortArray, k: Int, xfadeFrames: Int): Int {
+        val i = pos.toInt()
+        val f = (pos - i).toFloat()
+        val a = start + 2 * i
+        val l = buf[a] + (buf[a + 2] - buf[a]) * f
+        val r = buf[a + 1] + (buf[a + 3] - buf[a + 1]) * f
+        val t = 1f - xfadeLeft.toFloat() / xfadeFrames
+        val h = repeatAt()
+        val hl = if (h < 0) 0f else history[h].toFloat()
+        val hr = if (h < 0) 0f else history[h + 1].toFloat()
+        out[2 * k] = (l * t + hl * xfadeFrom * (1f - t)).toInt().toShort()
+        out[2 * k + 1] = (r * t + hr * xfadeFrom * (1f - t)).toInt().toShort()
+        xfadeLeft--
+        consume(pos + ratio)
+        remember(out, k, k + 1)
+        return 1
+    }
+
+    /** One frame with nothing to play: a fading repeat, then silence. */
+    private fun dry(out: ShortArray, k: Int, concealMax: Long) {
         val c = if (concealing >= 0) concealing else {
             underruns++
             trouble(Event.Underrun)
@@ -290,16 +320,25 @@ class AudioJitter {
             concealing = c + 1
             concealedFrames++
             val g = concealGain(concealMax)
-            repeat()
-            outL *= g
-            outR *= g
+            val h = repeatAt()
+            out[2 * k] = (history[h] * g).toInt().toShort()
+            out[2 * k + 1] = (history[h + 1] * g).toInt().toShort()
             return
         }
         concealing = -1
         xfadeLeft = 0
         priming = true
-        outL = 0f
-        outR = 0f
+        out[2 * k] = 0
+        out[2 * k + 1] = 0
+    }
+
+    /** Drop the whole frames before position [p]; [pos] keeps the rest. */
+    private fun consume(p: Double) {
+        val whole = p.toInt()
+        val drop = minOf(whole * 2, len)
+        start += drop
+        len -= drop
+        pos = p - whole
     }
 
     private fun concealGain(concealMax: Long): Float {
@@ -307,31 +346,29 @@ class AudioJitter {
         return 1f - minOf(c.toFloat() / maxOf(concealMax, 1L), 1f)
     }
 
-    private fun remember(l: Float, r: Float) {
-        if (history.isEmpty()) return
+    /** Keep the frames [from] until [to] of [out] for concealment. */
+    private fun remember(out: ShortArray, from: Int, to: Int) {
         val max = history.size / 2
-        history[2 * histNext] = l
-        history[2 * histNext + 1] = r
-        histNext = (histNext + 1) % max
-        if (histCount < max) histCount++
+        if (max == 0) return
+        val count = minOf(to - from, max)
+        val at = to - count
+        val first = minOf(count, max - histNext)
+        System.arraycopy(out, 2 * at, history, 2 * histNext, 2 * first)
+        System.arraycopy(out, 2 * (at + first), history, 0, 2 * (count - first))
+        histNext = (histNext + count) % max
+        histCount = minOf(histCount + count, max)
     }
 
-    /** The next frame of the repeated history, into [outL] / [outR]. */
-    private fun repeat() {
-        if (histCount == 0) {
-            outL = 0f
-            outR = 0f
-            return
-        }
+    /** Where the next frame of the repeated history is, in samples (-1:
+     *  there is none). */
+    private fun repeatAt(): Int {
+        if (histCount == 0) return -1
         val max = history.size / 2
         val oldest = if (histCount < max) 0 else histNext
         val k = (oldest + concealAt % histCount) % max
         concealAt++
-        outL = history[2 * k]
-        outR = history[2 * k + 1]
+        return 2 * k
     }
-
-    private fun toShort(v: Float): Short = v.coerceIn(-32768f, 32767f).toInt().toShort()
 
     /** Room for [total] samples after [start]: compact, or grow. */
     private fun ensure(total: Int) {

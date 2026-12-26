@@ -1,6 +1,10 @@
 // Your phone sees this screen (mdcore `features::screen`): while one of
 // your devices watches, a snapshot goes to it about twice a second.
 //
+// Viewers that play H.264 get video instead (`mod video`): on a Mac from
+// ScreenCaptureKit and VideoToolbox (`mac_video.rs`), on Linux X11 from
+// ffmpeg. The rest of this note is about snapshots, the fallback.
+//
 // Snapshots come from the OS's own tools, shrunk to the width asked for:
 // macOS `screencapture` + `sips` (needs Screen Recording permission, else
 // macOS hands over only the wallpaper); Linux X11: ImageMagick's
@@ -13,7 +17,7 @@
 // device in `NOTICE_EVERY`: a phone turning sideways watches again).
 //
 // The pictures leave the pointer out; where it is goes on its own, every
-// `CURSOR_EVERY` while it moves (`Engine::screen_cursor`), and the phone
+// `CURSOR_MOVING` while it moves (`Engine::screen_cursor`), and the phone
 // draws it, so it follows your finger without waiting for a picture.
 
 #[cfg_attr(windows, allow(unused_imports))]
@@ -24,6 +28,16 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 use crate::Eng;
+
+#[cfg(target_os = "macos")]
+#[path = "mac_capture.rs"]
+pub(crate) mod mac_capture;
+#[cfg(target_os = "macos")]
+#[path = "mac_encoder.rs"]
+mod mac_encoder;
+#[cfg(target_os = "macos")]
+#[path = "mac_video.rs"]
+mod mac_video;
 
 /// Snapshot width in pixels (height follows the screen's shape) and JPEG
 /// quality, for the quality the viewers asked for (`Engine::screen_wants`):
@@ -53,8 +67,12 @@ fn wanted(engine: &Eng) -> ((u32, u8), Duration) {
     };
     (SIZES[qi], EVERIES[si])
 }
-/// How often the pointer's spot is checked (and sent when it moved).
-const CURSOR_EVERY: Duration = Duration::from_millis(40);
+/// How often the pointer's spot is checked (and sent when it moved): fast
+/// while it moves, so the viewer's pointer glides; slower once it rests.
+const CURSOR_MOVING: Duration = Duration::from_millis(16);
+const CURSOR_IDLE: Duration = Duration::from_millis(40);
+/// Still this long: resting.
+const CURSOR_RESTS: Duration = Duration::from_millis(500);
 /// Sent again this often even when still, for a viewer that just came.
 const CURSOR_AGAIN: Duration = Duration::from_secs(1);
 /// At most one "watching this screen" notice per device this often.
@@ -167,6 +185,10 @@ fn noticed_lately(from: &str) -> bool {
 fn cursor_while_watched(app: &AppHandle) {
     let mut last: Option<(u16, u16, u32, u32)> = None;
     let mut sent = Instant::now();
+    let mut moved = Instant::now();
+    // The screens are asked for once a second, not on every check.
+    let mut area = None;
+    let mut measured = Instant::now();
     loop {
         let Some(engine) = app.try_state::<Eng>() else {
             return;
@@ -174,24 +196,35 @@ fn cursor_while_watched(app: &AppHandle) {
         if engine.screen_watchers().is_empty() {
             return;
         }
-        if let Some(now) = cursor_spot(app) {
-            if last != Some(now) || sent.elapsed() >= CURSOR_AGAIN {
+        if area.is_none() || measured.elapsed() >= Duration::from_secs(1) {
+            area = pictured_area(app);
+            measured = Instant::now();
+        }
+        if let Some(now) = cursor_spot(area) {
+            let changed = last != Some(now);
+            if changed {
+                moved = Instant::now();
+            }
+            if changed || sent.elapsed() >= CURSOR_AGAIN {
                 let (x, y, w, h) = now;
                 engine.screen_cursor(x, y, w, h);
                 last = Some(now);
                 sent = Instant::now();
             }
         }
-        std::thread::sleep(CURSOR_EVERY);
+        std::thread::sleep(if moved.elapsed() < CURSOR_RESTS {
+            CURSOR_MOVING
+        } else {
+            CURSOR_IDLE
+        });
     }
 }
 
 /// The pointer as a spot on the picture (ten-thousandths of its width and
-/// height) and the pictured area's size in pointer units. A Mac pictures
-/// its main screen (the one at 0, 0); Linux all of them together.
-fn cursor_spot(app: &AppHandle) -> Option<(u16, u16, u32, u32)> {
+/// height) and the pictured area's size in pointer units.
+fn cursor_spot(area: Option<crate::kvm_os::Rect>) -> Option<(u16, u16, u32, u32)> {
     let (cx, cy) = crate::kvm_os::cursor()?;
-    pictured_spot(pictured_area(app)?, cx, cy)
+    pictured_spot(area?, cx, cy)
 }
 
 /// The area the pictures show, in pointer units: a Mac's main screen (the
@@ -251,7 +284,10 @@ fn send_while_watched(app: &AppHandle) {
         // while it runs; snapshots go to the rest.
         let to: Vec<String> = if video::start(app, &engine) {
             let playing = engine.screen_video_watchers();
-            watchers.into_iter().filter(|n| !playing.contains(n)).collect()
+            watchers
+                .into_iter()
+                .filter(|n| !playing.contains(n))
+                .collect()
         } else {
             watchers
         };
@@ -384,24 +420,26 @@ pub fn key_wanted() {
 /// This screen as H.264 video, for viewers that play it (`video: "h264"`
 /// in their watch: the desktop and the phone apps): far smoother than
 /// snapshots, and a fraction of the bytes, since each frame sends only what
-/// changed. Made by `ffmpeg` (Linux X11: `x11grab` + `libx264`, ultrafast
-/// and zero latency, no B-frames, a key frame every second with its SPS and
+/// changed. A Mac makes it with `mac_video.rs`. Linux X11 with `ffmpeg`
+/// (`x11grab`, then the GPU's H.264 encoder if one works, else `libx264`:
+/// zero latency, no B-frames, a key frame every second with its SPS and
 /// PPS, an access-unit delimiter between frames). Each frame goes out as
-/// soon as the next starts; with no ffmpeg (or one that fails) the viewers
-/// get snapshots, as before. A key frame comes at once when a new viewer
-/// comes or one missed a frame (ffmpeg starts again: a fresh stream begins
-/// with one), at most once per `RESTART_GAP`.
+/// soon as the next starts. ffmpeg can't be asked for a key frame while it
+/// runs, so the short group of pictures serves viewers that missed one.
+/// Where video can't be made (or fails) the viewers get snapshots.
 mod video {
     use super::*;
+    #[cfg(not(target_os = "macos"))]
     use std::io::Read;
     use std::sync::Mutex;
 
     pub(super) static KEY: AtomicBool = AtomicBool::new(false);
     static RUNNING: AtomicBool = AtomicBool::new(false);
-    /// When ffmpeg last failed: snapshots for `RETRY_AFTER` after that.
+    /// When video last failed: snapshots for `RETRY_AFTER` after that.
     static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
     const RETRY_AFTER: Duration = Duration::from_secs(60);
-    /// ffmpeg starts again (for a key frame now) at most this often.
+    /// ffmpeg starts again at most this often.
+    #[cfg(not(target_os = "macos"))]
     const RESTART_GAP: Duration = Duration::from_millis(1500);
 
     /// Picture width, frames a second, x264 quality (CRF) and top bit rate
@@ -420,8 +458,9 @@ mod video {
         (width, fps, crf, rate)
     }
 
-    /// The video's size: `width` (at most the screen's) by the screen's
+    /// Linux's video size: `width` (at most the screen's) by the screen's
     /// shape, both even (H.264 wants them so).
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(super) fn size(width: u32, area_w: f64, area_h: f64) -> (u16, u16) {
         let w = (width as f64).min(area_w).max(2.0);
         let h = (w * area_h / area_w).max(2.0);
@@ -431,8 +470,11 @@ mod video {
 
     /// Whether video is going to those that play it (started now if not).
     pub(super) fn start(app: &AppHandle, engine: &Eng) -> bool {
-        if ffmpeg().is_none()
-            || FAILED.lock().unwrap().is_some_and(|t| t.elapsed() < RETRY_AFTER)
+        if !available()
+            || FAILED
+                .lock()
+                .unwrap()
+                .is_some_and(|t| t.elapsed() < RETRY_AFTER)
             || engine.screen_video_watchers().is_empty()
         {
             return false;
@@ -446,8 +488,13 @@ mod video {
                     RUNNING.store(false, Ordering::Release);
                     // Someone who came just as it stopped (and was told
                     // video is on) is served by going on.
-                    let again = app.try_state::<Eng>().is_some_and(|e| !e.screen_video_watchers().is_empty())
-                        && FAILED.lock().unwrap().is_none_or(|t| t.elapsed() >= RETRY_AFTER);
+                    let again = app
+                        .try_state::<Eng>()
+                        .is_some_and(|e| !e.screen_video_watchers().is_empty())
+                        && FAILED
+                            .lock()
+                            .unwrap()
+                            .is_none_or(|t| t.elapsed() >= RETRY_AFTER);
                     if !again || RUNNING.swap(true, Ordering::AcqRel) {
                         break;
                     }
@@ -460,8 +507,29 @@ mod video {
         true
     }
 
-    /// ffmpeg, where it can record this screen: Linux X11 only for now (a
-    /// Mac needs ScreenCaptureKit; Wayland its portal's stream).
+    /// Whether this computer can make video.
+    fn available() -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            super::mac_capture::available()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            ffmpeg().is_some()
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn send_while_watched(app: &AppHandle) {
+        if let Err(why) = super::mac_video::send_while_watched(app) {
+            eprintln!("[screen] no video ({why}): snapshots instead");
+            *FAILED.lock().unwrap() = Some(Instant::now());
+        }
+    }
+
+    /// ffmpeg, where it can record this screen: Linux X11 only for now
+    /// (Wayland needs its portal's stream).
+    #[cfg(not(target_os = "macos"))]
     fn ffmpeg() -> Option<&'static str> {
         #[cfg(target_os = "linux")]
         {
@@ -480,7 +548,9 @@ mod video {
     }
 
     /// Kills ffmpeg when dropped.
+    #[cfg(not(target_os = "macos"))]
     struct Child(std::process::Child);
+    #[cfg(not(target_os = "macos"))]
     impl Drop for Child {
         fn drop(&mut self) {
             let _ = self.0.kill();
@@ -488,31 +558,126 @@ mod video {
         }
     }
 
-    fn spawn(bin: &str, w: u16, h: u16, fps: u32, crf: u8, rate: u32) -> Option<Child> {
+    /// The H.264 encoders tried, the GPU's first.
+    #[cfg(not(target_os = "macos"))]
+    #[derive(Clone, Copy, PartialEq)]
+    enum Encode {
+        Nvenc,
+        Vaapi,
+        X264,
+    }
+
+    /// A GPU encoder that stopped by itself: x264 from then on.
+    #[cfg(not(target_os = "macos"))]
+    static GPU_BROKEN: AtomicBool = AtomicBool::new(false);
+
+    #[cfg(not(target_os = "macos"))]
+    const VAAPI_DEVICE: &str = "/dev/dri/renderD128";
+
+    /// The first encoder that really encodes here (being listed by ffmpeg
+    /// doesn't mean the hardware is there).
+    #[cfg(not(target_os = "macos"))]
+    fn encoder(bin: &str) -> Encode {
+        static GPU: std::sync::OnceLock<Encode> = std::sync::OnceLock::new();
+        let found = *GPU.get_or_init(|| {
+            [Encode::Nvenc, Encode::Vaapi]
+                .into_iter()
+                .find(|e| works(bin, *e))
+                .unwrap_or(Encode::X264)
+        });
+        if GPU_BROKEN.load(Ordering::Acquire) {
+            Encode::X264
+        } else {
+            found
+        }
+    }
+
+    /// A few generated frames through `enc`.
+    #[cfg(not(target_os = "macos"))]
+    fn works(bin: &str, enc: Encode) -> bool {
+        Command::new(bin)
+            .args(["-hide_banner", "-loglevel", "quiet", "-nostdin"])
+            .args(device_args(enc))
+            .args(["-f", "lavfi", "-i", "color=size=640x480:rate=10"])
+            .args(encode_args(enc, (640, 480), 10, 27, 1_000_000))
+            .args(["-frames:v", "3", "-f", "null", "-"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// What goes before the input.
+    #[cfg(not(target_os = "macos"))]
+    fn device_args(enc: Encode) -> &'static [&'static str] {
+        match enc {
+            Encode::Vaapi => &["-vaapi_device", VAAPI_DEVICE],
+            _ => &[],
+        }
+    }
+
+    /// Scaling and encoding: low latency, Baseline, no B-frames, a key
+    /// frame every second.
+    #[cfg(not(target_os = "macos"))]
+    fn encode_args(enc: Encode, (w, h): (u16, u16), fps: u32, crf: u8, rate: u32) -> Vec<String> {
+        let scale = format!("scale={w}:{h}:flags=fast_bilinear");
+        // A small buffer: a big frame can't queue up behind itself.
+        let (rate_s, buf) = (rate.to_string(), (rate / 6).to_string());
+        let words = |s: &str| s.split(' ').map(str::to_string).collect::<Vec<_>>();
+        let mut args = vec!["-vf".to_string()];
+        match enc {
+            Encode::Nvenc => {
+                args.push(scale);
+                args.extend(words(
+                    "-c:v h264_nvenc -preset p1 -tune ull -zerolatency 1 -delay 0 -rc cbr \
+                     -profile:v baseline -pix_fmt yuv420p -b:v",
+                ));
+                args.push(rate_s.clone());
+            }
+            Encode::Vaapi => {
+                args.push(format!("{scale},format=nv12,hwupload"));
+                args.extend(words(
+                    "-c:v h264_vaapi -profile:v constrained_baseline -async_depth 1 -b:v",
+                ));
+                args.push(rate_s.clone());
+            }
+            Encode::X264 => {
+                args.push(scale);
+                args.extend(words(
+                    "-c:v libx264 -preset ultrafast -tune zerolatency -profile:v baseline \
+                     -pix_fmt yuv420p -x264-params repeat-headers=1:scenecut=0:rc-lookahead=0 \
+                     -crf",
+                ));
+                args.push(crf.to_string());
+            }
+        }
+        args.extend(["-bf", "0", "-maxrate"].map(String::from));
+        args.push(rate_s);
+        args.extend(["-bufsize".to_string(), buf]);
+        // A key frame every second (more often only makes bigger frames).
+        args.extend(["-g".to_string(), fps.max(1).to_string()]);
+        args
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn spawn(
+        bin: &str,
+        enc: Encode,
+        size: (u16, u16),
+        fps: u32,
+        crf: u8,
+        rate: u32,
+    ) -> Option<Child> {
         let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
         let child = Command::new(bin)
             .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+            .args(device_args(enc))
             .args(["-f", "x11grab", "-draw_mouse", "0", "-framerate"])
             .arg(fps.to_string())
             .arg("-i")
             .arg(display)
-            .arg("-vf")
-            .arg(format!("scale={w}:{h}:flags=fast_bilinear"))
-            .args(["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency"])
-            .args(["-profile:v", "baseline", "-bf", "0", "-pix_fmt", "yuv420p"])
-            .arg("-crf")
-            .arg(crf.to_string())
-            .arg("-maxrate")
-            .arg(rate.to_string())
-            .arg("-bufsize")
-            // A small buffer: a big frame can't queue up behind itself.
-            .arg((rate / 6).to_string())
-            // A key frame every second (more often only makes bigger
-            // frames); a viewer that missed one asks, and gets it sooner
-            // (`KEY`). No scene-cut key frames: they come in bursts.
-            .arg("-g")
-            .arg(fps.max(1).to_string())
-            .args(["-x264-params", "repeat-headers=1:scenecut=0:rc-lookahead=0"])
+            .args(encode_args(enc, size, fps, crf, rate))
             .args(["-bsf:v", "h264_metadata=aud=insert"])
             .args(["-flush_packets", "1", "-f", "h264", "-"])
             .stdin(Stdio::null())
@@ -525,11 +690,14 @@ mod video {
 
     /// No output from ffmpeg for this long: it's stuck (killed, and
     /// counted as a crash).
+    #[cfg(not(target_os = "macos"))]
     const STALL: Duration = Duration::from_secs(3);
     /// ffmpeg crashing this many times in a row (after making video):
     /// snapshots instead.
+    #[cfg(not(target_os = "macos"))]
     const MAX_CRASHES: u32 = 3;
 
+    #[cfg(not(target_os = "macos"))]
     fn send_while_watched(app: &AppHandle) {
         let Some(bin) = ffmpeg() else { return };
         let mut started: Option<Instant> = None;
@@ -541,7 +709,9 @@ mod video {
             // Who watches and what they want: read after the gap, just
             // before starting (a viewer who came meanwhile is served by
             // this run's first key frame).
-            let Some(engine) = app.try_state::<Eng>() else { return };
+            let Some(engine) = app.try_state::<Eng>() else {
+                return;
+            };
             if engine.screen_video_watchers().is_empty() {
                 return;
             }
@@ -552,26 +722,35 @@ mod video {
                 return;
             };
             let (w, h) = size(width, area.w, area.h);
+            // What the links take now, of the tier's own.
+            let allowed = engine.video_rate_max(rate / 1000, fps);
+            let (fps, rate) = (allowed.fps, rate.min(allowed.kbps * 1000));
+            let mut checked = Instant::now();
             started = Some(Instant::now());
             KEY.store(false, Ordering::Release);
             let _ = engine.screen_video_key_wanted();
-            let Some(mut child) = spawn(bin, w, h, fps, crf, rate) else {
+            let enc = encoder(bin);
+            let Some(mut child) = spawn(bin, enc, (w, h), fps, crf, rate) else {
                 *FAILED.lock().unwrap() = Some(Instant::now());
                 return;
             };
-            let Some(mut out) = child.0.stdout.take() else { return };
+            let Some(mut out) = child.0.stdout.take() else {
+                return;
+            };
             eprintln!("[screen] video {w}x{h} at {fps} fps");
             // Reads on their own thread, so a stuck ffmpeg can be noticed
             // (and someone leaving while no frame comes).
             let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(16);
-            let reader = std::thread::Builder::new().name("screen-video-read".into()).spawn(move || {
-                let mut buf = vec![0u8; 256 * 1024];
-                while let Ok(n) = out.read(&mut buf) {
-                    if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
-                        break;
+            let reader = std::thread::Builder::new()
+                .name("screen-video-read".into())
+                .spawn(move || {
+                    let mut buf = vec![0u8; 256 * 1024];
+                    while let Ok(n) = out.read(&mut buf) {
+                        if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                            break;
+                        }
                     }
-                }
-            });
+                });
             if reader.is_err() {
                 return;
             }
@@ -585,16 +764,24 @@ mod video {
             let restart = 'read: loop {
                 // With a frame waiting for the next delimiter, only a moment:
                 // ffmpeg writes a frame whole, so a gap means it's complete.
-                let tick = if units.pending() { Duration::from_millis(3) } else { Duration::from_millis(500) };
+                let tick = if units.pending() {
+                    Duration::from_millis(3)
+                } else {
+                    Duration::from_millis(500)
+                };
                 let ready = match rx.recv_timeout(tick) {
                     Ok(b) => {
                         quiet = Duration::ZERO;
                         units.push(&b)
                     }
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if units.pending() => units.flush(),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if units.pending() => {
+                        units.flush()
+                    }
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                         quiet += tick;
-                        let Some(engine) = app.try_state::<Eng>() else { return };
+                        let Some(engine) = app.try_state::<Eng>() else {
+                            return;
+                        };
                         if engine.screen_video_watchers().is_empty() {
                             return;
                         }
@@ -607,7 +794,9 @@ mod video {
                     Err(_) => break 'read false,
                 };
                 for unit in ready {
-                    let Some(engine) = app.try_state::<Eng>() else { return };
+                    let Some(engine) = app.try_state::<Eng>() else {
+                        return;
+                    };
                     let key = is_key(&unit);
                     if key {
                         broken = false;
@@ -615,10 +804,13 @@ mod video {
                     if broken {
                     } else if unit.len() > mdcore::features::screen::MAX_VIDEO_BYTES {
                         broken = true;
-                        // Too big to send: the next key frame (at most half a
+                        // Too big to send: the next key frame (at most a
                         // second away) starts the picture again.
                         if !told {
-                            eprintln!("[screen] video frame too big ({} bytes), dropped", unit.len());
+                            eprintln!(
+                                "[screen] video frame too big ({} bytes), dropped",
+                                unit.len()
+                            );
                             told = true;
                         }
                     } else {
@@ -635,7 +827,7 @@ mod video {
                         return;
                     }
                     // A viewer that missed a frame (or a new one) gets the
-                    // next key frame: one comes every half second (`-g`),
+                    // next key frame: one comes every second (`-g`),
                     // sooner than restarting ffmpeg would make one, and
                     // the others keep watching meanwhile.
                     KEY.store(false, Ordering::Release);
@@ -643,11 +835,27 @@ mod video {
                     if engine.screen_wants() != wants {
                         break 'read true;
                     }
+                    // ffmpeg can't change its rate while it runs: again
+                    // when the links' estimate moved by over a quarter.
+                    if checked.elapsed() >= Duration::from_secs(1) {
+                        checked = Instant::now();
+                        let (_, tier_fps, _, tier_rate) = settings(&wants.0, &wants.1);
+                        let now = engine.video_rate_max(tier_rate / 1000, tier_fps);
+                        if moved(now.kbps * 1000, rate) || moved(now.fps, fps) {
+                            break 'read true;
+                        }
+                    }
                 }
             };
             drop(child);
             if restart {
                 crashes = 0;
+                continue;
+            }
+            // The GPU's encoder failing: x264 instead, from the start.
+            if enc != Encode::X264 {
+                eprintln!("[screen] the GPU encoder stopped: x264 instead");
+                GPU_BROKEN.store(true, Ordering::Release);
                 continue;
             }
             // ffmpeg stopped by itself: snapshots if it made no video or
@@ -661,12 +869,20 @@ mod video {
         }
     }
 
+    /// `now` is over a quarter away from `was`.
+    #[cfg(not(target_os = "macos"))]
+    fn moved(now: u32, was: u32) -> bool {
+        now.abs_diff(was) > was / 4
+    }
+
     /// Splits an Annex B stream into access units at each delimiter (NAL 9).
     #[derive(Default)]
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(super) struct Units {
         buf: Vec<u8>,
     }
 
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     impl Units {
         /// A frame is waiting for the delimiter that ends it.
         pub(super) fn pending(&self) -> bool {
@@ -677,10 +893,14 @@ mod video {
         pub(super) fn flush(&mut self) -> Vec<Vec<u8>> {
             let b = &self.buf;
             // Only one that starts at a delimiter and has a picture in it.
-            let ok = b.windows(4).take(1).any(|w| w[0] == 0 && w[1] == 0 && w[2] == 0 && w[3] == 1)
+            let ok = b
+                .windows(4)
+                .take(1)
+                .any(|w| w[0] == 0 && w[1] == 0 && w[2] == 0 && w[3] == 1)
                 && b.len() > 5
                 && b[4] & 0x1f == 9
-                && b.windows(4).any(|w| w[0] == 0 && w[1] == 0 && w[2] == 1 && matches!(w[3] & 0x1f, 1 | 5));
+                && b.windows(4)
+                    .any(|w| w[0] == 0 && w[1] == 0 && w[2] == 1 && matches!(w[3] & 0x1f, 1 | 5));
             if ok {
                 vec![std::mem::take(&mut self.buf)]
             } else {
@@ -716,7 +936,8 @@ mod video {
 
     /// Whether an access unit holds an IDR slice (NAL 5).
     pub(super) fn is_key(unit: &[u8]) -> bool {
-        unit.windows(4).any(|w| w[0] == 0 && w[1] == 0 && w[2] == 1 && w[3] & 0x1f == 5)
+        unit.windows(4)
+            .any(|w| w[0] == 0 && w[1] == 0 && w[2] == 1 && w[3] & 0x1f == 5)
     }
 }
 

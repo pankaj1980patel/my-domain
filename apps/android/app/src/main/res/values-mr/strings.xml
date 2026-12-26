@@ -609,6 +609,8 @@
     <string name="phone_screen_stopped">%1$s ने आपली स्क्रीन शेअर करणे थांबवले.</string>
     <string name="phone_screen_stopped_hint">तिथे थांबवले गेले असेल, लॉक झाले असेल किंवा कनेक्शन तुटले असेल.</string>
     <string name="phone_screen_again">पुन्हा पहा</string>
+    <string name="phone_screen_lost">चित्र गेले</string>
+    <string name="phone_screen_body_computer">%1$s ची स्क्रीन तिच्या पॉइंटरसह थेट पाहा.</string>
     <string name="phone_screen_back">मागे</string>
     <string name="phone_screen_home">होम</string>
     <string name="phone_screen_recents">अलीकडील अ‍ॅप्स</string>

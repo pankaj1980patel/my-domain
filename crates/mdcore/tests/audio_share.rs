@@ -7,7 +7,6 @@
 
 use std::time::Duration;
 
-use base64::Engine as _;
 use md_testkit::{TestNode, WAIT};
 use mdcore::error::CoreError;
 use mdcore::features::audio_share::{MAX_FRAME_BYTES, RATE_DIRECT};
@@ -98,7 +97,7 @@ fn audio_round_trip_from_the_phone_to_the_computer() {
         );
     }
     let who = phone.node_id();
-    let frames_from = |pc: &TestNode| -> Vec<(u64, u32, u8, String)> {
+    let frames_from = |pc: &TestNode| -> Vec<(u64, u32, u8, Vec<u8>)> {
         pc.sink
             .all()
             .into_iter()
@@ -125,12 +124,7 @@ fn audio_round_trip_from_the_phone_to_the_computer() {
         if i > 0 {
             assert!(*seq > frames[i - 1].0, "seq counts up");
         }
-        assert_eq!(
-            base64::engine::general_purpose::STANDARD
-                .decode(data)
-                .unwrap(),
-            pcm
-        );
+        assert_eq!(data, &pcm);
     }
 
     // Renewing isn't news; stopping is.
@@ -332,14 +326,7 @@ fn frames_from(at: &TestNode, from: &TestNode) -> Vec<(u64, u32, u8, Vec<u8>)> {
                 rate,
                 channels,
                 pcm,
-            } if from == who => Some((
-                seq,
-                rate,
-                channels,
-                base64::engine::general_purpose::STANDARD
-                    .decode(pcm)
-                    .unwrap(),
-            )),
+            } if from == who => Some((seq, rate, channels, pcm)),
             _ => None,
         })
         .collect()

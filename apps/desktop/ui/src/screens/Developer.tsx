@@ -5,6 +5,7 @@ import { commands } from "../bindings";
 import { refreshDevices, state, unwrap, useDevLog } from "../lib/core";
 import { diag, diagnose } from "../lib/diag";
 import { friendlyError } from "../lib/words";
+import { overlay, reports, setOverlay } from "../lib/videoStats";
 import { toast } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { t } from "../i18n";
@@ -112,6 +113,44 @@ export default function Developer(props: { onBack: () => void }) {
                   <td>{l.rtt_ms != null ? `${l.rtt_ms} ms` : "–"}</td>
                   <td>{l.loss_pct != null ? `${l.loss_pct.toFixed(1)} %` : "–"}</td>
                   <td>{l.label}</td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </article>
+
+      <article class="tile">
+        <h2>{t("dev.video")}</h2>
+        <label class="row">
+          <input type="checkbox" checked={overlay()} onChange={(e) => setOverlay(e.currentTarget.checked)} />
+          {t("dev.videoOverlay")}
+        </label>
+        <p class="muted small">{t("dev.videoHint")}</p>
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{t("dev.device")}</th>
+              <th>{t("dev.videoDelay")}</th>
+              <th>{t("dev.videoFps")}</th>
+              <th>{t("dev.videoDrops")}</th>
+              <th>{t("dev.videoKeyAsks")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={Object.keys(reports)} fallback={<tr><td colSpan={5} class="muted">{t("dev.videoNone")}</td></tr>}>
+              {(node) => (
+                <tr>
+                  <td>{state.peers.find((p) => p.node_id === node)?.name ?? node}</td>
+                  <td>
+                    {reports[node].p50 ?? "–"} / {reports[node].p95 ?? "–"} ms
+                    <span class="muted"> · {new Date(reports[node].at).toLocaleTimeString()}</span>
+                  </td>
+                  <td>{reports[node].fps}</td>
+                  <td>
+                    {reports[node].lost} / {reports[node].skipped} / {reports[node].replaced}
+                  </td>
+                  <td>{reports[node].keyAsks}</td>
                 </tr>
               )}
             </For>

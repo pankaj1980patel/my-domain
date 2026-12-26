@@ -1080,7 +1080,7 @@ pub(crate) fn deliver<P: Platform>(
         seq,
         rate,
         channels,
-        pcm: base64::engine::general_purpose::STANDARD.encode(pcm),
+        pcm: pcm.to_vec(),
     });
 }
 
@@ -1180,13 +1180,17 @@ impl<P: Platform> ControlHandler<P> for AudioShareHandler {
                 if data.is_empty() || data.len() > MAX_FRAME_BYTES * 4 / 3 + 4 {
                     return;
                 }
+                let Ok(pcm) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes())
+                else {
+                    return;
+                };
                 crate::features::nearby::received(ctx, &from, msg.json("ts").as_u64().unwrap_or(0));
                 ctx.sink.emit(CoreEvent::AudioFrame {
                     from,
                     seq: msg.json("seq").as_u64().unwrap_or(0),
                     rate,
                     channels: ch,
-                    pcm: data,
+                    pcm,
                 });
             }
             _ => {}

@@ -92,6 +92,13 @@ impl<P: Platform> Engine<P> {
         self.send_input(node_id, vec![InputEvent::Gesture { fingers, dir }])
     }
 
+    /// Move the pointer on another device's screen while hovering over or
+    /// dragging its picture: lossy, the newest spot wins (buttons go by
+    /// `send_input`).
+    pub fn input_pointer(&self, node_id: &str, x: u16, y: u16) -> crate::Result<()> {
+        crate::features::input::point(&self.ctx, node_id, x, y)
+    }
+
     /// Send input events to a computer now, after any pending moves and
     /// scrolls. It plays them back if it allows remote input (it lists
     /// "input" in its status actions then).

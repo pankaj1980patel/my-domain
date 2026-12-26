@@ -17,6 +17,8 @@ export interface MediaFrame {
   /** Video only (0 for pictures). */
   width: number;
   height: number;
+  /** When the sender sent it, ms since the epoch by its clock (0: not said). */
+  sentAt: number;
   /** The picture or frame: a view of the received message, not a copy. */
   data: Uint8Array;
 }
@@ -29,17 +31,18 @@ let opened = false;
 
 function parse(msg: ArrayBuffer | ArrayLike<number>): MediaFrame | null {
   const buf = msg instanceof ArrayBuffer ? msg : new Uint8Array(msg as ArrayLike<number>).buffer;
-  if (buf.byteLength < 10) return null;
+  if (buf.byteLength < 18) return null;
   const v = new DataView(buf);
   const fromLen = v.getUint8(1);
-  const at = 10 + fromLen;
+  const at = 18 + fromLen;
   if (buf.byteLength < at) return null;
   return {
     kind: v.getUint8(0) as MediaKind,
-    from: decoder.decode(new Uint8Array(buf, 10, fromLen)),
+    from: decoder.decode(new Uint8Array(buf, 18, fromLen)),
     seq: v.getUint32(2, true),
     width: v.getUint16(6, true),
     height: v.getUint16(8, true),
+    sentAt: Number(v.getBigUint64(10, true)),
     data: new Uint8Array(buf, at),
   };
 }

@@ -1,5 +1,6 @@
 package com.mydomain.android.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -42,6 +43,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
+import kotlin.math.roundToInt
+import com.mydomain.android.core.ScreenPlayer
+import com.mydomain.android.core.PicZoom
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.shape.RoundedCornerShape
+import android.view.WindowManager
+import android.view.SurfaceView
+import android.view.SurfaceHolder
 import com.mydomain.android.core.AppScope
 import com.mydomain.android.PhoneScreenActivity
 import com.mydomain.android.R
@@ -62,8 +73,9 @@ private const val RENEW_MS = 10_000L
 fun PhoneScreenTile(node: String, name: String, status: DeviceStatus?) {
     val ctx = LocalContext.current
     val control = controlOf(status)
+    val body = if (isComputer(status)) R.string.phone_screen_body_computer else R.string.phone_screen_body
     Tile(title = stringResource(R.string.phone_screen_title)) {
-        Muted(stringResource(R.string.phone_screen_body, name))
+        Muted(stringResource(body, name))
         controlHint(control, name)?.let { Muted(it) }
         SoftButton(
             stringResource(R.string.phone_screen_view),
@@ -73,8 +85,11 @@ fun PhoneScreenTile(node: String, name: String, status: DeviceStatus?) {
     }
 }
 
+private fun isComputer(st: DeviceStatus?) = st?.platform == "desktop"
+
+/** A computer's screen is only watched here (its touchpad controls it). */
 private fun controlOf(st: DeviceStatus?): PhoneScreenPlan.Control =
-    PhoneScreenPlan.control(st != null, st?.screenSend == true, st?.helper == true, st?.screenControl == true)
+    if (isComputer(st)) PhoneScreenPlan.Control.UNKNOWN else PhoneScreenPlan.control(st != null, st?.screenSend == true, st?.helper == true, st?.screenControl == true)
 
 @Composable
 private fun controlHint(c: PhoneScreenPlan.Control, name: String): String? = when (c.takeUnless {
@@ -108,9 +123,11 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
     // Each new picture is read only where it's drawn (ScreenFrame below):
     // here just whether there is one, so the bar and buttons don't redraw
     // with every frame.
-    val hasFrame by remember(node) { derivedStateOf { Core.screens[node] != null } }
+    val hasFrame by remember(node) { derivedStateOf { screenShape(node) != null } }
+    val lost = ScreenPlayer.lost[node] == true
     val control = controlOf(status)
     val localTv = LocalIsTv.current
+    val computer = isComputer(status)
 
     // When the last picture came: not state (it changes every frame); read
     // by the once-a-second `now` tick.
@@ -125,6 +142,8 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000)
+            // Video frames change no state: their arrival is read here.
+            lastFrame[0] = maxOf(lastFrame[0], ScreenPlayer.lastFrameAt(node))
             now = System.currentTimeMillis()
         }
     }
@@ -137,6 +156,7 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
         if (ended) {
             AppScope.bg("screen unwatch") { Core.screenWatch(node, false) }
             Core.screens.remove(node)
+            Core.cursors.remove(node)
             return@LaunchedEffect
         }
         while (true) {
@@ -153,6 +173,7 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
         onDispose {
             AppScope.bg("screen unwatch") { Core.screenWatch(node, false) }
             Core.screens.remove(node)
+            Core.cursors.remove(node)
         }
     }
     BackHandler(onBack = onClose)
@@ -195,12 +216,12 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
                             last = change
                             if (!change.pressed) break
                         }
-                        val img = if (endedNow.value) null else Core.screens[node]
+                        val img = if (endedNow.value) null else screenShape(node)
                         if (!canTouch.value || img == null) return@awaitEachGesture
                         val (vw, vh) = box
-                        val from = PhoneScreenPlan.spot(down.position.x, down.position.y, vw, vh, img.width, img.height)
+                        val from = PhoneScreenPlan.spot(down.position.x, down.position.y, vw, vh, img.first, img.second)
                             ?: return@awaitEachGesture
-                        val to = PhoneScreenPlan.spot(last.position.x, last.position.y, vw, vh, img.width, img.height, clamp = true)
+                        val to = PhoneScreenPlan.spot(last.position.x, last.position.y, vw, vh, img.first, img.second, clamp = true)
                             ?: return@awaitEachGesture
                         val ms = (last.uptimeMillis - down.uptimeMillis).coerceAtLeast(0L)
                         scope.launch {
@@ -210,8 +231,11 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
                 },
             contentAlignment = Alignment.Center,
         ) {
+            // Always there while watching: the decoder needs its surface.
+            if (!ended) ScreenFrame(node, desc)
             if (shows) {
-                ScreenFrame(node, desc)
+                ScreenPointer(node)
+                if (lost) LostPicture(node) { round++ }
             } else if (ended) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.phone_screen_stopped, name), color = T.text, textAlign = TextAlign.Center, modifier = Modifier.announce())
@@ -228,7 +252,7 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
                         failure ?: stringResource(R.string.phone_screen_waiting, name),
                         color = T.text, textAlign = TextAlign.Center, modifier = Modifier.announce(),
                     )
-                    if (failure == null) Muted(stringResource(R.string.phone_screen_waiting_hint), center = true)
+                    if (failure == null && !computer) Muted(stringResource(R.string.phone_screen_waiting_hint), center = true)
                 }
             }
         }
@@ -266,11 +290,13 @@ fun PhoneScreenViewer(node: String, onClose: () -> Unit) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            KeyButton(if (tv) R.drawable.ic_lucide_chevron_left else R.drawable.ic_lucide_arrow_left, stringResource(R.string.phone_screen_back), keys) { key("back") }
-            KeyButton(R.drawable.ic_lucide_house, stringResource(R.string.phone_screen_home), keys) { key("home") }
-            // A TV has no recent-apps key.
-            if (!tv) KeyButton(R.drawable.ic_lucide_square, stringResource(R.string.phone_screen_recents), keys) { key("recents") }
-            Spacer(Modifier.width(8.dp))
+            if (!computer) {
+                KeyButton(if (tv) R.drawable.ic_lucide_chevron_left else R.drawable.ic_lucide_arrow_left, stringResource(R.string.phone_screen_back), keys) { key("back") }
+                KeyButton(R.drawable.ic_lucide_house, stringResource(R.string.phone_screen_home), keys) { key("home") }
+                // A TV has no recent-apps key.
+                if (!tv) KeyButton(R.drawable.ic_lucide_square, stringResource(R.string.phone_screen_recents), keys) { key("recents") }
+                Spacer(Modifier.width(8.dp))
+            }
             KeyButton(R.drawable.ic_lucide_x, stringResource(R.string.phone_screen_close), true, onClose)
         }
     }
@@ -283,10 +309,83 @@ private fun KeyButton(icon: Int, label: String, enabled: Boolean, onClick: () ->
     }
 }
 
-/** The newest picture of [node]'s screen: the only part that redraws with
- *  each frame. */
+/** The picture's width and height ([node]'s newest JPEG, else its video);
+ *  null before either. */
+fun screenShape(node: String): Pair<Int, Int>? =
+    Core.screens[node]?.let { it.width to it.height } ?: ScreenPlayer.shapes[node]
+
+/** [node]'s screen: its video, or the newest JPEG over it. The only part
+ *  that redraws with each picture. */
 @Composable
 private fun ScreenFrame(node: String, desc: String) {
+    val shape by remember(node) { derivedStateOf { screenShape(node) } }
+    ScreenSurface(node, Modifier.videoBox(shape, PicZoom()).semantics { contentDescription = desc })
     val img = Core.screens[node] ?: return
-    Image(img, null, Modifier.fillMaxSize().semantics { contentDescription = desc }, contentScale = ContentScale.Fit)
+    Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+}
+
+/** A computer's pointer, which its picture leaves out. */
+@Composable
+private fun ScreenPointer(node: String) {
+    val at = Core.cursors[node] ?: return
+    val (pw, ph) = screenShape(node) ?: return
+    Canvas(Modifier.fillMaxSize()) {
+        val spot = pictureSpot(at[0] / 10_000f, at[1] / 10_000f, size.width.toInt(), size.height.toInt(), pw, ph)
+        spot?.let { (x, y) -> drawPointer(x, y, 20.dp.toPx()) }
+    }
+}
+
+/** The SurfaceView [ScreenPlayer] draws [node]'s video into. */
+@Composable
+fun ScreenSurface(node: String, modifier: Modifier) {
+    AndroidView(
+        factory = { ctx ->
+            SurfaceView(ctx).apply {
+                // Screenshots blocked there: the video's surface too.
+                val flags = (ctx as? android.app.Activity)?.window?.attributes?.flags ?: 0
+                setSecure(flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(h: SurfaceHolder) = ScreenPlayer.surface(node, h.surface)
+                    override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {}
+                    override fun surfaceDestroyed(h: SurfaceHolder) = ScreenPlayer.surfaceGone(node, h.surface)
+                })
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+/** Lays a [shape] picture out fitted and centred in the whole box, then
+ *  zoomed (a SurfaceView can't be scaled by a graphics layer). Before the
+ *  shape is known it's a dot: there, and out of sight. */
+fun Modifier.videoBox(shape: Pair<Int, Int>?, zoom: PicZoom): Modifier = layout { measurable, c ->
+    val (bw, bh) = c.maxWidth to c.maxHeight
+    val (pw, ph) = shape ?: (1 to 1)
+    val fit = if (shape == null) 1f else minOf(bw.toFloat() / pw, bh.toFloat() / ph)
+    val (w, h) = pw * fit to ph * fit
+    val placed = measurable.measure(
+        Constraints.fixed((w * zoom.scale).roundToInt(), (h * zoom.scale).roundToInt()),
+    )
+    layout(bw, bh) {
+        placed.place(
+            ((bw - w) / 2 * zoom.scale + zoom.x).roundToInt(),
+            ((bh - h) / 2 * zoom.scale + zoom.y).roundToInt(),
+        )
+    }
+}
+
+/** The picture stopped and couldn't be recovered. */
+@Composable
+fun LostPicture(node: String, onAgain: () -> Unit) {
+    Column(
+        Modifier.background(T.bg.copy(alpha = 0.85f), RoundedCornerShape(16.dp)).padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(R.string.phone_screen_lost), color = T.text, modifier = Modifier.announce())
+        SoftButton(stringResource(R.string.phone_screen_again), {
+            ScreenPlayer.retry(node)
+            onAgain()
+        }, icon = R.drawable.ic_lucide_refresh_cw)
+    }
 }

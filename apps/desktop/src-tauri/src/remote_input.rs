@@ -4,7 +4,8 @@
 // full keyboard, played as `kvm` plays keys), here with `enigo`.
 //
 // One thread owns the `enigo` handle and plays the events in the order they
-// came. On macOS, nothing is delivered until the user allows my-domain under
+// came. A button held down (a drag from another computer's picture of this
+// screen) is let go here if its sender goes quiet. On macOS, nothing is delivered until the user allows my-domain under
 // Privacy & Security > Accessibility; until then one notice says so (once per
 // run) instead of failing silently. On Linux X11, `enigo` talks to the X
 // server. On Wayland the events go through the RemoteDesktop portal (asked
@@ -20,7 +21,7 @@
 //   (a Mac: the app's windows, App Exposé).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -79,16 +80,25 @@ pub(crate) fn wayland_input() -> bool {
 /// pointer motion (it's relative and stale by then), never a click or key.
 const QUEUE: usize = 256;
 
-/// Only pointer moves and scrolls.
+/// A held button with nothing heard for this long is let go: the link or
+/// the other window is gone (a holding sender repeats its spot every second).
+const HOLD_LIMIT: Duration = Duration::from_secs(4);
+
+/// Only pointer moves, spots and scrolls.
 fn motion_only(events: &[InputEvent]) -> bool {
-    events
-        .iter()
-        .all(|e| matches!(e, InputEvent::Move { .. } | InputEvent::Scroll { .. }))
+    events.iter().all(|e| {
+        matches!(
+            e,
+            InputEvent::Move { .. } | InputEvent::Scroll { .. } | InputEvent::Point { .. }
+        )
+    })
 }
 
-/// Pointer moves and scrolls added up: one move, one scroll.
+/// Pointer motion added up: the newest spot (it undoes the moves before
+/// it), then one move for those after, then one scroll.
 fn merge_motion(events: Vec<InputEvent>) -> Vec<InputEvent> {
     let (mut mx, mut my, mut sx, mut sy) = (0i32, 0i32, 0i32, 0i32);
+    let mut spot = None;
     for e in &events {
         match e {
             InputEvent::Move { dx, dy } => {
@@ -99,10 +109,15 @@ fn merge_motion(events: Vec<InputEvent>) -> Vec<InputEvent> {
                 sx = sx.saturating_add(*dx);
                 sy = sy.saturating_add(*dy);
             }
+            InputEvent::Point { .. } => {
+                spot = Some(e.clone());
+                (mx, my) = (0, 0);
+            }
             _ => {}
         }
     }
-    let mut out = Vec::with_capacity(2);
+    let mut out = Vec::with_capacity(3);
+    out.extend(spot);
     if mx != 0 || my != 0 {
         out.push(InputEvent::Move { dx: mx, dy: my });
     }
@@ -116,8 +131,20 @@ fn merge_motion(events: Vec<InputEvent>) -> Vec<InputEvent> {
 /// motion-only messages first (a backlog of moves is one move, applied once).
 fn run(app: AppHandle, rx: Receiver<Vec<InputEvent>>) {
     let mut player = Player::default();
-    while let Ok(first) = rx.recv() {
-        let mut batch = first;
+    loop {
+        let next = if player.buttons.is_empty() {
+            rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        } else {
+            rx.recv_timeout(HOLD_LIMIT)
+        };
+        let mut batch = match next {
+            Ok(b) => b,
+            Err(RecvTimeoutError::Timeout) => {
+                player.let_go(&app);
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
         while let Ok(next) = rx.try_recv() {
             if motion_only(&batch) && motion_only(&next) {
                 batch.extend(next);
@@ -178,12 +205,37 @@ struct Player {
     /// Keys (HID codes) the phone's keyboard holds down now; let go at the
     /// end of each message, so none stays stuck.
     held: Vec<u16>,
+    /// Mouse buttons held down now (a drag): kept across messages, with
+    /// the modifier keys held with them.
+    buttons: Vec<MouseButton>,
     /// Scroll pixels not yet a whole wheel step.
     rest_x: i32,
     rest_y: i32,
 }
 
 impl Player {
+    fn hold(&mut self, button: MouseButton, down: bool) {
+        self.buttons.retain(|b| *b != button);
+        if down {
+            self.buttons.push(button);
+        }
+    }
+
+    /// Let go of every button still held.
+    fn let_go(&mut self, app: &AppHandle) {
+        let ups: Vec<InputEvent> = self
+            .buttons
+            .iter()
+            .map(|&button| InputEvent::Button {
+                button,
+                down: false,
+            })
+            .collect();
+        self.play(app, &ups);
+        // Also when it couldn't be played, or this would repeat forever.
+        self.buttons.clear();
+    }
+
     fn play(&mut self, app: &AppHandle, events: &[InputEvent]) {
         if let Err(why) = ready_cached() {
             tell_once(app, why);
@@ -216,6 +268,10 @@ impl Player {
                 eprintln!("[input] {}: {err}", input_kind(e));
             }
         }
+        // A drag keeps its modifier keys until the button comes up.
+        if !self.buttons.is_empty() {
+            return;
+        }
         if let Some(enigo) = self.enigo.as_mut() {
             for code in self.held.drain(..).rev() {
                 let _ = crate::kvm::press(enigo, code, Direction::Release);
@@ -226,6 +282,11 @@ impl Player {
     /// Wayland: through the portal (or uinput).
     #[cfg(target_os = "linux")]
     fn play_wayland(&mut self, app: &AppHandle, events: &[InputEvent]) {
+        for e in events {
+            if let InputEvent::Button { button, down } = e {
+                self.hold(*button, *down);
+            }
+        }
         let mut rest = (self.rest_x, self.rest_y);
         let done = md_portal::service::with_input(|inj| {
             for e in events {
@@ -252,18 +313,23 @@ impl Player {
     }
 
     fn one(&mut self, e: &InputEvent) -> Result<(), enigo::InputError> {
+        if let InputEvent::Button { button, down } = e {
+            self.hold(*button, *down);
+        }
         let Some(enigo) = self.enigo.as_mut() else {
             return Ok(());
         };
         match e {
             InputEvent::Move { dx, dy } => enigo.move_mouse(*dx, *dy, Coordinate::Rel),
-            InputEvent::Click { button } => {
-                let b = match button {
-                    MouseButton::Left => Button::Left,
-                    MouseButton::Right => Button::Right,
-                    MouseButton::Middle => Button::Middle,
+            InputEvent::Click { button } => enigo.button(mouse_button(*button), Direction::Click),
+            // With a button down, `move_mouse` makes drag events on a Mac.
+            InputEvent::Button { button, down } => {
+                let dir = if *down {
+                    Direction::Press
+                } else {
+                    Direction::Release
                 };
-                enigo.button(b, Direction::Click)
+                enigo.button(mouse_button(*button), dir)
             }
             InputEvent::Scroll { dx, dy } => {
                 let (sx, rx) = steps(self.rest_x + dx);
@@ -315,6 +381,14 @@ impl Player {
             // Touches for a phone's screen: nothing to do on a computer.
             InputEvent::Tap { .. } | InputEvent::Swipe { .. } => Ok(()),
         }
+    }
+}
+
+fn mouse_button(b: MouseButton) -> Button {
+    match b {
+        MouseButton::Left => Button::Left,
+        MouseButton::Right => Button::Right,
+        MouseButton::Middle => Button::Middle,
     }
 }
 
@@ -460,18 +534,23 @@ mod wayland {
     const KEY_D: u16 = 32;
     pub const KEY_V: u16 = 47;
 
+    fn number(b: MouseButton) -> u8 {
+        match b {
+            MouseButton::Left => 1,
+            MouseButton::Right => 2,
+            MouseButton::Middle => 3,
+        }
+    }
+
     pub fn one(inj: &mut Injector, e: &InputEvent, rest: &mut (i32, i32)) -> Result<(), String> {
         match e {
             InputEvent::Move { dx, dy } => inj.motion(*dx, *dy),
             InputEvent::Click { button } => {
-                let b = match button {
-                    MouseButton::Left => 1,
-                    MouseButton::Right => 2,
-                    MouseButton::Middle => 3,
-                };
+                let b = number(*button);
                 inj.button(b, true)?;
                 inj.button(b, false)
             }
+            InputEvent::Button { button, down } => inj.button(number(*button), *down),
             InputEvent::Scroll { dx, dy } => {
                 let (sx, rx) = super::steps(rest.0 + dx);
                 let (sy, ry) = super::steps(rest.1 + dy);
@@ -537,6 +616,7 @@ fn input_kind(e: &InputEvent) -> &'static str {
     match e {
         InputEvent::Move { .. } => "move",
         InputEvent::Click { .. } => "click",
+        InputEvent::Button { .. } => "button",
         InputEvent::Scroll { .. } => "scroll",
         InputEvent::Text { .. } => "text",
         InputEvent::Key { .. } => "key",
@@ -570,6 +650,18 @@ mod tests {
             text: "hunter2".into(),
         };
         assert_eq!(super::input_kind(&e), "text");
+    }
+
+    #[test]
+    fn a_backlog_keeps_the_newest_spot() {
+        use mdcore::model::InputEvent::{Move, Point};
+        let got = super::merge_motion(vec![
+            Point { x: 1, y: 1 },
+            Move { dx: 2, dy: 0 },
+            Point { x: 9, y: 9 },
+            Move { dx: 3, dy: 0 },
+        ]);
+        assert_eq!(got, [Point { x: 9, y: 9 }, Move { dx: 3, dy: 0 }]);
     }
 
     #[test]

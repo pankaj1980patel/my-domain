@@ -132,7 +132,7 @@ fn played(pc: &TestNode, phone: &TestNode) -> usize {
         .all()
         .into_iter()
         .filter_map(|e| match e {
-            CoreEvent::AudioFrame { from, pcm, .. } if from == who => Some(pcm.len() * 3 / 4),
+            CoreEvent::AudioFrame { from, pcm, .. } if from == who => Some(pcm.len()),
             _ => None,
         })
         .sum()

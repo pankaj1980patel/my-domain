@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mydomain.android.PhoneScreenActivity
+import com.mydomain.android.ui.tv.LocalIsTv
 import com.mydomain.android.R
 import com.mydomain.android.core.Core
 import com.mydomain.android.core.DeviceFeature
@@ -33,6 +34,7 @@ import com.mydomain.android.core.FrequentUse
 @Composable
 fun FrequentShortcuts(onOpenFocus: (String, String) -> Unit) {
     val ctx = LocalContext.current
+    val tv = LocalIsTv.current
     val peers = Core.peers
     val top = remember(FrequentUse.version, peers) {
         FrequentUse.top(ctx, 4) { u -> peers.any { it.nodeId == u.node } && DeviceFeature.of(u.feature) != null }
@@ -48,8 +50,11 @@ fun FrequentShortcuts(onOpenFocus: (String, String) -> Unit) {
                     val f = DeviceFeature.of(u.feature) ?: continue
                     SoftCard(Modifier.weight(1f), onClick = {
                         FrequentUse.opened(ctx, u.node, f)
-                        // Another phone's or TV's screen opens at once, as on its page.
-                        if (f == DeviceFeature.Screen && Core.deviceStatus[u.node]?.platform == "android") {
+                        // Another phone's or TV's screen opens at once, as on its
+                        // page; a computer's too on a TV, which only watches it.
+                        val st = Core.deviceStatus[u.node]
+                        val watch = st?.platform == "android" || (tv && st != null && "screen" in st.actions)
+                        if (f == DeviceFeature.Screen && watch) {
                             PhoneScreenActivity.open(ctx, u.node)
                         } else {
                             onOpenFocus(u.node, "tab:" + f.key)

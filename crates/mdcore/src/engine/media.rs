@@ -186,6 +186,16 @@ impl<P: Platform> Engine<P> {
         crate::features::battery::set_settings(&self.ctx, settings)
     }
 
+    // --- video rate (`features::rate`) ---
+
+    /// The screen's video encoder starts, or its own `kbps` and `fps`
+    /// changed: returns what to use now. `CoreEvent::VideoRate` follows as
+    /// the links change.
+    pub fn video_rate_max(&self, kbps: u32, fps: u32) -> crate::features::rate::VideoRate {
+        use crate::features::rate::{set_max, VideoRate};
+        set_max(&self.ctx, VideoRate { kbps, fps })
+    }
+
     // --- keep awake ---
 
     /// Keep a device from sleeping for `minutes` (0 = stop), if it lists

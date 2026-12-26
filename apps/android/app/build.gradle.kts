@@ -75,6 +75,10 @@ android {
     buildTypes {
         release {
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
+            // -Pmd.debugSigned=true: an optimized build for our own test
+            // devices (the TV) signed with the local debug key, so it
+            // installs over a debug build and keeps its data; never shipped.
+            else if (project.findProperty("md.debugSigned") == "true") signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -221,6 +225,23 @@ tasks.register<Exec>("generateUniffiBindings") {
     )
     inputs.file(lib)
     outputs.dir(out)
+    // JNA lists a Structure's fields by reflection several times for every
+    // one it makes, and each audio frame's callback makes several (the
+    // buffers and the call status): ask once per class. A copy each time,
+    // as JNA sorts the list it's handed.
+    doLast {
+        val kt = out.resolve("com/mydomain/android/ffi/mydomain_net.kt")
+        var text = kt.readText()
+        for (header in listOf("\nopen class RustBuffer : Structure() {\n", "\ninternal open class UniffiRustCallStatus : Structure() {\n")) {
+            check(header in text) { "UniFFI's bindings changed: no '${header.trim()}'" }
+            text = text.replace(
+                header,
+                header + "    override fun getFieldList(): MutableList<java.lang.reflect.Field> =\n" +
+                    "        ArrayList(uniffiFields.getOrPut(javaClass) { super.getFieldList() })\n",
+            )
+        }
+        kt.writeText(text + "\nprivate val uniffiFields = java.util.concurrent.ConcurrentHashMap<Class<*>, MutableList<java.lang.reflect.Field>>()\n")
+    }
 }
 
 

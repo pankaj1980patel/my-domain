@@ -619,6 +619,8 @@
     <string name="phone_screen_stopped">%1$s dejó de compartir su pantalla.</string>
     <string name="phone_screen_stopped_hint">Quizá se detuvo allí, se bloqueó o perdió la conexión.</string>
     <string name="phone_screen_again">Volver a ver</string>
+    <string name="phone_screen_lost">Se perdió la imagen</string>
+    <string name="phone_screen_body_computer">Mira en directo la pantalla de %1$s, con su puntero.</string>
     <string name="phone_screen_back">Atrás</string>
     <string name="phone_screen_home">Inicio</string>
     <string name="phone_screen_recents">Apps recientes</string>

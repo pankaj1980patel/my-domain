@@ -152,4 +152,36 @@ class AudioJitterTest {
         j.reset()
         assertEquals(0, j.rate)
     }
+
+    /** Frames numbered 0, 1, 2… on the left, their negatives on the right. */
+    private fun ramp(from: Int, frames: Int): ByteArray {
+        val out = ByteArray(frames * 4)
+        for (i in 0 until frames) {
+            for ((c, v) in listOf(from + i, -(from + i)).withIndex()) {
+                out[4 * i + 2 * c] = v.toByte()
+                out[4 * i + 2 * c + 1] = (v shr 8).toByte()
+            }
+        }
+        return out
+    }
+
+    @Test fun blocksPlayInOrderAndTheRepeatIsTheLastPlayed() {
+        val j = AudioJitter()
+        val total = rate * START_MS / 1000
+        j.push(0, rate, 2, ramp(0, total))
+        val out = play(j, 100)
+        fun left(k: Int) = out[2 * k].toInt()
+        // Where it ran dry: the first jump back.
+        val dry = (1 until out.size / 2).first { left(it) < left(it - 1) - 100 }
+        // Before, past the fade-in: each frame follows the last at about
+        // the stream's rate, left and right together.
+        for (k in rate * 10 / 1000 until dry) {
+            assertTrue("$k", left(k) - left(k - 1) in 0..2)
+            assertTrue("$k", Math.abs(left(k) + out[2 * k + 1]) <= 1)
+        }
+        // Then the last 10 ms again, from its oldest frame, fading.
+        val last = left(dry - 1)
+        assertTrue("$last", last >= total - 4)
+        assertTrue("${left(dry)} after $last", left(dry) in last - 500..last - 400)
+    }
 }

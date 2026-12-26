@@ -160,11 +160,18 @@ function usePhoneList<T>(
     setLoading(true);
     try {
       const offset = more ? (next() ?? 0) : 0;
-      // A refresh asks for as many as are shown (pages already added stay).
-      const limit = more ? 50 : Math.max(50, Math.min(200, items().length));
-      const r = await ask(node(), what, { ...a, offset, limit });
+      // A refresh asks for as many as are shown (pages already added stay);
+      // the phone answers at most 200 at a time, so the rest follow.
+      const shown = items().length;
+      const limit = more ? 50 : Math.max(50, Math.min(200, shown));
+      let r = await ask(node(), what, { ...a, offset, limit });
+      let got = r.items as T[];
+      while (!more && mine === gen && r.next != null && got.length < shown) {
+        r = await ask(node(), what, { ...a, offset: r.next, limit: Math.min(200, shown - got.length) });
+        got = [...got, ...(r.items as T[])];
+      }
       if (mine !== gen) return;
-      setItems(more ? [...items(), ...(r.items as T[])] : (r.items as T[]));
+      setItems(more ? [...items(), ...got] : got);
       setNext(r.next);
       setProblem(undefined);
       retries = 0;

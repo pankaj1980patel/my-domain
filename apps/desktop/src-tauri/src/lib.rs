@@ -1641,6 +1641,15 @@ async fn send_input(node_id: String, events_json: String, handle: AppHandle) -> 
     .await
 }
 
+/// Where the pointer is while hovering over or dragging another device's
+/// picture, in ten-thousandths: lossy, the newest wins (mdcore
+/// `input_pointer`).
+#[tauri::command]
+#[specta::specta]
+async fn send_pointer(node_id: String, x: u16, y: u16, handle: AppHandle) -> Result<(), CoreError> {
+    off_ui(move || handle.state::<Eng>().input_pointer(&node_id, x, y)).await
+}
+
 /// Send the picture on this clipboard to a device's clipboard. Returns the
 /// transfer id (progress as `file-progress`). Kept in the clipboard history.
 #[tauri::command]
@@ -2438,6 +2447,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         computer_notifs::computer_notifs_set_enabled,
         computer_notifs::computer_notifs_set_muted,
         send_input,
+        send_pointer,
         send_clipboard_image,
         shortcut::send_clipboard,
         calls::calls_status,

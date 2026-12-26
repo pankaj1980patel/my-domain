@@ -567,23 +567,23 @@ impl QuicLink {
                 // one and cuts the old, so a slow link drops old frames
                 // instead of queueing them (the receiver reads each stream
                 // alike, and asks for a key frame after a gap).
-                let mut cur: Option<(SendStream, u64, u64)> = None;
+                let mut cur: Option<(SendStream, Unsent)> = None;
                 loop {
                     let Some((record, key)) = q.pop() else {
                         q.wake.notified().await;
                         continue;
                     };
                     if key || cur.is_none() {
-                        if let Some((old, written, tx0)) = cur.take() {
-                            end_stream(&conn, old, written, tx0);
+                        if let Some((old, mut unsent)) = cur.take() {
+                            end_stream(old, unsent.at(conn.stats().udp_tx.bytes));
                         }
                         let Some(s) = start_stream(&conn, prio).await else {
                             q.q.lock().closed = true;
                             return;
                         };
-                        cur = Some((s, 0, conn.stats().udp_tx.bytes));
-                    } else if let Some((_, written, tx0)) = &cur {
-                        if backlog(&conn, *written, *tx0) > VIDEO_BACKLOG {
+                        cur = Some((s, Unsent::new(conn.stats().udp_tx.bytes)));
+                    } else if let Some((_, unsent)) = &mut cur {
+                        if unsent.at(conn.stats().udp_tx.bytes) > VIDEO_BACKLOG {
                             // Late: the rest of this group is worth nothing.
                             let mut g = q.q.lock();
                             g.frames.clear();
@@ -594,11 +594,11 @@ impl QuicLink {
                             continue;
                         }
                     }
-                    let Some((s, written, _)) = cur.as_mut() else {
+                    let Some((s, unsent)) = cur.as_mut() else {
                         continue;
                     };
                     match write_frame(s, &record).await {
-                        Ok(()) => *written += record.len() as u64 + 4,
+                        Ok(()) => unsent.bytes += record.len() as u64 + 4,
                         Err(e) if too_large(&e) => {}
                         Err(_) => {
                             q.q.lock().closed = true;
@@ -1414,8 +1414,30 @@ async fn read_media_stream<P: Platform>(mut recv: RecvStream, ctx: NetCtx<P>, pe
     if &magic != media::STREAM_MAGIC || !ctx.config.bin_media {
         return;
     }
-    while let Ok(record) = read_frame(&mut recv).await {
-        tokio::task::block_in_place(|| media::on_record(&ctx, &peer, &record));
+    // A stream with one record (a snapshot) is handled where it's read.
+    let Ok(first) = read_frame(&mut recv).await else {
+        return;
+    };
+    tokio::task::block_in_place(|| media::on_record(&ctx, &peer, &first));
+    let Ok(mut record) = read_frame(&mut recv).await else {
+        return;
+    };
+    // More make it a lane (audio, video): one consumer for the rest of its
+    // life, off the workers, as handing each record over with
+    // `block_in_place` moved a worker's other tasks to another thread every
+    // frame. In order; a full queue stops the reading, so QUIC's flow
+    // control slows the sender.
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(8);
+    tokio::task::spawn_blocking(move || {
+        while let Some(record) = rx.blocking_recv() {
+            media::on_record(&ctx, &peer, &record);
+        }
+    });
+    while tx.send(record).await.is_ok() {
+        let Ok(next) = read_frame(&mut recv).await else {
+            break;
+        };
+        record = next;
     }
 }
 
@@ -1453,18 +1475,35 @@ async fn start_stream(conn: &Connection, priority: i32) -> Option<SendStream> {
     Some(s)
 }
 
-/// Bytes written to a stream that have not gone out on the wire yet,
-/// reckoned from what the connection has sent since the stream began
-/// (`tx0` was `udp_tx.bytes` then). Other traffic on the link makes it
+/// Bytes written to a video stream that have not gone out on the wire yet,
+/// reckoned from what the whole connection sends (quinn doesn't say it per
+/// stream). Brought up to date at every frame and never below zero, so what
+/// other traffic sent while nothing waited here isn't credit for later (a
+/// picture group can last 30 s). Traffic alongside a backlog still makes it
 /// read low, never high by more than the QUIC overhead.
-fn backlog(conn: &Connection, written: u64, tx0: u64) -> u64 {
-    written.saturating_sub(conn.stats().udp_tx.bytes.saturating_sub(tx0))
+struct Unsent {
+    bytes: u64,
+    /// The connection's `udp_tx.bytes` at the last look.
+    tx: u64,
 }
 
-/// Done with a video stream: finished if all of it has been sent,
-/// otherwise cut (what it still holds is older than what comes next).
-fn end_stream(conn: &Connection, mut s: SendStream, written: u64, tx0: u64) {
-    if backlog(conn, written, tx0) == 0 {
+impl Unsent {
+    fn new(tx: u64) -> Self {
+        Self { bytes: 0, tx }
+    }
+
+    /// What still waits, now the connection has sent `tx` bytes in all.
+    fn at(&mut self, tx: u64) -> u64 {
+        self.bytes = self.bytes.saturating_sub(tx.saturating_sub(self.tx));
+        self.tx = tx;
+        self.bytes
+    }
+}
+
+/// Done with a video stream: finished if all of it has been sent (`unsent`
+/// is 0), otherwise cut (what it still holds is older than what comes next).
+fn end_stream(mut s: SendStream, unsent: u64) {
+    if unsent == 0 {
         let _ = s.finish();
     } else {
         let _ = s.reset(0u32.into());
@@ -1951,4 +1990,20 @@ fn wait_for_link<P: Platform>(ctx: &NetCtx<P>, node_id: &str, max: Duration) -> 
         std::thread::sleep(Duration::from_millis(10));
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn other_traffic_is_no_credit_against_a_later_video_backlog() {
+        let mut u = Unsent::new(1_000);
+        u.bytes = 500;
+        // 30 s of audio and files went out too.
+        assert_eq!(u.at(10_000_000), 0);
+        u.bytes += 400_000;
+        assert_eq!(u.at(10_000_000), 400_000, "the link stalled");
+        assert_eq!(u.at(10_100_000), 300_000);
+    }
 }

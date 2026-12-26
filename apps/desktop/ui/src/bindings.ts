@@ -791,6 +791,12 @@ export const commands = {
 	 */
 	sendInput: (nodeId: string, eventsJson: string) => typedError<null, string>(__TAURI_INVOKE("send_input", { nodeId, eventsJson })),
 	/**
+	 *  Where the pointer is while hovering over or dragging another device's
+	 *  picture, in ten-thousandths: lossy, the newest wins (mdcore
+	 *  `input_pointer`).
+	 */
+	sendPointer: (nodeId: string, x: number, y: number) => typedError<null, string>(__TAURI_INVOKE("send_pointer", { nodeId, x, y })),
+	/**
 	 *  Send the picture on this clipboard to a device's clipboard. Returns the
 	 *  transfer id (progress as `file-progress`). Kept in the clipboard history.
 	 */

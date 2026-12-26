@@ -354,7 +354,7 @@ pub(crate) fn on_record_via<P: Platform>(ctx: &NetCtx<P>, from: &str, record: &[
         Format::Kvm => crate::features::kvm::on_motion(ctx, from, &payload),
         Format::Input => crate::features::input::on_datagram(ctx, from, h.seq, &payload),
         Format::H264 { width, height, key } => {
-            crate::features::screen::deliver_video(ctx, from, h.seq, key, width, height, &payload)
+            crate::features::screen::deliver_video(ctx, from, h.seq, h.ts_ms, key, width, height, &payload)
         }
     }
 }

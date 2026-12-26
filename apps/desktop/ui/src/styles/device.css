@@ -451,7 +451,8 @@
 .dc-dir-max > .dc-scroll {
   max-height: none;
 }
-@media (min-width: 1001px) and (min-height: 640px) {
+/* Only with the side column: at 1100 and under the cards are one column. */
+@media (min-width: 1101px) and (min-height: 640px) {
   .content > .device-page > .tab-panel:not([hidden]):has(> .dc) {
     container-type: size;
   }

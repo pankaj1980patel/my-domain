@@ -12,7 +12,9 @@
 //!          video frames count up by one, a gap means one was lost)
 //! [6..8]   width, u16 LE (video only, else 0)
 //! [8..10]  height, u16 LE (video only, else 0)
-//! [10..]   the sender's node id (UTF-8), then the picture or frame bytes
+//! [10..18] when the sender sent it, ms since the Unix epoch by its clock,
+//!          u64 LE (screen video only, else 0: not said)
+//! [18..]   the sender's node id (UTF-8), then the picture or frame bytes
 //! ```
 //!
 //! With no window listening the frames are dropped (never queued).
@@ -56,17 +58,21 @@ pub fn media_stream_close() {
 /// Send a picture or video event down the channel; true if it was one (even
 /// with nobody listening: these never go anywhere else).
 pub fn on_event(ev: &CoreEvent) -> bool {
-    let (kind, from, seq, w, h, data): (u8, &str, u64, u16, u16, &[u8]) = match ev {
-        CoreEvent::ScreenFrame { from, seq, jpeg } => (1, from, *seq, 0, 0, jpeg),
+    let (kind, from, seq, w, h, ts, data): (u8, &str, u64, u16, u16, u64, &[u8]) = match ev {
+        CoreEvent::ScreenFrame { from, seq, jpeg } => (1, from, *seq, 0, 0, 0, jpeg),
         CoreEvent::ScreenVideo {
             from,
             seq,
+            ts_ms,
             key,
             width,
             height,
             data,
-        } => (if *key { 3 } else { 2 }, from, *seq, *width, *height, data),
-        CoreEvent::CameraFrame { from, seq, jpeg } => (4, from, *seq, 0, 0, jpeg),
+        } => {
+            let kind = if *key { 3 } else { 2 };
+            (kind, from, *seq, *width, *height, *ts_ms, data)
+        }
+        CoreEvent::CameraFrame { from, seq, jpeg } => (4, from, *seq, 0, 0, 0, jpeg),
         _ => return false,
     };
     let guard = CHANNEL.lock().unwrap();
@@ -76,12 +82,13 @@ pub fn on_event(ev: &CoreEvent) -> bool {
     let Ok(from_len) = u8::try_from(from.len()) else {
         return true;
     };
-    let mut b = Vec::with_capacity(10 + from.len() + data.len());
+    let mut b = Vec::with_capacity(18 + from.len() + data.len());
     b.push(kind);
     b.push(from_len);
     b.extend_from_slice(&(seq as u32).to_le_bytes());
     b.extend_from_slice(&w.to_le_bytes());
     b.extend_from_slice(&h.to_le_bytes());
+    b.extend_from_slice(&ts.to_le_bytes());
     b.extend_from_slice(from.as_bytes());
     b.extend_from_slice(data);
     let _ = ch.send(RawBytes(b));

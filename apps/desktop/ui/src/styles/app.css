@@ -4028,6 +4028,7 @@ html.qp-window body {
   background: var(--bg-veil);
 }
 .clip-pic-preview {
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
@@ -13631,3 +13632,68 @@ button.is-busy,
 .icon-slot > .files-panel > .tile:first-child > .tile-head:first-child { padding-left: 28px; }
 /* Quick access and shared folders fill their row, edge to edge. */
 .files-col .fm-cats { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+
+/* A screen-reader-only label is absolute: its list has to hold it, or it
+   lands far down (or right) of the page and the whole app scrolls. */
+.sec-left,
+.sec-checks,
+.page-scroll,
+.home-cards,
+.msg-list {
+  position: relative;
+}
+
+/* Narrow or short windows: these pages scroll as one, instead of lists
+   squeezed into slivers under their headers. */
+@media (max-width: 1000px), (max-height: 720px) {
+  .content:has(> .dash-page) {
+    overflow-y: auto;
+  }
+  .content > .dash-page,
+  .content > .help-page,
+  .content > .health-page {
+    flex: none;
+  }
+  .dash-page .ov-cols,
+  .health-page > .sec-body {
+    flex: none;
+  }
+  .dash-page .ov-left,
+  .dash-page .ov-next,
+  .health-page > .sec-body > .sec-left,
+  .health-page > .sec-body > .sec-checks,
+  .help-page > .help-layout,
+  .help-page .help-layout > .help-topics,
+  .help-page .help-layout > .help-article {
+    max-height: none;
+    overflow: visible;
+  }
+  .health-page > .sec-body > .sec-checks {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+/* The map leaves room for what's around it. */
+.links-map-page .map-canvas svg {
+  max-height: max(240px, calc(100vh - 420px));
+}
+
+/* Holds the screen stage in its place on the page (the stage itself moves
+   onto <body> while enlarged); no box of its own. */
+.screen-stage-slot { display: contents; }
+
+/* A search field drawn inside its own box (the feature finder, the file
+   browser): the box is the field, so the input itself has no border, glow,
+   icon or padding of its own. Higher than the global input rules, focus too. */
+:is(.dc-search, .fm-search) input[type="search"],
+:is(.dc-search, .fm-search) input[type="search"]:focus {
+  width: auto;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}

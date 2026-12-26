@@ -19,8 +19,10 @@ import DeviceArt, { frameOf } from "../components/DeviceArt";
 import { createEffect, createMemo, createRoot, createSignal, For, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import { Portal } from "solid-js/web";
+import { createStore, reconcile } from "solid-js/store";
 import { topbarSlot } from "../lib/topbarSlot";
 import { subscribeMedia } from "../lib/mediaStream";
+import { overlay as statsOverlay, reports as videoReports, videoStats } from "../lib/videoStats";
 import { commands } from "../bindings";
 import {
   cancelFile,
@@ -1334,14 +1336,16 @@ export function ChatTile(props: { node: string }) {
   // Messages with what a chat needs to group them: a date chip when the day
   // changes, and a run (same sender within 5 minutes) whose first bubble has
   // the tail and whose later ones sit tighter.
+  // Kept by message, so a bubble stays itself (opened, scrolled to) as the
+  // list around it changes.
   const rows = createMemo(() => {
-    const out: { m: ChatMessage; day: string | null; first: boolean }[] = [];
+    const out = new Map<ChatMessage, { day: string | null; first: boolean }>();
     let prev: ChatMessage | undefined;
     for (const m of thread()) {
       const key = dayKey(m.ts);
       const newDay = !prev || dayKey(prev.ts) !== key;
       const first = newDay || !prev || prev.dir !== m.dir || m.ts - prev.ts > 5 * 60_000;
-      out.push({ m, day: newDay ? dayLabel(m.ts) : null, first });
+      out.set(m, { day: newDay ? dayLabel(m.ts) : null, first });
       prev = m;
     }
     return out;
@@ -1349,6 +1353,8 @@ export function ChatTile(props: { node: string }) {
   let list: HTMLDivElement | undefined;
   let field: HTMLTextAreaElement | undefined;
   const toBottom = () => queueMicrotask(() => list?.scrollTo({ top: list.scrollHeight }));
+  // At the newest messages (until the reader scrolls up).
+  let atEnd = true;
   // A new message (or the first page) scrolls to the newest, unless the
   // reader scrolled up to look at older ones.
   createEffect(
@@ -1356,9 +1362,9 @@ export function ChatTile(props: { node: string }) {
       () => thread().length,
       (n, prevN) => {
         if (!list) return;
-        const nearEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
+        // (Not measured here: the new bubble is already in the list.)
         const mineLast = thread()[n - 1]?.dir === "out";
-        if (!prevN || nearEnd || mineLast) toBottom();
+        if (!prevN || atEnd || mineLast) toBottom();
       },
     ),
   );
@@ -1419,10 +1425,8 @@ export function ChatTile(props: { node: string }) {
       setLoading(false);
     }
   };
-  // At the newest messages (until the reader scrolls up): kept there when
-  // the chat appears (it may load while its tab is hidden, with nothing to
-  // scroll) or changes size.
-  let atEnd = true;
+  // At the end, it stays there when the chat appears (it may load while its
+  // tab is hidden, with nothing to scroll) or changes size.
   const onScroll = () => {
     if (!list) return;
     if (list.clientHeight > 0) atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
@@ -1526,47 +1530,49 @@ export function ChatTile(props: { node: string }) {
               </Show>
             </div>
           }>
-          <For each={rows()}>
-            {(r) => (
+          <For each={thread()}>
+            {(m) => (
               <>
-                <Show when={r.day}>
-                  <div class="chat-day" role="separator">
-                    <span>{r.day}</span>
-                  </div>
+                <Show when={rows().get(m)?.day}>
+                  {(day) => (
+                    <div class="chat-day" role="separator">
+                      <span>{day()}</span>
+                    </div>
+                  )}
                 </Show>
                 <div
-                  id={foundId("messages", r.m.mid ?? r.m.id)}
+                  id={foundId("messages", m.mid ?? m.id)}
                   tabIndex={-1}
-                  class={`bubble bubble-${r.m.dir}`}
+                  class={`bubble bubble-${m.dir}`}
                   classList={{
-                    "bubble-first": r.first,
-                    "bubble-pending": !!r.m.pending,
-                    "bubble-failed": !!r.m.failed,
-                    "found-target": isFound("messages", r.m.mid ?? r.m.id),
+                    "bubble-first": !!rows().get(m)?.first,
+                    "bubble-pending": !!m.pending,
+                    "bubble-failed": !!m.failed,
+                    "found-target": isFound("messages", m.mid ?? m.id),
                   }}
                 >
-                  <BubbleText text={r.m.text} />
+                  <BubbleText text={m.text} />
                   <span class="bubble-meta">
-                    <time>{clockTime(r.m.ts)}</time>
-                    <Show when={r.m.dir === "out"}>
-                      <Ticks m={r.m} />
+                    <time>{clockTime(m.ts)}</time>
+                    <Show when={m.dir === "out"}>
+                      <Ticks m={m} />
                     </Show>
-                    <Show when={r.m.failed}>
+                    <Show when={m.failed}>
                       <span class="bubble-failmark">
                         <Icon name="alert" size={13} />
                         {t("chat.failed")}
                       </span>
                     </Show>
                   </span>
-                  <Show when={r.m.cut}>
+                  <Show when={m.cut}>
                     <small class="bubble-note">{t("chat.cut")}</small>
                   </Show>
-                  <Show when={r.m.pending && r.m.via === "queued"}>
+                  <Show when={m.pending && m.via === "queued"}>
                     <small class="bubble-note">{t("chat.queued")}</small>
                   </Show>
                   <span class="bubble-actions">
-                    <Show when={r.m.failed && !r.m.cut && r.m.dir === "out"}>
-                      <button type="button" class="bubble-act bubble-retry" onClick={() => retry(r.m)}>
+                    <Show when={m.failed && !m.cut && m.dir === "out"}>
+                      <button type="button" class="bubble-act bubble-retry" onClick={() => retry(m)}>
                         <Icon name="refresh" size={14} />
                         {t("chat.retry")}
                       </button>
@@ -1574,7 +1580,7 @@ export function ChatTile(props: { node: string }) {
                     <button
                       type="button"
                       class="bubble-act bubble-copy"
-                      onClick={() => copyBubble(r.m.text)}
+                      onClick={() => copyBubble(m.text)}
                       aria-label={t("chat.copy")}
                       title={t("chat.copy")}
                     >
@@ -1618,9 +1624,11 @@ export function ChatTile(props: { node: string }) {
 }
 
 export function NotificationsTile(props: { node: string }) {
-  const [groups, setGroups] = createSignal<NotifGroup[]>([]);
+  // Kept by id as the list is read again, so a half-typed reply stays.
+  const [shown, setShown] = createStore<{ groups: NotifGroup[] }>({ groups: [] });
+  const groups = () => shown.groups;
   const [prefs, setPrefs] = createSignal<NotifPrefs>({ private_mode: true, only_locked: false });
-  const load = () => phoneNotifications(props.node).then(setGroups, () => {});
+  const load = () => phoneNotifications(props.node).then((g) => setShown("groups", reconcile(g, { key: "id" })), () => {});
   createEffect(on(() => [props.node, notifTick(props.node)], load));
   onMount(() => phoneNotifPrefs().then(setPrefs, () => {}));
   const change = async (next: NotifPrefs) => {
@@ -2123,8 +2131,12 @@ function ScreenTile(props: { node: string }) {
       }),
     ));
   const spot = (v: number, size: number) => Math.max(0, Math.min(10000, Math.round((v / Math.max(1, size)) * 10000)));
+  // Drag and hover: a device whose status lists "pointer" takes a button
+  // going down and up with the pointer's spots in between. Older ones get
+  // whole clicks (and a phone, taps and swipes).
+  const takesPointer = () => st()?.actions.includes("pointer") ?? false;
   const clickAt = (e: MouseEvent, button: "left" | "right") => {
-    if (!controls() || stale()) return;
+    if (!controls() || takesPointer() || stale()) return;
     // The end of a drag that moved the picture, not a click.
     if (panned) {
       panned = false;
@@ -2151,14 +2163,15 @@ function ScreenTile(props: { node: string }) {
   const flushWheel = () => {
     wheelTimer = undefined;
     const { dx, dy, x, y } = wheelAcc;
-    wheelAcc = { dx: 0, dy: 0, x, y };
     if (!canvas || !phoneControl()) return;
     const along = (v: number, size: number) => (v / Math.max(1, size)) * 10000 * 1.2;
     const clamp = (v: number) => Math.max(0, Math.min(10000, Math.round(v)));
     const toX = clamp(x - along(dx, canvas.clientWidth));
     const toY = clamp(y - along(dy, canvas.clientHeight));
     // Past the phone's tap slop (PRESS_SLOP), so it lands as a swipe.
+    // (Kept until then, so a slow scroll adds up.)
     if (Math.abs(toX - x) <= 200 && Math.abs(toY - y) <= 200) return;
+    wheelAcc = { dx: 0, dy: 0, x, y };
     commands.phoneTouch(props.node, x, y, toX, toY, 250).then((r) => {
       if (r.status === "error") toast(friendlyError(r.error), "error");
     });
@@ -2253,8 +2266,8 @@ function ScreenTile(props: { node: string }) {
       }
       wheelAcc.dx += e.deltaX * unit;
       wheelAcc.dy += e.deltaY * unit;
-      clearTimeout(wheelTimer);
-      wheelTimer = setTimeout(flushWheel, 90);
+      // Not put off by more events: a long scroll moves as it goes.
+      wheelTimer ??= setTimeout(flushWheel, 250);
       return;
     }
     if (!controls()) return;
@@ -2500,9 +2513,149 @@ function ScreenTile(props: { node: string }) {
     lone = undefined;
   };
 
-  // A phone: where a press went down; it becomes a tap, long press or
-  // swipe when it comes up (the backend decides which).
+  /** A phone: where a press went down (not yet a drag). */
   let press: { x: number; y: number; at: number } | undefined;
+  type Spot = { x: number; y: number };
+  type MouseName = "left" | "right" | "middle";
+  const spotAt = (e: PointerEvent): Spot => {
+    const el = e.currentTarget as HTMLCanvasElement;
+    return { x: spot(e.offsetX, el.clientWidth), y: spot(e.offsetY, el.clientHeight) };
+  };
+  // Spots are lossy: only the newest one waiting goes, and in order with
+  // the button messages (which carry their own spot).
+  let nextSpot: Spot | undefined;
+  const sendSpot = (s: Spot) => {
+    const queued = nextSpot !== undefined;
+    nextSpot = s;
+    if (queued) return;
+    sending = sending.then(async () => {
+      const p = nextSpot;
+      nextSpot = undefined;
+      // A lost spot isn't worth a toast; the next one follows.
+      if (p) await commands.sendPointer(props.node, p.x, p.y).catch(() => {});
+    });
+  };
+  let lastSpot: Spot = { x: 0, y: 0 };
+  let spotSentAt = 0;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  // The newest spot may be the one throttled away or lost: once the pointer
+  // rests, it goes again.
+  const settle = (times: number) => {
+    settleTimer = setTimeout(() => {
+      sendSpot(lastSpot);
+      if (times > 1) settle(times - 1);
+    }, 30);
+  };
+  /** When this window last moved the pointer (echoes of it are older). */
+  let movedAt = 0;
+  const pointTo = (s: Spot) => {
+    lastSpot = s;
+    // Drawn here at once, not when the computer says where it went.
+    if (controls() && pointer) {
+      pointer = s;
+      movedAt = performance.now();
+      schedulePointer();
+    }
+    if (performance.now() - spotSentAt >= 16) {
+      spotSentAt = performance.now();
+      sendSpot(s);
+    }
+    clearTimeout(settleTimer);
+    settle(2);
+  };
+  /** The button held on the other device (a drag), with the keys held. */
+  let holding: { button: MouseName; mods: number[] } | undefined;
+  let keepHeld: ReturnType<typeof setInterval> | undefined;
+  const holdDown = (button: MouseName, at: Spot) => {
+    const mods = controls() ? held.map(code) : [];
+    holding = { button, mods };
+    lone = undefined;
+    lastSpot = at;
+    nextSpot = undefined;
+    send([
+      { kind: "point", ...at },
+      ...mods.map((c) => ({ kind: "key_code", code: c, down: true })),
+      { kind: "button", button, down: true },
+    ]);
+    // The other side lets go by itself if it hears nothing for a while.
+    keepHeld = setInterval(() => sendSpot(lastSpot), 1000);
+  };
+  // A phone's press still waiting to become a drag (or a tap).
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  const releaseHeld = () => {
+    clearTimeout(holdTimer);
+    clearTimeout(settleTimer);
+    press = undefined;
+    const h = holding;
+    if (!h) return;
+    holding = undefined;
+    clearInterval(keepHeld);
+    nextSpot = undefined;
+    const events = [
+      { kind: "point", ...lastSpot },
+      { kind: "button", button: h.button, down: false },
+      ...[...h.mods].reverse().map((c) => ({ kind: "key_code", code: c, down: false })),
+    ];
+    // Quietly: with the link gone the other side has let go already.
+    sending = sending.then(() => commands.sendInput(props.node, JSON.stringify(events)).catch(() => {}));
+  };
+  const BUTTON_BIT: Record<MouseName, number> = { left: 1, right: 2, middle: 4 };
+  const mouseDown = (e: PointerEvent) => {
+    if (!controls() || !takesPointer() || stale() || panning(e) || holding) return;
+    // Ctrl+click on a Mac is a right-click.
+    const button: MouseName | undefined =
+      e.button === 2 || (HERE_MAC && e.ctrlKey && e.button === 0)
+        ? "right"
+        : (["left", "middle"] as const)[e.button];
+    if (!button) return;
+    e.preventDefault();
+    const el = e.currentTarget as HTMLCanvasElement;
+    el.focus({ preventScroll: true });
+    el.setPointerCapture(e.pointerId);
+    holdDown(button, spotAt(e));
+    pointTo(lastSpot);
+  };
+  /** A phone's press that moved or stayed: a finger down there, dragging. */
+  const startDrag = () => {
+    if (!press || holding || !phoneControl()) return;
+    clearTimeout(holdTimer);
+    flushTyped();
+    holdDown("left", press);
+  };
+  const dragMove = (e: PointerEvent) => {
+    if (holding) {
+      // Let go outside the window, or another button still down.
+      const bit = controls() ? BUTTON_BIT[holding.button] : 1;
+      // (Ctrl+click reports the left button for a right one.)
+      if (!(e.buttons & bit) && !(HERE_MAC && e.ctrlKey && e.buttons & 1)) return releaseHeld();
+      return pointTo(spotAt(e));
+    }
+    if (press) {
+      if (!takesPointer()) return;
+      const at = spotAt(e);
+      // Past the phone's tap slop (PRESS_SLOP): a drag, not a tap.
+      if (Math.abs(at.x - press.x) <= 150 && Math.abs(at.y - press.y) <= 150) return;
+      startDrag();
+      return pointTo(at);
+    }
+    // Hover.
+    if (controls() && takesPointer() && !stale() && !pan && !spaceHeld && !e.buttons) pointTo(spotAt(e));
+  };
+  const dragUp = (e: PointerEvent) => {
+    if (!holding) return pressUp(e);
+    lastSpot = spotAt(e);
+    releaseHeld();
+  };
+  // Nothing stays held when this window or the control goes away.
+  window.addEventListener("blur", releaseHeld);
+  onCleanup(() => window.removeEventListener("blur", releaseHeld));
+  createEffect(() => {
+    if (stale() || !(controls() || phoneControl())) releaseHeld();
+  });
+
+  // A phone: where a press went down; it becomes a tap, long press or
+  // swipe when it comes up (the backend decides which), unless it turns
+  // into a drag first.
   const pressDown = (e: PointerEvent) => {
     lone = undefined;
     // Ctrl+click on a Mac is a right-click (Back), not also a tap.
@@ -2512,9 +2665,13 @@ function ScreenTile(props: { node: string }) {
     // It takes the keyboard from here on (typing goes to the phone).
     el.focus({ preventScroll: true });
     el.setPointerCapture(e.pointerId);
-    press = { x: spot(e.offsetX, el.clientWidth), y: spot(e.offsetY, el.clientHeight), at: performance.now() };
+    press = { ...spotAt(e), at: performance.now() };
+    // Held still this long (LONG_PRESS_MS): the finger goes down there.
+    clearTimeout(holdTimer);
+    if (takesPointer()) holdTimer = setTimeout(startDrag, 500);
   };
   const pressUp = (e: PointerEvent) => {
+    clearTimeout(holdTimer);
     const p = press;
     press = undefined;
     if (!p || !phoneControl()) return;
@@ -2540,6 +2697,8 @@ function ScreenTile(props: { node: string }) {
   let pending: ImageBitmap | VideoFrame | undefined;
   let raf = 0;
   const release = (pic: ImageBitmap | VideoFrame | undefined) => pic?.close();
+  const stats = videoStats(props.node);
+  onCleanup(() => stats.stop());
   const flush = () => {
     raf = 0;
     const pic = pending;
@@ -2557,7 +2716,11 @@ function ScreenTile(props: { node: string }) {
       if (turned) setZoom(1);
     }
     canvas.getContext("2d")?.drawImage(pic, 0, 0);
+    // A video frame carries its send time as its timestamp (µs).
+    if (pic instanceof VideoFrame) stats.drawn(pic.timestamp / 1000);
     release(pic);
+    rebuilt = false;
+    undrawnSince = 0;
     lastFrame = Date.now();
     if (stale()) setStale(false);
     if (ended()) setEnded(false);
@@ -2566,6 +2729,7 @@ function ScreenTile(props: { node: string }) {
   };
   /** Show a picture or a video frame (the one waiting, if any, is let go). */
   const show = (pic: ImageBitmap | VideoFrame) => {
+    if (pending instanceof VideoFrame) stats.replaced();
     release(pending);
     pending = pic;
     if (!raf) raf = requestAnimationFrame(flush);
@@ -2640,6 +2804,7 @@ function ScreenTile(props: { node: string }) {
     if (now - askedKeyAt < wait) return;
     askedKeyAt = now;
     askStreak++;
+    stats.keyAsked();
     commands.screenAskKeyFrame(props.node).catch(() => {});
   };
   const closeDecoder = () => {
@@ -2650,19 +2815,46 @@ function ScreenTile(props: { node: string }) {
     lastSeq = -1;
     askStreak = 0;
   };
-  const playVideo = (f: { seq: number; key: boolean; data: Uint8Array }) => {
+  // When video last arrived, and whether the decoder was already rebuilt for
+  // the picture that stopped.
+  let videoAt = 0;
+  // Since when frames have arrived with none drawn (0: the last one was). Not
+  // the last drawn picture's time: a still screen sends nothing for minutes.
+  let undrawnSince = 0;
+  let rebuilt = false;
+  // Frames arrive but none is drawn: a key frame at 2 s, a new decoder at 6 s
+  // (at 8 s the watchdog says the picture is lost, as the camera does).
+  const unstick = (now: number) => {
+    const quiet = now - undrawnSince;
+    if (!undrawnSince || now - videoAt > 2000 || quiet < 2000) return;
+    if (quiet >= 6000 && !rebuilt) {
+      rebuilt = true;
+      closeDecoder();
+    }
+    askKey();
+  };
+  const playVideo = (f: { seq: number; key: boolean; sentAt: number; data: Uint8Array }) => {
+    const now = Date.now();
+    if (!undrawnSince || now - videoAt > 2000) undrawnSince = now;
+    videoAt = now;
+    stats.arrived(f.sentAt);
     // Late or repeated (seq counts mod 2^32): already past it. A key frame
     // always goes through (a new share starts counting again).
     if (!f.key && lastSeq >= 0 && (f.seq === lastSeq || ((f.seq - lastSeq) | 0) < 0)) return;
     if (f.key) askStreak = 0;
     const gap = lastSeq >= 0 && f.seq !== ((lastSeq + 1) >>> 0);
+    if (gap) stats.lost(Math.max(0, ((f.seq - lastSeq) | 0) - 1));
     lastSeq = f.seq;
     if (gap) needKey = true;
     if (videoBroken) return;
-    if (needKey && !f.key) return askKey();
+    if (needKey && !f.key) {
+      stats.skipped();
+      return askKey();
+    }
     // Behind: a delta now only adds delay. Skip to the next key frame.
     if (!f.key && decoder && decoder.decodeQueueSize > 2) {
       needKey = true;
+      stats.skipped();
       return askKey();
     }
     if (f.key) {
@@ -2675,6 +2867,7 @@ function ScreenTile(props: { node: string }) {
             if (!watching()) return frame.close();
             decodedAny = true;
             videoErrors = 0;
+            stats.decoded();
             show(frame);
           },
           error: () => {
@@ -2695,7 +2888,7 @@ function ScreenTile(props: { node: string }) {
     }
     if (!decoder || decoder.state !== "configured") return askKey();
     try {
-      decoder.decode(new EncodedVideoChunk({ type: f.key ? "key" : "delta", timestamp: f.seq * 1000, data: f.data }));
+      decoder.decode(new EncodedVideoChunk({ type: f.key ? "key" : "delta", timestamp: f.sentAt * 1000, data: f.data }));
       needKey = false;
     } catch {
       needKey = true;
@@ -2710,6 +2903,7 @@ function ScreenTile(props: { node: string }) {
     if (r.status === "error") throw new Error(r.error);
   };
   const stop = () => {
+    releaseHeld();
     if (renew) clearInterval(renew);
     renew = undefined;
     if (poll) clearInterval(poll);
@@ -2733,6 +2927,8 @@ function ScreenTile(props: { node: string }) {
     restoreFull = undefined;
     if (wasFull) focusSoon(() => toggleButton);
     latest++;
+    stats.stop();
+    videoAt = undrawnSince = 0;
     closeDecoder();
     release(pending);
     pending = undefined;
@@ -2787,13 +2983,16 @@ function ScreenTile(props: { node: string }) {
           if (f.kind === 1) {
             // Back to pictures (someone else watching doesn't play video).
             if (decoder) closeDecoder();
+            videoAt = undrawnSince = 0;
             draw(f.data);
           } else if (f.kind === 2 || f.kind === 3) {
-            playVideo({ seq: f.seq, key: f.kind === 3, data: f.data });
+            playVideo({ seq: f.seq, key: f.kind === 3, sentAt: f.sentAt, data: f.data });
           }
         }),
         await listen<{ from: string; x: number; y: number }>("screen-cursor", (e) => {
           if (e.payload.from !== props.node) return;
+          // Where it was a moment ago, while it's being moved from here.
+          if (performance.now() - movedAt < 250) return;
           pointer = { x: e.payload.x, y: e.payload.y };
           schedulePointer();
         }),
@@ -2810,6 +3009,7 @@ function ScreenTile(props: { node: string }) {
       // finds no link yet (it's being made), so try again for a while.
       began = Date.now();
       lastFrame = 0;
+      stats.start();
       setWatching(true);
       for (;;) {
         try {
@@ -2834,16 +3034,17 @@ function ScreenTile(props: { node: string }) {
         // Hidden, nothing is drawn: no telling whether pictures come.
         if (paused() || document.hidden) return;
         const now = Date.now();
-        if (hasFrame()) {
-          if (now - lastFrame > 8000 && !stale()) {
-            setStale(true);
-            // Ask again at once, and for a fresh key frame.
-            watch(true).catch(() => {});
-          }
-        } else if (now - began > 30_000 && !noAnswer()) {
+        if (videoAt) unstick(now);
+        // Video that never showed counts as lost too, not as no answer.
+        const lost = hasFrame() ? now - lastFrame > 8000 : undrawnSince > 0 && now - undrawnSince > 8000;
+        if (lost && !stale()) {
+          setStale(true);
+          // Ask again at once, and for a fresh key frame.
+          watch(true).catch(() => {});
+        } else if (!hasFrame() && !videoAt && now - began > 30_000 && !noAnswer()) {
           setNoAnswer(true);
         }
-      }, 2000);
+      }, 1000);
       // A phone's status says whether its owner allows control now (it
       // isn't pushed): ask again every few seconds while it shows.
       if (isPhone()) {
@@ -2887,7 +3088,10 @@ function ScreenTile(props: { node: string }) {
   // ends its share at a stop and asks its owner again, so it is watched
   // until the view closes.
   const onVisibility = () => {
+    if (document.hidden) releaseHeld();
     if (!watching()) return;
+    // Nothing was drawn while hidden: that's no stuck decoder.
+    undrawnSince = 0;
     if (isPhone()) {
       if (!document.hidden) lastFrame = began = Date.now();
       return;
@@ -3081,6 +3285,9 @@ function ScreenTile(props: { node: string }) {
       </Show>
       <Show when={watching()}>
         <NearbyBadge node={props.node} />
+        {/* The stage moves onto <body> while enlarged; this box stays put, so Solid
+            keeps adding the badge and hints here, not next to the moved stage. */}
+        <div class="screen-stage-slot">
         <div
           class="screen-stage"
           classList={{ "screen-stage-full": full(), "screen-stage-tall": tall() && !full() && tallH() > 0 }}
@@ -3137,7 +3344,7 @@ function ScreenTile(props: { node: string }) {
               {t("screen.fullHint")}
             </div>
           </Show>
-          <Show when={!hasFrame()}>
+          <Show when={!hasFrame() && !stale()}>
             <div class="screen-wait" role="status">
               <Show when={screenNeedsText()} fallback={
                 <Show
@@ -3180,7 +3387,20 @@ function ScreenTile(props: { node: string }) {
               </Show>
             </div>
           </Show>
-          <Show when={hasFrame() && stale()}>
+          <Show when={statsOverlay() && videoReports[props.node]}>
+            {(r) => (
+              <p class="muted small mono" aria-hidden="true">
+                {t("dev.videoLine", {
+                  p50: r().p50 ?? "–",
+                  p95: r().p95 ?? "–",
+                  fps: r().fps,
+                  drops: r().lost + r().skipped + r().replaced,
+                  asks: r().keyAsks,
+                })}
+              </p>
+            )}
+          </Show>
+          <Show when={stale()}>
             <div class="screen-wait screen-lost" role="status">
               <p class="small screen-warn">
                 <Icon name="alert" size={16} />
@@ -3189,9 +3409,12 @@ function ScreenTile(props: { node: string }) {
               <button
                 class="btn btn-soft btn-sm"
                 onClick={() => {
-                  lastFrame = Date.now();
+                  lastFrame = began = Date.now();
                   setStale(false);
                   setEnded(false);
+                  closeDecoder();
+                  undrawnSince = 0;
+                  rebuilt = false;
                   watch(true).catch(() => {});
                 }}
               >
@@ -3232,6 +3455,7 @@ function ScreenTile(props: { node: string }) {
             onClick={(e) => clickAt(e, "left")}
             onContextMenu={(e) => {
               // A phone or TV (as scrcpy): right-click is Back.
+              if (controls() && takesPointer()) return e.preventDefault();
               if (phoneControl()) {
                 e.preventDefault();
                 phoneKey("back");
@@ -3256,20 +3480,28 @@ function ScreenTile(props: { node: string }) {
             onKeyDown={keyDown}
             onKeyUp={keyUp}
             onFocus={readSwap}
-            onBlur={keysLost}
+            onBlur={() => {
+              keysLost();
+              releaseHeld();
+            }}
             onPointerDown={(e) => {
               pressDown(e);
+              mouseDown(e);
               panDown(e);
             }}
-            onPointerMove={panMove}
+            onPointerMove={(e) => {
+              panMove(e);
+              dragMove(e);
+            }}
             onPointerUp={(e) => {
               pan = undefined;
-              pressUp(e);
+              dragUp(e);
             }}
             onPointerCancel={() => {
-              press = undefined;
+              releaseHeld();
               pan = undefined;
             }}
+            onLostPointerCapture={() => holding && releaseHeld()}
           />
           <div class="screen-pointer" ref={pointerEl} aria-hidden="true">
             <svg viewBox="0 0 12 18" width="100%" height="100%">
@@ -3308,6 +3540,7 @@ function ScreenTile(props: { node: string }) {
               </button>
             </div>
           </Show>
+        </div>
         </div>
         <Show when={controls()}>
           <p class="muted small screen-hint" id={`screen-hint-${props.node}`}>

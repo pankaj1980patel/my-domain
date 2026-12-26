@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import android.view.Surface
+import com.mydomain.android.core.VideoEncoders
 
 /**
  * The phone's screen as H.264 video, from the phone's own (hardware)
@@ -37,6 +38,8 @@ class ScreenVideo private constructor(
     private var lastRaise = 0L
     @Volatile private var targetBps = 0
     @Volatile private var curBps = 0
+    /** The most the link to the viewers takes now ([cap]). */
+    @Volatile private var capBps = Int.MAX_VALUE
 
     /**
      * Make a key frame now. Asks that keep coming (a viewer that can't
@@ -74,9 +77,21 @@ class ScreenVideo private constructor(
     fun bitrate(bps: Int) {
         if (released) return
         targetBps = bps
-        curBps = bps
-        setBitrate(bps)
+        curBps = limit()
+        setBitrate(curBps)
     }
+
+    /** The link's limit: the encoder runs at the quality's bitrate
+     *  ([bitrate]) or this, the lower, never held under [MIN_BPS]. */
+    @Synchronized
+    fun cap(bps: Int) {
+        if (released) return
+        capBps = maxOf(bps, MIN_BPS)
+        curBps = limit()
+        setBitrate(curBps)
+    }
+
+    private fun limit(): Int = minOf(targetBps, capBps)
 
     private fun setBitrate(bps: Int) {
         runCatching {
@@ -88,9 +103,9 @@ class ScreenVideo private constructor(
     @Synchronized
     private fun maybeRaise() {
         val now = System.currentTimeMillis()
-        if (released || curBps >= targetBps || now - lastAsk < RAISE_EVERY_MS || now - lastRaise < RAISE_EVERY_MS) return
+        if (released || curBps >= limit() || now - lastAsk < RAISE_EVERY_MS || now - lastRaise < RAISE_EVERY_MS) return
         lastRaise = now
-        curBps = minOf(targetBps, (curBps * 1.1).toInt() + 1)
+        curBps = minOf(limit(), (curBps * 1.1).toInt() + 1)
         setBitrate(curBps)
     }
 
@@ -134,8 +149,10 @@ class ScreenVideo private constructor(
         private const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
         /** A still screen: the last frame again this often (microseconds). */
         private const val REPEAT_US = 250_000L
-        /** A key frame at least this often anyway (seconds). */
-        private const val KEY_INTERVAL_S = 4
+        /** A key frame this often anyway (seconds). Seldom, as each is a
+         *  burst: a viewer that needs one asks ([keyFrame]), and the TV's
+         *  Realtek encoder answers within two frames. */
+        private const val KEY_INTERVAL_S = 30
         private const val KEY_EVERY_MS = 300L
         /** Asks closer together than this are one storm. */
         private const val STREAK_MS = 3_000L
@@ -161,20 +178,29 @@ class ScreenVideo private constructor(
          * (then the share sends snapshots, as before). Tries the size as it
          * is (made even), then rounded to 16s, which some encoders need.
          */
-        fun start(w: Int, h: Int, bitrate: Int, fps: Int, onFrame: (ByteArray, Boolean) -> Unit): ScreenVideo? {
+        fun start(
+            w: Int, h: Int, bitrate: Int, fps: Int,
+            onFrame: (ByteArray, Boolean) -> Unit,
+        ): ScreenVideo? {
             val sizes = listOf(w and 1.inv() to (h and 1.inv()), (w / 16 * 16) to (h / 16 * 16)).distinct()
             for ((cw, ch) in sizes) {
                 if (cw < 16 || ch < 16) continue
-                val v = runCatching { open(cw, ch, bitrate, fps, onFrame) }
-                    .onFailure { Log.w(TAG, "video encoder ${cw}x$ch: $it") }
-                    .getOrNull()
-                if (v != null) return v
+                // Hardware first; null is Android's default, the last resort.
+                for (name in VideoEncoders.names(cw, ch, fps) + null) {
+                    val v = runCatching { open(name, cw, ch, bitrate, fps, onFrame) }
+                        .onFailure { Log.w(TAG, "video encoder ${name ?: "default"} ${cw}x$ch: $it") }
+                        .getOrNull()
+                    if (v != null) return v
+                }
             }
             return null
         }
 
-        private fun open(w: Int, h: Int, bitrate: Int, fps: Int, onFrame: (ByteArray, Boolean) -> Unit): ScreenVideo {
-            val codec = MediaCodec.createEncoderByType(MIME)
+        private fun open(
+            name: String?, w: Int, h: Int, bitrate: Int, fps: Int,
+            onFrame: (ByteArray, Boolean) -> Unit,
+        ): ScreenVideo {
+            val codec = if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createEncoderByType(MIME)
             // Constant bitrate where the encoder has it: steady frame sizes,
             // so a key frame doesn't burst and queue up behind itself.
             val cbr = runCatching {
@@ -227,7 +253,7 @@ class ScreenVideo private constructor(
                     self = it
                 }
                 codec.start()
-                Log.i(TAG, "video: ${w}x$h, $fps fps, ${bitrate / 1000} kbit/s${if (cbr) ", CBR" else ""}")
+                Log.i(TAG, "video: ${codec.name}, ${w}x$h, $fps fps, ${bitrate / 1000} kbit/s${if (cbr) ", CBR" else ""}")
                 return v
             } catch (e: Throwable) {
                 runCatching { codec.release() }

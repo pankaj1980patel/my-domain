@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import com.mydomain.android.core.AppScope
 import com.mydomain.android.core.Core
+import com.mydomain.android.core.ScreenCaps
+import com.mydomain.android.ui.tv.FormFactor
 import com.mydomain.android.core.ffi
 import com.mydomain.android.core.ScreenTouch
 import org.json.JSONArray
@@ -66,8 +68,9 @@ import com.mydomain.android.core.ResourceLedger
  * about twice a second, sent only to the computers you shared with (never
  * kept on the phone).
  *
- * With "Allow control" on and the Accessibility helper on, taps and swipes
- * on the computer's picture are played here ([onInput], [PhoneHelper.touch]).
+ * With "Allow control" on and the Accessibility helper on, taps, swipes and
+ * drags on the computer's picture are played here ([onInput],
+ * [PhoneHelper.touch], [ScreenDrag]).
  */
 object ScreenShare {
     private const val TAG = "mydomain_screen"
@@ -249,6 +252,16 @@ object ScreenShare {
                 if (!typeOn(helper, kind, e)) Log.w(TAG, "$kind not played")
                 continue
             }
+            // A drag: the spot, and the finger going down and up there.
+            if (kind == "point") {
+                val at = ScreenTouch.toScreen(e.optInt("x"), e.optInt("y"), fw, fh, real.first, real.second) ?: continue
+                ScreenDrag.point(from, at.first, at.second)
+                continue
+            }
+            if (kind == "button") {
+                if (e.optString("button") == "left") ScreenDrag.button(from, e.optBoolean("down"))
+                continue
+            }
             if (kind != "tap" && kind != "swipe") continue
             val from0 = ScreenTouch.toScreen(e.optInt("x"), e.optInt("y"), fw, fh, real.first, real.second) ?: continue
             val to = if (kind == "swipe") {
@@ -380,7 +393,7 @@ object ScreenShare {
     fun canTouch(): Boolean = PhoneHelper.instance != null || Privileged.ready()
 
     /** Shizuku's `input` runs one process per touch: in order, off the caller. */
-    private val touchShell = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+    internal val touchShell = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "screen-touch").apply { isDaemon = true }
     }
 
@@ -523,7 +536,7 @@ class ScreenShareService : Service() {
     /** The last picture sent, and when: a still screen makes no new ones,
      *  and a viewer that hears nothing for a while takes it as stopped. */
     private var lastJpeg: ByteArray? = null
-    private var lastSentAt = 0L
+    @Volatile private var lastSentAt = 0L
     /** What the computers watching asked for (`Engine.screenWants`): how
      *  often a picture goes, and its JPEG quality. */
     private var everyMs = EVERY_MS
@@ -676,9 +689,10 @@ class ScreenShareService : Service() {
     private fun fit(): Triple<Int, Int, Int> {
         val (rw, rh) = ScreenShare.realSize(this)
         val short = minOf(rw, rh).coerceAtLeast(1)
-        val w = (rw.toLong() * WIDTH / short).toInt().coerceAtLeast(1)
-        val ht = (rh.toLong() * WIDTH / short).toInt().coerceAtLeast(1)
-        return Triple(w, ht, resources.displayMetrics.densityDpi * WIDTH / short)
+        val side = ScreenCaps.shortSide(FormFactor.isTv(this), wantQuality)
+        val w = (rw.toLong() * side / short).toInt().coerceAtLeast(1)
+        val ht = (rh.toLong() * side / short).toInt().coerceAtLeast(1)
+        return Triple(w, ht, resources.displayMetrics.densityDpi * side / short)
     }
 
     /** The screen turned (or changed size): a picture of the new shape, on
@@ -742,6 +756,7 @@ class ScreenShareService : Service() {
      *  it); with nobody left, stop. */
     fun viewerLeft(node: String, tell: Boolean = false) {
         if (!viewers.remove(node)) return
+        ScreenDrag.cancel(node)
         if (controlFor.remove(node)) controlAllowed = controlAllowed && controlFor.isNotEmpty()
         if (tell) offerOff(listOf(node))
         if (viewers.isEmpty()) stop() else changed()
@@ -760,6 +775,7 @@ class ScreenShareService : Service() {
         else controlFor.clear()
         // Taps need the helper; without it there's nothing to allow.
         controlAllowed = controlFor.isNotEmpty() && ScreenShare.canTouch()
+        if (!controlAllowed) ScreenDrag.cancel() else only?.takeIf { !on }?.let { ScreenDrag.cancel(it) }
         changed()
         if (was && !controlAllowed) SecureMode.controlEnded(this, wasAllowed = true)
     }
@@ -809,6 +825,7 @@ class ScreenShareService : Service() {
             videoOn()
             if (video != null) {
                 r.acquireLatestImage()?.close()
+                redrawIfQuiet(RESEND_MS)
                 return
             }
         } else if (video != null) {
@@ -853,18 +870,27 @@ class ScreenShareService : Service() {
      *  started (or started again for another frame rate) here. */
     private fun videoOn() {
         val d = display ?: return
-        val fps = ScreenVideo.fpsFor(wantSpeed)
+        val tierFps = ScreenCaps.fps(FormFactor.isTv(this), ScreenVideo.fpsFor(wantSpeed))
+        // A TV's picture size follows the quality asked for.
+        val (fw, fh, dpi) = fit()
+        val resized = FormFactor.isTv(this) && frameSize != fw to fh
         val bps = ScreenVideo.bitrateFor(wantQuality)
+        // What the viewers' links take of that (the core's estimate).
+        val rate = Core.engine()?.let { e ->
+            runCatching { e.videoRateMax((bps / 1000).toUInt(), tierFps.toUInt()) }.getOrNull()
+        }
+        val fps = rate?.let { minOf(tierFps, it.fps.toInt()) } ?: tierFps
         video?.let { v ->
-            if (v.fps == fps) {
+            if (v.fps == fps && !resized) {
                 if (bps != videoBps) {
                     v.bitrate(bps)
                     videoBps = bps
                 }
+                rate?.let { v.cap(it.kbps.toInt() * 1000) }
                 return
             }
         }
-        val (w, ht) = frameSize
+        val (w, ht) = if (resized) fw to fh else frameSize
         val n = ScreenVideo.start(w, ht, bps, fps) { bytes, key -> sendVideo(bytes, key) }
         if (n == null) {
             Log.w(TAG, "no video encoder: snapshots")
@@ -873,8 +899,8 @@ class ScreenShareService : Service() {
         }
         val ok = runCatching {
             // The encoder may want a slightly different size (16s).
-            if (n.width != w || n.height != ht) {
-                d.resize(n.width, n.height, fit().third)
+            if (resized || n.width != w || n.height != ht) {
+                d.resize(n.width, n.height, dpi)
                 frameSize = n.width to n.height
             }
             d.surface = n.surface
@@ -884,9 +910,15 @@ class ScreenShareService : Service() {
             videoFailed = true
             return
         }
+        rate?.let { n.cap(it.kbps.toInt() * 1000) }
         video?.release()
         video = n
         videoBps = bps
+    }
+
+    /** The viewers' links take [kbps] now (the core's estimate). */
+    fun videoRate(kbps: Int) {
+        video?.cap(kbps * 1000)
     }
 
     /** Back to snapshots (someone watching doesn't play video). */
@@ -926,6 +958,23 @@ class ScreenShareService : Service() {
     /** A computer watching missed a frame, or is starting: a key frame now. */
     fun keyFrame() {
         video?.keyFrame()
+        handler?.post { redrawIfQuiet(KEY_QUIET_MS) }
+    }
+
+    /**
+     * A still screen: the encoder repeats its last picture only a few times,
+     * then makes nothing, not even a key frame asked for, so a viewer takes
+     * the share as stopped and one joining sees nothing. Attaching its
+     * surface again has the screen drawn anew. The share's thread.
+     */
+    private fun redrawIfQuiet(quietMs: Long) {
+        if (current !== this || System.currentTimeMillis() - lastSentAt < quietMs) return
+        val d = display ?: return
+        val v = video ?: return
+        runCatching {
+            d.surface = null
+            d.surface = v.surface
+        }.onFailure { Log.w(TAG, "can't redraw: $it") }
     }
 
     /** Tell computers that understand it that the sharing stopped. */
@@ -946,6 +995,7 @@ class ScreenShareService : Service() {
         if (controlAllowed) SecureMode.controlEnded(this, wasAllowed = true)
         controlAllowed = false
         controlFor.clear()
+        ScreenDrag.cancel()
         screenOff?.let { runCatching { unregisterReceiver(it) } }
         screenOff = null
         turned?.let { l -> runCatching { getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(l) } }
@@ -999,8 +1049,6 @@ class ScreenShareService : Service() {
         const val EXTRA_ON = "on"
         const val ACTION_STOP = "stop"
         const val ACTION_CONTROL = "control"
-        /** Snapshot width in pixels. */
-        private const val WIDTH = 720
         /** JPEG quality at "medium" (35 low, 70 high). */
         private const val QUALITY = 50
         /** A picture this often at "normal" speed (500 ms slow, 100 ms fast). */
@@ -1011,6 +1059,8 @@ class ScreenShareService : Service() {
         /** A still screen's picture again this often (the viewer calls a
          *  share stopped after 6 s without one: PhoneScreenPlan.STALE_MS). */
         private const val RESEND_MS = 2_000L
+        /** No video frame for this long: a key frame needs a redraw to go. */
+        private const val KEY_QUIET_MS = 500L
         /** Time for a computer to start watching after the share starts
          *  (it hears the offer, or Android's prompt was answered). */
         private const val START_GRACE_MS = 20_000L

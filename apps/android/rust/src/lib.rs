@@ -162,6 +162,13 @@ fn as_str(v: impl serde::Serialize) -> String {
         .unwrap_or_default()
 }
 
+/// The most a video encoder should use now (`Engine::video_rate_max`).
+#[derive(uniffi::Record)]
+pub struct VideoRate {
+    pub kbps: u32,
+    pub fps: u32,
+}
+
 /// Receives every core event: `name` is e.g. `message-received`,
 /// `peer-connected`, `peers-updated`; `payload_json` is the event as a JSON
 /// object with a `kind` field (`message_received`, ...) and its fields.
@@ -182,7 +189,10 @@ pub trait EventListener: Send + Sync {
     /// PPS first), up to 60 a second, as bytes. `seq` counts the frames:
     /// after a gap wait for a key frame and ask for one
     /// (`screen_ask_key_frame`). Never comes as `on_event`.
-    fn on_screen_video(&self, from: String, seq: u64, key: bool, width: u16, height: u16, data: Vec<u8>);
+    fn on_screen_video(&self, from: String, seq: u64, ts_ms: u64, key: bool, width: u16, height: u16, data: Vec<u8>);
+    /// A `video-rate` event: encode the screen's video at most this fast;
+    /// `to` is the viewer whose link sets it. Never comes as `on_event`.
+    fn on_video_rate(&self, to: String, kbps: u32, fps: u32);
 }
 
 /// The app's secure store for the session token and the derived device key
@@ -705,10 +715,7 @@ impl EventSink for ListenerSink {
                 pcm,
             } = ev
             {
-                use base64::Engine as _;
-                if let Ok(pcm) = base64::engine::general_purpose::STANDARD.decode(pcm.as_bytes()) {
-                    l.on_audio_frame(from, seq, rate, channels, pcm);
-                }
+                l.on_audio_frame(from, seq, rate, channels, pcm);
                 return;
             }
             if let CoreEvent::ScreenFrame { from, seq, jpeg } = ev {
@@ -718,13 +725,23 @@ impl EventSink for ListenerSink {
             if let CoreEvent::ScreenVideo {
                 from,
                 seq,
+                ts_ms,
                 key,
                 width,
                 height,
                 data,
             } = ev
             {
-                l.on_screen_video(from, seq, key, width, height, data);
+                l.on_screen_video(from, seq, ts_ms, key, width, height, data);
+                return;
+            }
+            if let CoreEvent::VideoRate {
+                to,
+                kbps,
+                fps,
+            } = ev
+            {
+                l.on_video_rate(to, kbps, fps);
                 return;
             }
             l.on_event(name.to_string(), ev.to_json().to_string());
@@ -2178,6 +2195,17 @@ impl MdEngine {
         Ok(u32::try_from(sent).unwrap_or(u32::MAX))
     }
 
+    /// The screen's video encoder starts, or its own `kbps` and `fps`
+    /// changed: returns what to use now; `on_video_rate` follows as the
+    /// links change.
+    pub fn video_rate_max(&self, kbps: u32, fps: u32) -> VideoRate {
+        let r = self.inner.video_rate_max(kbps, fps);
+        VideoRate {
+            kbps: r.kbps,
+            fps: r.fps,
+        }
+    }
+
     /// A viewer's video queue overflowed and dropped its backlog since this
     /// was last called: make a key frame now.
     pub fn screen_video_key_wanted(&self) -> bool {
@@ -2882,7 +2910,8 @@ mod tests {
         }
         fn on_audio_frame(&self, _: String, _: u64, _: u32, _: u8, _: Vec<u8>) {}
         fn on_screen_frame(&self, _: String, _: u64, _: Vec<u8>) {}
-        fn on_screen_video(&self, _: String, _: u64, _: bool, _: u16, _: u16, _: Vec<u8>) {}
+        fn on_screen_video(&self, _: String, _: u64, _: u64, _: bool, _: u16, _: u16, _: Vec<u8>) {}
+        fn on_video_rate(&self, _: String, _: u32, _: u32) {}
     }
 
     fn event() -> CoreEvent {

@@ -609,6 +609,8 @@
     <string name="phone_screen_stopped">%1$s એ તેની સ્ક્રીન શેર કરવાનું બંધ કર્યું.</string>
     <string name="phone_screen_stopped_hint">કદાચ ત્યાં બંધ કરાયું, લૉક થયું અથવા કનેક્શન ગયું.</string>
     <string name="phone_screen_again">ફરી જુઓ</string>
+    <string name="phone_screen_lost">ચિત્ર ખોવાઈ ગયું</string>
+    <string name="phone_screen_body_computer">%1$s ની સ્ક્રીન તેના પોઇન્ટર સાથે લાઇવ જુઓ.</string>
     <string name="phone_screen_back">પાછળ</string>
     <string name="phone_screen_home">હોમ</string>
     <string name="phone_screen_recents">તાજેતરની ઍપ</string>

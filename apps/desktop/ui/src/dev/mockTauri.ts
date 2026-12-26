@@ -1256,13 +1256,13 @@ async function phoneJpeg(): Promise<Uint8Array> {
 function sendScreen(node: string, jpeg: Uint8Array) {
   if (mediaChannel === undefined) return;
   const from = new TextEncoder().encode(node);
-  const buf = new ArrayBuffer(10 + from.length + jpeg.length);
+  const buf = new ArrayBuffer(18 + from.length + jpeg.length);
   const v = new DataView(buf);
   v.setUint8(0, 1);
   v.setUint8(1, from.length);
   v.setUint32(2, mediaIndex, true);
-  new Uint8Array(buf, 10, from.length).set(from);
-  new Uint8Array(buf, 10 + from.length).set(jpeg);
+  new Uint8Array(buf, 18, from.length).set(from);
+  new Uint8Array(buf, 18 + from.length).set(jpeg);
   callbacks.get(mediaChannel)?.({ message: buf, index: mediaIndex++ });
 }
 for (const cmd of ["screen_watch", "screen_watch_with"]) {

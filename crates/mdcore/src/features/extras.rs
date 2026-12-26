@@ -12,6 +12,7 @@ pub struct Extras {
     pub input: super::input::Input,
     pub dnd: super::dnd::Dnd,
     pub screen: super::screen::Screen,
+    pub rates: super::rate::Rates,
     pub audio: super::audio_share::AudioShare,
     pub sync: super::folder_sync::FolderSync,
     pub labels: super::labels::Labels,

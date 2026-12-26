@@ -54,6 +54,7 @@ pub mod perms;
 pub mod phone_data;
 pub mod presence;
 pub mod print;
+pub mod rate;
 pub mod read_later;
 pub mod reconnect;
 pub mod rekey;

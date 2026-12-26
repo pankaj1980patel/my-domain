@@ -75,6 +75,7 @@ use crate::platform::Platform;
 use crate::transport::media::{self, Sent};
 
 use super::perms::Perm;
+use super::rate;
 use super::{ControlHandler, ControlMsg};
 
 /// How long a watch lasts without being renewed.
@@ -368,6 +369,7 @@ pub fn send_video_to<P: Platform>(
     if to.is_empty() {
         return Ok(0);
     }
+    rate::sending(ctx, &to);
     let seq = ctx.extras.screen.video_seq.fetch_add(1, Ordering::Relaxed);
     let header = media::Header {
         session: ctx.quic.media_session,
@@ -381,7 +383,10 @@ pub fn send_video_to<P: Platform>(
         .inspect(|n| super::nearby::sent(ctx, n))
         .filter(|n| match media::send(ctx, n, &header, h264) {
             Sent::Yes => true,
-            Sent::Dropped => false,
+            Sent::Dropped => {
+                rate::dropped(ctx, n);
+                false
+            }
             Sent::NotBinary => {
                 let msg = msg.get_or_insert_with(|| {
                     let me = ctx.identity.lock().node_id.clone();
@@ -429,6 +434,7 @@ pub(crate) fn deliver_video<P: Platform>(
     ctx: &NetCtx<P>,
     from: &str,
     seq: u64,
+    ts_ms: u64,
     key: bool,
     width: u16,
     height: u16,
@@ -440,6 +446,7 @@ pub(crate) fn deliver_video<P: Platform>(
     ctx.sink.emit(CoreEvent::ScreenVideo {
         from: from.to_string(),
         seq,
+        ts_ms,
         key,
         width,
         height,
@@ -581,6 +588,7 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
                 ctx.sink.emit(CoreEvent::ScreenVideo {
                     from,
                     seq: msg.json("seq").as_u64().unwrap_or(0),
+                    ts_ms: msg.json("ts").as_u64().unwrap_or(0),
                     key: msg.json("key").as_bool().unwrap_or(false),
                     width: dim("w"),
                     height: dim("h"),
@@ -597,6 +605,7 @@ impl<P: Platform> ControlHandler<P> for ScreenHandler {
                     .get(&from)
                     .is_some_and(|until| *until > Instant::now());
                 if watching {
+                    rate::key_asked(ctx, &from);
                     ctx.sink.emit(CoreEvent::ScreenKeyFrame { from });
                 }
             }

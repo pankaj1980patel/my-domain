@@ -192,3 +192,35 @@ fn unknown_buttons_keys_and_devices_are_refused() {
         Err(CoreError::PeerNotFound)
     ));
 }
+
+#[test]
+fn a_drag_arrives_down_spots_up_in_order() {
+    let (phone, pc) = linked("input-drag");
+    let node = pc.node_id();
+    let button = |down| InputEvent::Button {
+        button: MouseButton::Left,
+        down,
+    };
+    phone
+        .engine
+        .send_input(&node, vec![InputEvent::Point { x: 10, y: 10 }, button(true)])
+        .unwrap();
+    for x in 1..=50 {
+        phone.engine.input_pointer(&node, x * 100, 500).unwrap();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    phone
+        .engine
+        .send_input(&node, vec![InputEvent::Point { x: 5000, y: 500 }, button(false)])
+        .unwrap();
+    wait_for(&pc, |e| *e == button(false));
+    let events = played(&pc).0;
+    let down = events.iter().position(|e| *e == button(true)).unwrap();
+    let up = events.iter().position(|e| *e == button(false)).unwrap();
+    assert!(down < up);
+    // The release is where the last spot put the pointer, and nothing
+    // older turns up after it.
+    assert_eq!(events[up - 1], InputEvent::Point { x: 5000, y: 500 });
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(played(&pc).0.len(), events.len(), "a late spot was played");
+}

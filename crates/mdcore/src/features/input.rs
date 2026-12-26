@@ -11,9 +11,11 @@
 //! `{"kind": "gesture", "fingers": 3 | 4, "dir": "left" | "right" | "up" |
 //! "down"}` (a multi-finger swipe; the computer picks its own shortcut),
 //! `{"kind": "key_code", "code", "down"}` (any key by its USB HID usage
-//! code, the phone's full keyboard; see `Engine::input_combo`) or
+//! code, the phone's full keyboard; see `Engine::input_combo`),
 //! `{"kind": "point", "x", "y"}` (the pointer to a spot on the screen, in
-//! ten-thousandths of its width and height).
+//! ten-thousandths of its width and height) or `{"kind": "button",
+//! "button", "down"}` (a button held or let go: a drag, with points in
+//! between).
 //!
 //! The other way round, a computer showing a phone's screen (see
 //! `features::screen`) sends `{"kind": "tap", "x", "y"}` and `{"kind":
@@ -36,6 +38,11 @@
 //!   (`media::Format::Input`, payload: dx, dy, scroll dx, scroll dy, each
 //!   i16 big-endian, in pixels; the header's `seq` counts up), never behind
 //!   file chunks on the stream; over other links as `input` messages.
+//! - A hover or drag (`Engine::input_pointer`) goes the same way, but the
+//!   newest spot replaces the one waiting: its datagram is x, y (u16
+//!   big-endian, 4 bytes, so older receivers, which want 8, ignore it). A
+//!   spot older than one already played, or than a message's `mseq`, is
+//!   dropped.
 //! - Everything else (click, text, key...) is reliable and ordered, sent
 //!   ahead of bulk frames, with whatever moves are still pending folded in
 //!   first and `mseq`: the `seq` of the last move datagram sent. The
@@ -99,6 +106,8 @@ const CONNECT_EVERY: Duration = Duration::from_secs(5);
 /// Moves and scrolls added up for one device, not sent yet.
 #[derive(Default)]
 pub struct Pending {
+    /// The newest spot for the pointer (a hover or drag).
+    pub point: Option<(u16, u16)>,
     pub move_x: i32,
     pub move_y: i32,
     pub scroll_x: i32,
@@ -106,7 +115,7 @@ pub struct Pending {
 }
 
 impl Pending {
-    /// As events (a move, then a scroll; zero ones left out).
+    /// As events (a move, a scroll, then the spot; zero ones left out).
     pub fn events(&self) -> Vec<InputEvent> {
         let mut out = Vec::new();
         if self.move_x != 0 || self.move_y != 0 {
@@ -121,7 +130,14 @@ impl Pending {
                 dy: self.scroll_y.clamp(-MAX_STEP, MAX_STEP),
             });
         }
+        if let Some((x, y)) = self.point {
+            out.push(InputEvent::Point { x, y });
+        }
         out
+    }
+
+    fn has_motion(&self) -> bool {
+        self.move_x != 0 || self.move_y != 0 || self.scroll_x != 0 || self.scroll_y != 0
     }
 }
 
@@ -157,12 +173,39 @@ fn for_a_phone(e: &InputEvent) -> bool {
 }
 
 /// What an event from a device not allowed control may still do here. On
-/// a phone or TV (`android`), typed text and keys too: Android plays input
-/// only on the screen it shares, for a computer it shares with and has
+/// a phone or TV (`android`), typed text, keys and drags too: Android plays
+/// input only on the screen it shares, for a computer it shares with and has
 /// allowed control there (`ScreenShare.onInput`), the same as taps. A
 /// computer plays them on itself, so they need "control" there.
 fn kept_without_control(e: &InputEvent, android: bool) -> bool {
-    for_a_phone(e) || (android && matches!(e, InputEvent::Text { .. } | InputEvent::Key { .. }))
+    for_a_phone(e)
+        || (android
+            && matches!(
+                e,
+                InputEvent::Text { .. }
+                    | InputEvent::Key { .. }
+                    | InputEvent::Point { .. }
+                    | InputEvent::Button { .. }
+            ))
+}
+
+/// Whether this device is a phone or TV (until the app has said what it
+/// is: no, as a computer).
+fn on_android<P: Platform>(ctx: &NetCtx<P>) -> bool {
+    super::device_kind::own(ctx).is_some_and(|k| k.os == "android")
+}
+
+/// Drop what `from` may not do here; a refusal is reported.
+fn permitted<P: Platform>(ctx: &NetCtx<P>, from: &str, mut events: Vec<InputEvent>) -> Vec<InputEvent> {
+    if !super::perms::allowed(ctx, Perm::Control, from) {
+        let before = events.len();
+        let android = on_android(ctx);
+        events.retain(|e| kept_without_control(e, android));
+        if events.len() < before {
+            super::perms::refuse(ctx, Perm::Control, from, true);
+        }
+    }
+    events
 }
 
 /// What a press on a phone's picture means, from where it went down
@@ -311,11 +354,30 @@ pub fn parse_datagram(payload: &[u8]) -> Option<Pending> {
     let b: &[u8; 8] = payload.get(..8)?.try_into().ok()?;
     let v = |i: usize| i32::from(i16::from_be_bytes([b[i * 2], b[i * 2 + 1]]));
     Some(Pending {
+        point: None,
         move_x: v(0),
         move_y: v(1),
         scroll_x: v(2),
         scroll_y: v(3),
     })
+}
+
+/// A pointer spot's datagram: x, y as u16 big-endian. Shorter than a move's
+/// on purpose (see the module doc).
+pub fn point_payload(x: u16, y: u16) -> [u8; 4] {
+    let (x, y) = (x.to_be_bytes(), y.to_be_bytes());
+    [x[0], x[1], y[0], y[1]]
+}
+
+/// A move or spot datagram, as what it asks for.
+fn parse_any(payload: &[u8]) -> Option<Pending> {
+    match *payload {
+        [a, b, c, d] => Some(Pending {
+            point: Some((u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]))),
+            ..Pending::default()
+        }),
+        _ => parse_datagram(payload),
+    }
 }
 
 /// Send `events` now, after any moves and scrolls still pending for `node`.
@@ -356,9 +418,7 @@ pub fn add<P: Platform>(
     if dx == 0 && dy == 0 {
         return Ok(());
     }
-    let start = {
-        let mut b = ctx.extras.input.batch.lock();
-        let p = b.pending.entry(node.to_string()).or_default();
+    queue(ctx, node, |p| {
         if scroll {
             p.scroll_x = p.scroll_x.saturating_add(dx);
             p.scroll_y = p.scroll_y.saturating_add(dy);
@@ -366,6 +426,25 @@ pub fn add<P: Platform>(
             p.move_x = p.move_x.saturating_add(dx);
             p.move_y = p.move_y.saturating_add(dy);
         }
+    });
+    Ok(())
+}
+
+/// Put `node`'s pointer at a spot, lossily: only the newest one waiting is
+/// sent (a hover, or a drag between its button events).
+pub fn point<P: Platform>(ctx: &NetCtx<P>, node: &str, x: u16, y: u16) -> crate::Result<()> {
+    need_link(ctx, node)?;
+    queue(ctx, node, |p| {
+        p.point = Some((x.min(POINT_SCALE), y.min(POINT_SCALE)));
+    });
+    Ok(())
+}
+
+/// Change what's pending for `node`, and wake (or start) the sender thread.
+fn queue<P: Platform>(ctx: &NetCtx<P>, node: &str, change: impl FnOnce(&mut Pending)) {
+    let start = {
+        let mut b = ctx.extras.input.batch.lock();
+        change(b.pending.entry(node.to_string()).or_default());
         !std::mem::replace(&mut b.flushing, true)
     };
     ctx.extras.input.wake.notify_one();
@@ -379,40 +458,53 @@ pub fn add<P: Platform>(
             ctx.extras.input.batch.lock().flushing = false;
         }
     }
-    Ok(())
 }
 
-/// Send what's pending as a DATAGRAM (QUIC) or an `input` message, with
+/// Send what's pending as DATAGRAMs (QUIC) or an `input` message, with
 /// the batch lock held so a click can't slip between the `seq` and the send.
 fn send_pending<P: Platform>(ctx: &NetCtx<P>, b: &mut Batch, node: &str, p: &Pending) {
     if crate::transport::media::binary_path(ctx, node) == Some(true) {
-        let counter = &ctx.extras.input.seq;
-        let _ = counter.compare_exchange(
-            0,
-            crate::transport::media::now_ms().saturating_mul(1000),
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-        );
-        let seq = counter.fetch_add(1, Ordering::Relaxed).max(1);
-        let h = crate::transport::media::Header {
-            session: 0,
-            seq,
-            ts_ms: crate::transport::media::now_ms(),
-            format: crate::transport::media::Format::Input,
-        };
-        // A DATAGRAM can't be queued: when the link won't take it, this
-        // one is dropped (moves are relative, a late one is worth less).
-        match crate::transport::media::send(ctx, node, &h, &datagram_payload(p)) {
-            crate::transport::media::Sent::Yes => {
-                b.last_seq.insert(node.to_string(), seq);
-                return;
-            }
-            crate::transport::media::Sent::Dropped => return,
-            crate::transport::media::Sent::NotBinary => {}
+        let moved = p.has_motion().then(|| datagram_payload(p));
+        let spot = p.point.map(|(x, y)| point_payload(x, y));
+        let payloads = [moved.as_ref().map(|m| &m[..]), spot.as_ref().map(|s| &s[..])];
+        if payloads
+            .into_iter()
+            .flatten()
+            .all(|payload| send_datagram(ctx, b, node, payload))
+        {
+            return;
         }
     }
     // A link that died in between: these moves are stale anyway.
     let _ = send_now(ctx, node, &p.events(), 0);
+}
+
+/// One input DATAGRAM, numbered. A DATAGRAM can't be queued: when the link
+/// won't take it, it's dropped (a late one is worth less). False when this
+/// link has no datagrams at all.
+fn send_datagram<P: Platform>(ctx: &NetCtx<P>, b: &mut Batch, node: &str, payload: &[u8]) -> bool {
+    let counter = &ctx.extras.input.seq;
+    let _ = counter.compare_exchange(
+        0,
+        crate::transport::media::now_ms().saturating_mul(1000),
+        Ordering::Relaxed,
+        Ordering::Relaxed,
+    );
+    let seq = counter.fetch_add(1, Ordering::Relaxed).max(1);
+    let h = crate::transport::media::Header {
+        session: 0,
+        seq,
+        ts_ms: crate::transport::media::now_ms(),
+        format: crate::transport::media::Format::Input,
+    };
+    match crate::transport::media::send(ctx, node, &h, payload) {
+        crate::transport::media::Sent::Yes => {
+            b.last_seq.insert(node.to_string(), seq);
+            true
+        }
+        crate::transport::media::Sent::Dropped => true,
+        crate::transport::media::Sent::NotBinary => false,
+    }
 }
 
 /// Sleep until something is pending, send it at once, then collect for
@@ -442,27 +534,37 @@ fn flush_loop<P: Platform>(ctx: &NetCtx<P>) {
     }
 }
 
-/// A move datagram arrived from `from`: play it, if it's one of your own
-/// devices allowed to control this one.
+/// A move or spot datagram arrived from `from`: play it, if it's one of
+/// your own devices and may do that here.
 pub(crate) fn on_datagram<P: Platform>(ctx: &NetCtx<P>, from: &str, seq: u64, payload: &[u8]) {
-    let Some(p) = parse_datagram(payload) else {
+    let Some(p) = parse_any(payload) else {
         return;
     };
     if from.is_empty() || !ctx.peers.lock().contains_key(from) {
         return;
     }
-    if !super::perms::allowed(ctx, Perm::Control, from) {
-        super::perms::refuse(ctx, Perm::Control, from, true);
-        return;
-    }
-    let events = clean(p.events());
-    if !events.is_empty() {
+    // A spot from before what was played already would jump back.
+    let stale = p.point.is_some() && seen_of(ctx, from) >= seq;
+    if !stale {
+        let events = permitted(ctx, from, clean(p.events()));
+        if events.is_empty() {
+            return;
+        }
         ctx.sink.emit(CoreEvent::Input {
             from: from.to_string(),
             events,
         });
     }
     // After the emit: a message waiting on this `seq` plays after it.
+    saw(ctx, from, seq);
+}
+
+fn seen_of<P: Platform>(ctx: &NetCtx<P>, from: &str) -> u64 {
+    ctx.extras.input.seen.lock().get(from).copied().unwrap_or(0)
+}
+
+/// Datagrams up to `seq` from `from` are done with.
+fn saw<P: Platform>(ctx: &NetCtx<P>, from: &str, seq: u64) {
     let input = &ctx.extras.input;
     let mut seen = input.seen.lock();
     let e = seen.entry(from.to_string()).or_insert(0);
@@ -496,13 +598,14 @@ impl<P: Platform> ControlHandler<P> for InputHandler {
         if from.is_empty() || !ctx.peers.lock().contains_key(&from) {
             return;
         }
-        // Moves only come from a device allowed control: one that isn't
-        // makes nobody wait (it can't hold this thread with a made-up
-        // `mseq`).
-        if let Some(mseq) = msg.json("mseq").as_u64() {
-            if super::perms::allowed(ctx, Perm::Control, &from) {
-                wait_for_moves(ctx, &from, mseq);
-            }
+        // Moves only come from a device allowed control (or drag a phone's
+        // picture): one that isn't makes nobody wait (it can't hold this
+        // thread with a made-up `mseq`).
+        let mseq = msg.json("mseq").as_u64().filter(|_| {
+            super::perms::allowed(ctx, Perm::Control, &from) || on_android(ctx)
+        });
+        if let Some(mseq) = mseq {
+            wait_for_moves(ctx, &from, mseq);
         }
         let events: Vec<InputEvent> = match msg.json("events") {
             serde_json::Value::Array(list) => list
@@ -512,16 +615,11 @@ impl<P: Platform> ControlHandler<P> for InputHandler {
                 .collect(),
             _ => return,
         };
-        let mut events = clean(events);
-        if !super::perms::allowed(ctx, Perm::Control, &from) {
-            let before = events.len();
-            // Until the app has said what this device is, as a computer.
-            let android = super::device_kind::own(ctx).is_some_and(|k| k.os == "android");
-            events.retain(|e| kept_without_control(e, android));
-            if events.len() < before {
-                super::perms::refuse(ctx, Perm::Control, &from, true);
-            }
+        // A spot sent before this message, arriving after it, is stale.
+        if let Some(mseq) = mseq {
+            saw(ctx, &from, mseq);
         }
+        let events = permitted(ctx, &from, clean(events));
         if !events.is_empty() {
             ctx.sink.emit(CoreEvent::Input { from, events });
         }
@@ -546,6 +644,45 @@ mod tests {
         assert!(!super::kept_without_control(&text, false));
         assert!(!super::kept_without_control(&key, false));
         assert!(super::kept_without_control(&tap, false));
+    }
+
+    #[test]
+    fn a_drag_is_button_events_on_the_wire_and_latest_spot_wins() {
+        use crate::model::{InputEvent, MouseButton};
+        let down = InputEvent::Button {
+            button: MouseButton::Left,
+            down: true,
+        };
+        let json = serde_json::to_value(&down).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"kind": "button", "button": "left", "down": true})
+        );
+        assert_eq!(serde_json::from_value::<InputEvent>(json).unwrap(), down);
+        // A phone or TV's share decides; a computer wants "control".
+        let spot = InputEvent::Point { x: 1, y: 2 };
+        for e in [&down, &spot] {
+            assert!(super::kept_without_control(e, true));
+            assert!(!super::kept_without_control(e, false));
+        }
+        // The spot's datagram: too short for a receiver that knows only
+        // moves (it wants 8 bytes), so it ignores it.
+        let payload = super::point_payload(10_000, 258);
+        assert!(super::parse_datagram(&payload).is_none());
+        assert_eq!(
+            super::parse_any(&payload).unwrap().events(),
+            [InputEvent::Point { x: 10_000, y: 258 }]
+        );
+        let moves = super::Pending {
+            move_x: 3,
+            ..Default::default()
+        };
+        assert_eq!(
+            super::parse_any(&super::datagram_payload(&moves))
+                .unwrap()
+                .events(),
+            [InputEvent::Move { dx: 3, dy: 0 }]
+        );
     }
 
     #[test]
@@ -806,6 +943,7 @@ mod tests {
     #[test]
     fn a_move_datagram_round_trips_and_is_clamped() {
         let p = Pending {
+            point: None,
             move_x: -7,
             move_y: 30_000,
             scroll_x: 0,
@@ -828,6 +966,7 @@ mod tests {
     #[test]
     fn pending_moves_become_one_move_and_one_scroll() {
         let p = Pending {
+            point: None,
             move_x: 30,
             move_y: -4,
             scroll_x: 0,

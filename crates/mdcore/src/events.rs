@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::model::{IncomingMessage, Peer};
 use crate::transport::TransportKind;
 
-/// Picture and video bytes go to JSON consumers (mdctl, the Android event
+/// Picture, video and audio bytes go to JSON consumers (mdctl, the Android event
 /// log path) as base64, as they always did; Rust consumers get the bytes.
 fn b64<S: serde::Serializer>(bytes: &[u8], s: S) -> Result<S::Ok, S::Error> {
     use base64::Engine as _;
@@ -583,11 +583,21 @@ pub enum CoreEvent {
     ScreenVideo {
         from: String,
         seq: u64,
+        /// When the sender sent it, ms since the Unix epoch by its clock (0: not said).
+        ts_ms: u64,
         key: bool,
         width: u16,
         height: u16,
         #[serde(serialize_with = "b64")]
         data: Vec<u8>,
+    },
+    /// Encode this screen's video at most this fast (`features::rate`):
+    /// the lowest any current viewer's link takes; `to` is that viewer.
+    /// Sent when it moves by more than 10%.
+    VideoRate {
+        to: String,
+        kbps: u32,
+        fps: u32,
     },
     /// A device watching this screen's video asks for a key frame now.
     ScreenKeyFrame { from: String },
@@ -697,7 +707,7 @@ pub enum CoreEvent {
     /// stopped (`!on`; also its answer when its owner said no). `rate` is
     /// what it captures at (0 when stopping).
     AudioOffer { from: String, on: bool, rate: u32 },
-    /// Audio from a device this one listens to: `pcm` is base64 of s16le
+    /// Audio from a device this one listens to: `pcm` is s16le
     /// samples, `channels` interleaved, at `rate` Hz. `seq` counts up.
     /// Many a second: the hosts play these themselves (the desktop never
     /// hands them to the window, Android keeps them out of its logs).
@@ -706,7 +716,8 @@ pub enum CoreEvent {
         seq: u64,
         rate: u32,
         channels: u8,
-        pcm: String,
+        #[serde(serialize_with = "b64")]
+        pcm: Vec<u8>,
     },
 }
 
@@ -799,6 +810,7 @@ impl CoreEvent {
             CoreEvent::ScreenCursor { .. } => "screen-cursor",
             CoreEvent::ScreenVideo { .. } => "screen-video",
             CoreEvent::ScreenKeyFrame { .. } => "screen-key-frame",
+            CoreEvent::VideoRate { .. } => "video-rate",
             CoreEvent::ScreenOffer { .. } => "screen-offer",
             CoreEvent::PermissionAsk { .. } => "permission-ask",
             CoreEvent::PermissionRefused { .. } => "permission-refused",

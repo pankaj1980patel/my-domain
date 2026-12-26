@@ -23,7 +23,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use mdcore::features::audio_share::RENEW_EVERY;
 use mdcore::kv::FileKv;
@@ -409,7 +408,7 @@ where
 
 /// A frame from a phone (`CoreEvent::AudioFrame`): into the buffer if it's
 /// the phone playing here.
-pub fn on_frame(from: &str, seq: u64, rate: u32, channels: u8, pcm: &str) {
+pub fn on_frame(from: &str, seq: u64, rate: u32, channels: u8, pcm: &[u8]) {
     let shared = {
         let s = SESSION.lock().unwrap_or_else(|e| e.into_inner());
         match s.as_ref() {
@@ -417,11 +416,8 @@ pub fn on_frame(from: &str, seq: u64, rate: u32, channels: u8, pcm: &str) {
             _ => return,
         }
     };
-    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(pcm) else {
-        return;
-    };
     if let Ok(mut j) = shared.jitter.lock() {
-        j.push(seq, rate, channels, &bytes);
+        j.push(seq, rate, channels, pcm);
     }
     if let Ok(mut l) = shared.last_frame.lock() {
         *l = Some(Instant::now());

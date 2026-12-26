@@ -609,6 +609,8 @@
     <string name="phone_screen_stopped">%1$s தன் திரையைப் பகிர்வதை நிறுத்திவிட்டது.</string>
     <string name="phone_screen_stopped_hint">அங்கே நிறுத்தப்பட்டிருக்கலாம், பூட்டப்பட்டிருக்கலாம் அல்லது இணைப்பு போயிருக்கலாம்.</string>
     <string name="phone_screen_again">மீண்டும் பார்</string>
+    <string name="phone_screen_lost">படம் துண்டிக்கப்பட்டது</string>
+    <string name="phone_screen_body_computer">%1$s இன் திரையை அதன் சுட்டியுடன் நேரலையில் பாருங்கள்.</string>
     <string name="phone_screen_back">பின்</string>
     <string name="phone_screen_home">முகப்பு</string>
     <string name="phone_screen_recents">சமீபத்திய ஆப்ஸ்</string>

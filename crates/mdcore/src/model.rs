@@ -840,6 +840,15 @@ pub enum InputEvent {
     Click {
         button: MouseButton,
     },
+    /// A mouse button (on a phone: the finger, `left`) going down or up,
+    /// where the last `Point` put the pointer: with `Point`s in between,
+    /// a drag. Sent only to devices whose status lists the "pointer"
+    /// action; older ones drop it. A receiver lets go by itself when the
+    /// sender goes quiet, so nothing stays held.
+    Button {
+        button: MouseButton,
+        down: bool,
+    },
     Scroll {
         dx: i32,
         dy: i32,

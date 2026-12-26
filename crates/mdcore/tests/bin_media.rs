@@ -8,7 +8,6 @@
 
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use md_testkit::{test_config, MockPlatform, TestNode, WAIT};
 use mdcore::features::audio_share::RATE_DIRECT;
 use mdcore::CoreEvent;
@@ -97,9 +96,7 @@ fn audio_from(dst: &TestNode, src: &TestNode) -> Vec<(u64, Vec<u8>)> {
                 assert_eq!((rate, channels), (RATE_DIRECT, 2));
                 Some((
                     seq,
-                    base64::engine::general_purpose::STANDARD
-                        .decode(pcm)
-                        .unwrap(),
+                    pcm,
                 ))
             }
             _ => None,

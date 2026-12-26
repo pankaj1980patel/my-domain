@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import com.mydomain.android.core.PicZoom
+import com.mydomain.android.core.ScreenPlayer
 import com.mydomain.android.core.VirtualCursor
 import android.content.res.Configuration
 import android.os.SystemClock
@@ -226,7 +227,7 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
     }
     // The picture's size only: each new frame is read where it's drawn
     // (Pad's ScreenPicture), so this screen doesn't redraw with every frame.
-    val shape by remember(node) { derivedStateOf { Core.screens[node]?.let { it.width to it.height } } }
+    val shape by remember(node) { derivedStateOf { screenShape(node) } }
     val settingsPanel = @Composable { m: Modifier ->
         ControlSettings(
             m, shape != null, quality, speed, pointerSpeed, scrollSpeed,
@@ -263,7 +264,7 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
     }
     val pad = @Composable { m: Modifier ->
         Pad(
-            node, click, m, shape, { Core.screens[node] }, pointMode,
+            node, click, m, shape, { Core.screens[node] }, shares, pointMode,
             zoom = zoom, onZoom = { zoom = it }, onSize = { padSize = it },
             pointer = pointer,
             onMoved = { dx, dy -> cursor = cursor.moved(dx.toFloat(), dy.toFloat(), SystemClock.uptimeMillis()) },
@@ -274,6 +275,9 @@ fun FullTouchpad(node: String, onDone: () -> Unit) {
         )
     }
     val needs = @Composable {
+        if (shares && ScreenPlayer.lost[node] == true) {
+            LostPicture(node) { AppScope.bg("screen watch") { Core.screenWatchWith(node, true, quality, speed) } }
+        }
         // Moving the pointer and typing do nothing without these.
         status?.inputNeeds?.let { why ->
             Muted(
@@ -546,6 +550,8 @@ private fun Pad(
     screen: Pair<Int, Int>? = null,
     /** The newest picture (read only where it's drawn). */
     frame: () -> ImageBitmap? = { null },
+    /** It shares its screen: the video needs somewhere to go. */
+    video: Boolean = false,
     pointMode: Boolean = false,
     zoom: PicZoom = PicZoom(),
     onZoom: (PicZoom) -> Unit = {},
@@ -718,6 +724,7 @@ private fun Pad(
             },
         contentAlignment = Alignment.Center,
     ) {
+        if (video) ScreenSurface(node, Modifier.videoBox(screen, zoom))
         if (screen != null) {
             ScreenPicture(frame, screenDesc, zoom)
             // The computer's pointer, drawn here (the picture leaves it out).
@@ -752,7 +759,7 @@ private fun spotOnPicture(at: androidx.compose.ui.geometry.Offset, boxW: Int, bo
  * Where spot ([fx], [fy]) (0 to 1 across the picture) is in the unzoomed
  * [boxW] x [boxH] pad, the [picW] x [picH] picture drawn fitted and centred.
  */
-private fun pictureSpot(fx: Float, fy: Float, boxW: Int, boxH: Int, picW: Int, picH: Int): Pair<Float, Float>? {
+internal fun pictureSpot(fx: Float, fy: Float, boxW: Int, boxH: Int, picW: Int, picH: Int): Pair<Float, Float>? {
     if (picW <= 0 || picH <= 0 || boxW <= 0 || boxH <= 0) return null
     val scale = minOf(boxW.toFloat() / picW, boxH.toFloat() / picH)
     val (w, h) = picW * scale to picH * scale
@@ -760,7 +767,7 @@ private fun pictureSpot(fx: Float, fy: Float, boxW: Int, boxH: Int, picW: Int, p
 }
 
 /** An arrow pointer with its tip at ([x], [y]), [size] tall: white, outlined. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPointer(x: Float, y: Float, size: Float) {
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPointer(x: Float, y: Float, size: Float) {
     val path = androidx.compose.ui.graphics.Path().apply {
         moveTo(x, y)
         lineTo(x, y + size)

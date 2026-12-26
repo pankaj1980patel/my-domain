@@ -94,6 +94,8 @@ fn actions(app: &AppHandle, status: &mut serde_json::Value) -> Vec<&'static str>
     // every device: whether that one may use it is a per-device
     // permission, and a phone not allowed hears why when it tries.
     actions.push("input");
+    // It takes drags and hovers from a picture of its screen (`button`).
+    actions.push("pointer");
     if let Err(why) = crate::remote_input::ready() {
         status["input_needs"] = why.into();
     }
