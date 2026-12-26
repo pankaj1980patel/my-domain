@@ -13038,20 +13038,8 @@ html, body, * {
   scrollbar-width: thin;
 }
 @media (min-width: 1001px) {
-  /* The left cards sit one under the other; Browse spans them, and its
-     extra height goes to the last (flexible) row. */
-  /* Browse files on the left; Files and the phone's camera on the right,
-     one under the other; the rest below, full width. */
-  .device-tiles[data-tab="files"] { grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); grid-template-rows: auto 1fr; grid-auto-flow: row; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] { grid-column: 1; grid-row: 1 / span 2; align-self: stretch; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] > .tile { height: 100%; }
-  /* Its list scrolls inside: a long folder doesn't stretch the grid. */
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="browse"] { contain: size; min-height: 560px; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="files"] { grid-column: 2; grid-row: 1; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="sync"] { grid-column: 1 / -1; grid-row: 3; }
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="photos"] { grid-column: 1 / -1; grid-row: 4; }
-  /* No camera (a computer): Files alone on the right, as tall as Browse. */
-  .device-tiles[data-tab="files"] > .icon-slot[data-tile="files"] { grid-row: 1 / span 2; align-self: start; }
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="files"],
+  .device-tiles[data-tab="files"] > .icon-slot[data-tile="photos"] { grid-column: 1 / -1; }
   /* Camera: the phone's camera and Insert from phone side by side, one height. */
   .device-tiles[data-tab="camera"] > .icon-slot { align-self: stretch; }
   .device-tiles[data-tab="camera"] > .icon-slot > .tile { height: 100%; }
@@ -13513,3 +13501,129 @@ button.is-busy,
   animation: md-busy-spin 0.7s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) { .unlock-spin { animation-duration: 2s; } }
+
+/* Device settings: Connections across the top (its four switches in one
+   row), Wi-Fi and Bluetooth side by side (each its own switch alone on
+   top), then the rest flowing into columns. */
+.settings-stack { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+.device-tiles > .icon-slot:has(> .settings-stack) { grid-column: 1 / -1; }
+.control-groups.ctl-cols.ctl-one { grid-template-columns: minmax(0, 1fr); }
+.ctl-grid.ctl-grid-one { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1100px) {
+  .ctl-grid.ctl-grid-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dash-head + .ctl-grid.ctl-grid-four > :nth-child(-n + 4) { border-top: 0; }
+}
+/* Inside Connections: Wi-Fi | Bluetooth, a line between them. */
+.net-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 0 var(--s-5);
+  margin-top: var(--s-2);
+  border-top: 1px solid var(--rule);
+}
+.net-col { min-width: 0; display: flex; flex-direction: column; }
+.net-col > .ctl-grid > :first-child { border-top: 0; }
+@media (min-width: 900px) {
+  .net-col + .net-col { border-left: 1px solid var(--rule); padding-left: var(--s-5); }
+}
+/* Sound & screen: no line on top (the card's title is right above). */
+.net-cols.net-cols-plain { border-top: 0; margin-top: 0; }
+.net-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) 0 var(--s-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* Quick settings: a tile per switch, like a phone's quick panel. Lit when
+   on; a spinner in its icon while the device hasn't said it changed. */
+.qs-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--s-2);
+  margin: var(--s-2) 0 var(--s-1);
+}
+.qs-tile {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 60px;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg, 14px);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.qs-tile:hover { border-color: var(--border-strong, var(--border)); background: color-mix(in srgb, var(--surface-2) 80%, var(--text) 4%); }
+.qs-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.qs-tile:disabled { cursor: progress; }
+.qs-tile.on {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.qs-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--surface-3, var(--surface-1));
+  color: var(--text-2);
+}
+.qs-tile.on .qs-icon { background: var(--accent); color: #fff; }
+.qs-icon.is-busy::before { width: 18px; height: 18px; }
+.qs-text { display: flex; flex-direction: column; min-width: 0; }
+.qs-label { font-size: var(--text-sm); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qs-sub { font-size: var(--text-xs); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qs-tile.on .qs-sub { color: var(--text-2); }
+
+/* Files as one card: its parts (send, Browse files, Synced folders) are
+   bare sections inside it, no card in a card and no gap between: a line
+   under send, and one between the two columns. */
+.files-panel { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
+.files-panel .tile {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  margin: 0;
+  height: auto;
+}
+.files-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--rule);
+}
+.files-col { min-width: 0; display: flex; flex-direction: column; }
+.files-col > .tile { flex: 1; grid-template-columns: minmax(0, 1fr); }
+/* The line between them takes no room, so both columns start alike. */
+.files-col + .files-col { box-shadow: inset 1px 0 0 var(--rule); }
+/* Both titles on one line and height, their buttons the same size. */
+.files-col > .tile > :first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  min-height: 34px;
+  margin: 0;
+}
+.files-col > .tile > :first-child .btn { height: 34px; min-height: 34px; }
+.files-col > .tile > :first-child .btn-icon { width: 34px; }
+@media (max-width: 1000px) {
+  .files-cols { grid-template-columns: minmax(0, 1fr); }
+  .files-col + .files-col { box-shadow: inset 0 1px 0 var(--rule); }
+}
+/* The card's icon sits by its first part's title (send), as on any card. */
+.icon-slot > .files-panel > .tile:first-child > h2:first-child,
+.icon-slot > .files-panel > .tile:first-child > .tile-head:first-child { padding-left: 28px; }
+/* Quick access and shared folders fill their row, edge to edge. */
+.files-col .fm-cats { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }

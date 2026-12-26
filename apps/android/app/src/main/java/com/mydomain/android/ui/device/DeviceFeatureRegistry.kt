@@ -196,12 +196,16 @@ object DeviceFeatureRegistry {
         DevFeature(
             "power", R.string.ctl_group_screen, R.drawable.ic_lucide_power, FeatureGroup.Find, Interaction.Dialog,
             listOf("control-screen"), DeviceFeature.Control,
-            keywords = listOf("lock", "power", "flashlight", "torch", "keep awake", "restart", "screen off"),
+            keywords = listOf("lock", "power", "restart", "slides", "presentation"),
         ),
         DevFeature(
-            "bluetooth", R.string.bt_title, R.drawable.ic_lucide_bluetooth, FeatureGroup.Find, Interaction.Dialog,
-            listOf("bluetooth"), DeviceFeature.Control,
-            keywords = listOf("bluetooth", "headphones", "earbuds", "speaker", "connect", "disconnect", "pair"),
+            "connections", R.string.conn_tile_title, R.drawable.ic_lucide_sliders_horizontal, FeatureGroup.Find, Interaction.Dialog,
+            listOf("connections"), DeviceFeature.Control,
+            keywords = listOf(
+                "wifi", "wi-fi", "network", "bluetooth", "headphones", "earbuds", "speaker", "connect", "disconnect", "pair",
+                "mobile data", "hotspot", "location", "airplane", "quick settings", "flashlight", "torch",
+                "brightness", "rotate", "keep awake", "screen timeout",
+            ),
         ),
         // Automation
         DevFeature(

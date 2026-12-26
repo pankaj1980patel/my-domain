@@ -495,7 +495,16 @@
 
 /* A device's paired Bluetooth devices (BtList): icon, name and state, and
    Connect / Disconnect at the end of each row. */
-.bt-list { display: flex; flex-direction: column; gap: 2px; }
+/* About five rows, then it scrolls (connected ones are first). */
+.bt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 252px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
 .bt-row {
   display: flex;
   align-items: center;

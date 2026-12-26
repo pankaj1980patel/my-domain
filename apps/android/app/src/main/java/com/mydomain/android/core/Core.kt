@@ -87,6 +87,19 @@ data class DeviceStatus(
     val bluetooth: Boolean? = null,
     /** Its paired Bluetooth devices (`bt_devices`), for connect/disconnect. */
     val btDevices: List<BtDevice> = emptyList(),
+    /** Its other radios (null: it doesn't say), and which ones it switches
+     *  itself (the rest open the switch on it for a tap). */
+    val mobileData: Boolean? = null, val hotspot: Boolean? = null,
+    val locationOn: Boolean? = null, val airplane: Boolean? = null,
+    val radioDirect: Set<String> = emptySet(),
+    /** Wi-Fi networks it sees (after a scan), and why it can't scan:
+     *  "location" or "permission". */
+    val wifiNetworks: List<WifiNet>? = null, val wifiScanNeeds: String? = null,
+    /** Its screen settings: brightness 0-100, automatic brightness, screen
+     *  timeout in seconds, auto-rotate; [writeSettings] false: it needs
+     *  "Modify system settings" before they can change. */
+    val brightness: Int? = null, val autoBrightness: Boolean? = null, val screenTimeoutS: Int? = null,
+    val autoRotate: Boolean? = null, val writeSettings: Boolean? = null,
     val ramFree: Long? = null, val ramTotal: Long? = null,
     /** Why a computer has no slide remote: "accessibility" (macOS
      *  permission), "xdotool" or "wtype" (tool to install). */
@@ -160,6 +173,9 @@ data class DeviceStatus(
  *  (sent back to connect or disconnect it); [kind]: audio, phone, computer,
  *  input, wearable or other. */
 data class BtDevice(val id: String, val name: String, val kind: String, val connected: Boolean)
+
+/** A Wi-Fi network another device sees: [signal] 0-4 bars. */
+data class WifiNet(val ssid: String, val signal: Int, val secure: Boolean, val saved: Boolean, val current: Boolean)
 
 /** A command a computer lets your devices run: only its [id] is sent. */
 data class RemoteCommand(val id: String, val name: String)
@@ -241,6 +257,24 @@ private fun parseDeviceStatus(st: JSONObject): DeviceStatus {
         ssid = st.optJSONObject("wifi")?.optString("ssid")?.ifEmpty { null },
         wifiSignal = st.optJSONObject("wifi")?.let { if (it.has("signal")) it.optInt("signal") else null },
         bluetooth = if (st.has("bluetooth")) st.optBoolean("bluetooth") else null,
+        mobileData = if (st.has("mobile_data")) st.optBoolean("mobile_data") else null,
+        hotspot = if (st.has("hotspot")) st.optBoolean("hotspot") else null,
+        locationOn = if (st.has("location_on")) st.optBoolean("location_on") else null,
+        airplane = if (st.has("airplane")) st.optBoolean("airplane") else null,
+        radioDirect = st.optJSONArray("radio_direct")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet(),
+        wifiNetworks = st.optJSONArray("wifi_networks")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val n = arr.optJSONObject(i) ?: return@mapNotNull null
+                val ssid = n.optString("ssid").ifEmpty { return@mapNotNull null }
+                WifiNet(ssid, n.optInt("signal"), n.optBoolean("secure"), n.optBoolean("saved"), n.optBoolean("current"))
+            }
+        },
+        wifiScanNeeds = st.optString("wifi_scan_needs").ifEmpty { null },
+        brightness = if (st.has("brightness")) st.optDouble("brightness").toInt() else null,
+        autoBrightness = if (st.has("auto_brightness")) st.optBoolean("auto_brightness") else null,
+        screenTimeoutS = if (st.has("screen_timeout_s")) st.optInt("screen_timeout_s") else null,
+        autoRotate = if (st.has("auto_rotate")) st.optBoolean("auto_rotate") else null,
+        writeSettings = if (st.has("write_settings")) st.optBoolean("write_settings") else null,
         btDevices = st.optJSONArray("bt_devices")?.let { arr ->
             (0 until arr.length()).mapNotNull { i ->
                 val d = arr.optJSONObject(i) ?: return@mapNotNull null

@@ -19,7 +19,8 @@ function timeoutLabel(s: number): string {
  *  auto-rotate on the phone. Changing them needs the phone's "Modify system
  *  settings" permission; until it's given the controls are greyed out, and
  *  "Allow on the phone" makes the phone open that setting. */
-export default function ScreenSettingsRow(props: { node: string; st: DeviceStatus }) {
+/** [noRotate]: auto-rotate is elsewhere (the quick panel's tiles). */
+export default function ScreenSettingsRow(props: { node: string; st: DeviceStatus; noRotate?: boolean }) {
   const name = () => peerName(props.node);
   const off = () => (props.st.writeSettings === false ? t("screenSettings.off", { name: name() }) : undefined);
   // The slider's level while it's dragged, and until the phone answers.
@@ -95,7 +96,7 @@ export default function ScreenSettingsRow(props: { node: string; st: DeviceStatu
           </Gate>
         </CtlRow>
       </Show>
-      <Show when={props.st.autoRotate !== undefined}>
+      <Show when={props.st.autoRotate !== undefined && !props.noRotate}>
         <CtlSwitch
           icon="rotate"
           label={t("screenSettings.rotate")}

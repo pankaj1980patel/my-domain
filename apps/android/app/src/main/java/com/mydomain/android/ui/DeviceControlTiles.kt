@@ -33,6 +33,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -214,7 +215,7 @@ private fun LostRow(node: String, name: String, status: DeviceStatus) {
 
 /** Actions of the "Sound & media" part, and of "Screen & power". */
 internal val SOUND = setOf("volume", "mute", "ringer", "media")
-internal val SCREEN = setOf("flashlight", "keep_awake", "lock", "slides")
+internal val SCREEN = setOf("lock", "slides")
 
 /** Run one of the device's own actions, saying why if it fails. */
 @Composable
@@ -269,8 +270,14 @@ internal fun FindTile(node: String, name: String) {
  *  when the device listed it. */
 @Composable
 internal fun SoundTile(node: String, st: DeviceStatus) {
+    Tile(title = stringResource(R.string.ctl_group_sound)) { SoundControls(node, st) }
+}
+
+/** Sound & media's controls, for its tile and the quick panel. */
+@Composable
+internal fun ColumnScope.SoundControls(node: String, st: DeviceStatus) {
     val run = rememberRun(node)
-    Tile(title = stringResource(R.string.ctl_group_sound)) {
+    with(this) {
         if ("volume" in st.actions || "mute" in st.actions) {
             Muted(st.volume?.let { stringResource(R.string.ctl_volume_level, it) } ?: stringResource(R.string.ctl_volume), Modifier.announce())
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -322,51 +329,13 @@ internal fun SoundTile(node: String, st: DeviceStatus) {
     }
 }
 
-/** Screen & power: the flashlight, keeping it awake, locking it and the
- *  slide remote, each only when the device listed it. */
+/** Screen & power: locking it and the slide remote, each only when the
+ *  device listed it (the flashlight and keeping it awake are quick
+ *  settings tiles). */
 @Composable
 internal fun ScreenPowerTile(node: String, st: DeviceStatus) {
     val run = rememberRun(node)
     Tile(title = stringResource(R.string.ctl_group_screen)) {
-        if ("flashlight" in st.actions) {
-            val on = st.torch == true
-            SoftButton(
-                stringResource(if (on) R.string.ctl_torch_off else R.string.ctl_torch_on),
-                { run("flashlight", JSONObject().put("on", !on)) }, Modifier.fillMaxWidth(),
-            )
-        }
-        if ("keep_awake" in st.actions) {
-            // The matching button is the filled one; the time left shows under it.
-            var nowS by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
-            LaunchedEffect(Unit) { while (true) { delay(30_000); nowS = System.currentTimeMillis() / 1000 } }
-            val left = if (st.awakeUntil > nowS) ((st.awakeUntil - nowS + 59) / 60).toInt() else 0
-            val toast = LocalToast.current
-            val scope = rememberCoroutineScope()
-            val onFor30 = stringResource(R.string.ctl_awake_on, 30)
-            val onFor60 = stringResource(R.string.ctl_awake_on, 60)
-            val offMsg = stringResource(R.string.ctl_awake_stopped)
-            val queuedMsg = stringResource(R.string.ctl_awake_queued)
-            Muted(if (left > 0) stringResource(R.string.ctl_awake_left, left) else stringResource(R.string.ctl_awake))
-            val ask = { minutes: Int, ok: String ->
-                scope.launch {
-                    try {
-                        val via = Core.runAction(node, "keep_awake", JSONObject().put("minutes", minutes))
-                        toast(if (via == "queued") queuedMsg else ok)
-                    } catch (e: Exception) { toast(friendlyError(e)) }
-                }
-                Unit
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val m = Modifier.weight(1f)
-                // 30 and 60 are the two on-times; "selected" is the nearest one while awake.
-                if (left in 1..30) SoftButton(stringResource(R.string.ctl_awake_30), { }, m, selected = true)
-                else Btn(R.string.ctl_awake_30, { ask(30, onFor30) }, m)
-                if (left > 30) SoftButton(stringResource(R.string.ctl_awake_60), { }, m, selected = true)
-                else Btn(R.string.ctl_awake_60, { ask(60, onFor60) }, m)
-                if (left == 0) SoftButton(stringResource(R.string.ctl_awake_off), { }, m, selected = true)
-                else Btn(R.string.ctl_awake_off, { ask(0, offMsg) }, m)
-            }
-        }
         if ("lock" in st.actions) {
             Btn(R.string.ctl_lock, { run("lock", JSONObject()) }, Modifier.fillMaxWidth())
         }

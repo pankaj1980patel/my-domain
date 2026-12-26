@@ -23,7 +23,7 @@ enum class DeviceFeature(val key: String, val section: Section, val tiles: List<
     Media("media", Section.SOUND, listOf("now-playing", "control-sound")),
     Find("find", Section.TOOLS, listOf("control")),
     OpenLink("open", Section.TOOLS, listOf("control-open")),
-    Control("control", Section.TOOLS, listOf("control-screen", "bluetooth", "commands")),
+    Control("control", Section.TOOLS, listOf("control-screen", "connections", "commands")),
     Details("details", Section.DEVICE, listOf("info", "connection")),
 
     /** Rename, security check, remove: always there, not made of tiles. */

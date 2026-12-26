@@ -180,9 +180,18 @@ object SecureMode {
      *  Secure mode): it stays off after an update too. */
     fun noteHelperOff(ctx: Context) {
         // Taken out of Android's list: off on purpose. Still listed: the
-        // process is going away (an update), not the switch.
-        if (!PhoneHelper.enabled(ctx)) prefs(ctx).edit().putBoolean(PREF_HELPER_ON, false).apply()
+        // process is going away (an update), not the switch. Some phones
+        // (vivo) take it out of the list during an update too, before this
+        // process ends: so it counts as off on purpose only if this process
+        // is still here a while later (an update has ended it by then).
+        val app = ctx.applicationContext
+        main.postDelayed({
+            if (!PhoneHelper.enabled(app)) prefs(app).edit().putBoolean(PREF_HELPER_ON, false).apply()
+        }, OFF_CONFIRM_MS)
     }
+
+    /** How long after the helper goes off before it counts as off on purpose. */
+    private const val OFF_CONFIRM_MS = 8_000L
 
     /**
      * After an update: Android (vivo, for one) takes a reinstalled app out

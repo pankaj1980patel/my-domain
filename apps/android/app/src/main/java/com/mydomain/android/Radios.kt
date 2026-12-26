@@ -40,7 +40,8 @@ object Radios {
     @Volatile
     private var btDirect = true
 
-    /** Tell [Controls.onChange] whenever a radio is switched, by anyone. */
+    /** Tell [Controls.onChange] whenever a radio is switched (or the ringer
+     *  or volume changes), by anyone. */
     fun init(ctx: Context) {
         Privileged.onChange = { Controls.onChange(); ClipLogWatch.update() }
         Privileged.init()
@@ -54,6 +55,11 @@ object Radios {
             addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
             addAction(AP_STATE_CHANGED)
             addAction(android.location.LocationManager.MODE_CHANGED_ACTION)
+            // The ringer and volume too: set from a computer, the new mode
+            // can read as the old one right after (vivo), so the status
+            // goes out again when it really changes.
+            addAction(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction("android.media.VOLUME_CHANGED_ACTION")
         }
         runCatching { ctx.applicationContext.registerReceiver(r, f) }
             .onSuccess { receiver = r }

@@ -8,6 +8,10 @@
 import type { Component } from "solid-js";
 import type { LucideProps } from "lucide-solid";
 import ActivityIcon from "lucide-solid/icons/activity";
+import CoffeeIcon from "lucide-solid/icons/coffee";
+import WifiOffIcon from "lucide-solid/icons/wifi-off";
+import BluetoothConnectedIcon from "lucide-solid/icons/bluetooth-connected";
+import BluetoothOffIcon from "lucide-solid/icons/bluetooth-off";
 import ListIcon from "lucide-solid/icons/list";
 import ZoomInIcon from "lucide-solid/icons/zoom-in";
 import SwitchCameraIcon from "lucide-solid/icons/switch-camera";
@@ -251,6 +255,11 @@ const ICONS = {
   health: HeartPulseIcon,
   wifi: WifiIcon,
   bluetooth: BluetoothIcon,
+  coffee: CoffeeIcon,
+  sliders: SlidersHorizontalIcon,
+  "bluetooth-connected": BluetoothConnectedIcon,
+  "bluetooth-off": BluetoothOffIcon,
+  "wifi-off": WifiOffIcon,
   headphones: HeadphonesIcon,
   link: Link2Icon,
   unlink: Unlink2Icon,

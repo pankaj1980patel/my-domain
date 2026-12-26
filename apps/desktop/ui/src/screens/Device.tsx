@@ -85,7 +85,7 @@ import { Tabs, panelProps } from "../components/Tabs";
 import { Icon, type IconName, type Tone } from "../components/Icon";
 import { LockBadge, PhoneAdbInfo, PhoneUnlock } from "../components/PhoneUnlock";
 import { needUnlocked, phoneLocked } from "../lib/unlockGate";
-import { CtlRow, CtlSwitch } from "../components/CtlRow";
+import { CtlRow } from "../components/CtlRow";
 import { quickGetClipboard, quickRing, quickSendClipboard, quickSendFile, quickSendFolder } from "../lib/quickActions";
 import Overview from "./device/Overview";
 import { osName } from "../lib/deviceInfo";
@@ -252,15 +252,28 @@ const TILES: TileDef[] = [
   // A phone's Phone tab: call, texts, call history, contacts (status
   // `phone_data`; the phone asks its owner before it shows any).
   { id: "phone", icon: "call", tab: "talk", title: () => t("device.tab.phone"), wide: true, available: (n) => !!state.status[n]?.phoneData, render: (n) => <PhoneTile node={n} bare /> },
-  { id: "files", icon: "files", tab: "files", title: () => t("files.title"), render: (n) => <FilesTile node={n} /> },
-  // Browse files; the phone's photos are their own card, across the page.
+  // Files as one card: send on top, then Browse files | Synced folders
+  // (their parts keep their ids, so a link to "browse" or "sync" still
+  // scrolls to them). The phone's photos are their own card, below.
   {
-    id: "browse",
-    icon: "folder-open",
+    id: "files",
+    icon: "files",
     tab: "files",
-    title: () => t("browse.title"),
+    title: () => t("files.title"),
     wide: true,
-    render: (n) => <BrowseTile node={n} />,
+    render: (n) => (
+      <section class="tile files-panel">
+        <FilesTile node={n} />
+        <div class="files-cols">
+          <div class="files-col" data-tile="browse">
+            <BrowseTile node={n} />
+          </div>
+          <div class="files-col" data-tile="sync">
+            <SyncTile node={n} />
+          </div>
+        </div>
+      </section>
+    ),
   },
   {
     id: "photos",
@@ -271,7 +284,6 @@ const TILES: TileDef[] = [
     available: (n) => !!state.status[n]?.actions.includes("gallery"),
     render: (n) => <PhotosTile node={n} />,
   },
-  { id: "sync", icon: "folder-sync", tab: "files", title: () => t("sync.title"), render: (n) => <SyncTile node={n} /> },
   // Clipboard last in Files (send files, browse, photos, synced folders first).
   { id: "clipboard", icon: "clipboard", tab: "remote", title: () => t("clipboard.title"), wide: true, render: (n) => <TileStack><ClipboardTile node={n} /><StackItem icon="history"><Compact><ClipHistoryTile node={n} /></Compact></StackItem></TileStack> },
   {
@@ -3250,55 +3262,182 @@ function DialTile(props: { node: string }) {
   );
 }
 
-/** A device's settings from here: radios, sound, screen and light, keep awake. */
+/** A device's settings from here, as one quick panel: a tile for each
+ *  switch (radios, flashlight, auto-rotate, keep awake), then sound and the
+ *  screen side by side, then its Wi-Fi networks and Bluetooth devices. */
 function DeviceSettingsTile(props: { node: string }) {
   const st = () => state.status[props.node];
   const has = (x: string) => !!st()?.actions.includes(x);
+  const showSound = () => SOUND_ACTIONS.some(has);
+  const showScreen = () => has("screen_settings");
+  const showWifi = () => (has("radio") && st()?.radios.wifi !== undefined) || has("wifi");
+  const showBt = () => (has("radio") && st()?.radios.bluetooth !== undefined) || has("bt_connect");
   return (
-    <div class="control-groups ctl-cols ctl-flow tile-wide">
-      <Show when={st() && (has("radio") || has("wifi"))}>
-        <Group icon="wifi" tone="blue" title={t("control.group.radios")}>
-          <Show when={has("radio")}>
-            <RadioRow node={props.node} st={st()!} />
-          </Show>
-          <Show when={has("wifi")}>
-            <WifiList node={props.node} st={st()!} />
-          </Show>
-        </Group>
-      </Show>
-      <Show when={st() && has("bt_connect")}>
-        <Group icon="bluetooth" tone="blue" title={t("bt.title")}>
-          <BtList node={props.node} st={st()!} />
-        </Group>
-      </Show>
-      <Show when={st() && (has("volume") || has("mute") || has("media") || has("ringer"))}>
-        <Group icon="speaker" tone="green" title={t("control.group.sound")}>
-          <SoundControls node={props.node} st={st()!} />
-        </Group>
-      </Show>
-      <Show when={st() && (has("flashlight") || has("screen_settings"))}>
-        <Group icon="screen" tone="amber" title={t("control.group.display")}>
-          <Show when={has("flashlight")}>
-            <CtlSwitch
-              icon="flashlight"
-              label={t("control.torch")}
-              checked={!!st()!.torch}
-              onChange={(on) => runAction(props.node, "flashlight", { on }).catch((e) => toast(friendlyError(e), "error"))}
-            />
-          </Show>
-          <Show when={has("screen_settings")}>
-            <ScreenSettingsRow node={props.node} st={st()!} />
-          </Show>
-        </Group>
-      </Show>
-      <Show when={st() && has("keep_awake")}>
-        <Group icon="clock" tone="amber" title={t("keepAwake.label")}>
-          <KeepAwakeRow node={props.node} st={st()!} />
-        </Group>
-      </Show>
-    </div>
+    <Show when={st()}>
+      {(s) => (
+        <div class="control-groups ctl-cols ctl-one tile-wide settings-stack">
+          <Group icon="sliders" tone="blue" title={t("control.group.quick")}>
+            <QuickTiles node={props.node} st={s()} />
+            <Show when={showSound() || showScreen()}>
+              <div class="net-cols">
+                <Show when={showSound()}>
+                  <div class="net-col">
+                    <div class="net-head">
+                      <Icon name="speaker" tone="green" size={16} />
+                      <span>{t("control.group.sound")}</span>
+                    </div>
+                    <SoundControls node={props.node} st={s()} />
+                  </div>
+                </Show>
+                <Show when={showScreen()}>
+                  <div class="net-col">
+                    <div class="net-head">
+                      <Icon name="screen" tone="amber" size={16} />
+                      <span>{t("control.group.display")}</span>
+                    </div>
+                    <ScreenSettingsRow node={props.node} st={s()} noRotate />
+                  </div>
+                </Show>
+              </div>
+            </Show>
+            <Show when={showWifi() || showBt()}>
+              <div class="net-cols">
+                <Show when={showWifi()}>
+                  <div class="net-col">
+                    <div class="net-head">
+                      <Icon name="wifi" tone="blue" size={16} />
+                      <span>{t("control.radio.wifi")}</span>
+                    </div>
+                    <Show when={has("wifi")} fallback={<p class="ctl-note">{s().wifiSsid ?? ""}</p>}>
+                      <WifiList node={props.node} st={s()} />
+                    </Show>
+                  </div>
+                </Show>
+                <Show when={showBt()}>
+                  <div class="net-col">
+                    <div class="net-head">
+                      <Icon name="bluetooth" tone="blue" size={16} />
+                      <span>{t("bt.title")}</span>
+                    </div>
+                    <Show when={has("bt_connect")}>
+                      <BtList node={props.node} st={s()} />
+                    </Show>
+                  </div>
+                </Show>
+              </div>
+            </Show>
+          </Group>
+        </div>
+      )}
+    </Show>
   );
 }
+
+/** How long a quick tile spins without the status showing the change. */
+const QUICK_WAIT_MS = 15_000;
+
+/** The quick panel's tiles: one tap switches it. A tile spins until the
+ *  device's status shows the change (it pushes its status when it does). */
+function QuickTiles(props: { node: string; st: DeviceStatus }) {
+  const has = (x: string) => props.st.actions.includes(x);
+  const name = () => peerName(props.node);
+  // Tile key → the state asked for.
+  const [waiting, setWaiting] = createSignal<Record<string, boolean>>({});
+  type TileDef = { key: string; icon: IconName; label: string; on: () => boolean | undefined; sub?: () => string | undefined; flip: (on: boolean) => Promise<unknown> };
+  const radio = (r: Radio): TileDef => ({
+    key: r,
+    icon: RADIO_ICONS[r],
+    label: t(`control.radio.${r}` as const),
+    on: () => props.st.radios[r],
+    sub: r === "wifi" ? () => props.st.wifiSsid : r === "bluetooth" ? () => props.st.btDevices.find((d) => d.connected)?.name : undefined,
+    flip: (on) =>
+      runAction(props.node, "radio", { what: r, on }).then(() => {
+        if (!props.st.radioDirect.includes(r)) toast(t("control.radioAsked", { name: name(), radio: t(`control.radio.${r}` as const) }));
+      }),
+  });
+  const awakeLeft = () => (props.st.awakeUntil ? minutesLeft(props.st.awakeUntil) : 0);
+  const tiles = (): TileDef[] => {
+    const out: TileDef[] = [];
+    if (has("radio")) for (const r of RADIOS) if (props.st.radios[r] !== undefined) out.push(radio(r));
+    if (has("flashlight"))
+      out.push({ key: "torch", icon: "flashlight", label: t("control.torch"), on: () => !!props.st.torch, flip: (on) => runAction(props.node, "flashlight", { on }) });
+    if (has("screen_settings") && props.st.autoRotate !== undefined && props.st.writeSettings !== false)
+      out.push({ key: "rotate", icon: "rotate", label: t("screenSettings.rotate"), on: () => props.st.autoRotate, flip: (on) => runAction(props.node, "screen_settings", { rotate: on }) });
+    if (has("keep_awake"))
+      out.push({
+        key: "awake",
+        icon: "coffee",
+        label: t("keepAwake.label"),
+        on: () => awakeLeft() > 0,
+        sub: () => (awakeLeft() > 0 ? t("keepAwake.until", { mins: awakeLeft() }) : undefined),
+        flip: (on) => runAction(props.node, "keep_awake", { minutes: on ? 60 : 0 }),
+      });
+    return out;
+  };
+  // Done waiting once the status shows it.
+  createEffect(() => {
+    const w = untrack(waiting);
+    const keys = Object.keys(w);
+    if (!keys.length) return;
+    const now = Object.fromEntries(tiles().map((d) => [d.key, d.on()]));
+    const done = keys.filter((k) => now[k] === w[k]);
+    if (done.length) setWaiting((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !done.includes(k))));
+  });
+  const stop = (key: string) => setWaiting((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== key)));
+  const tap = (d: TileDef) => {
+    const want = !d.on();
+    setWaiting((m) => ({ ...m, [d.key]: want }));
+    d.flip(want).catch((e) => {
+      stop(d.key);
+      toast(friendlyError(e), "error");
+    });
+    setTimeout(() => setWaiting((m) => (m[d.key] === want ? Object.fromEntries(Object.entries(m).filter(([k]) => k !== d.key)) : m)), QUICK_WAIT_MS);
+  };
+  return (
+    <Show when={tiles().length}>
+      <div class="qs-tiles" role="group" aria-label={t("control.group.quick")}>
+        <For each={tiles()}>
+          {(d) => {
+            const busy = () => waiting()[d.key] !== undefined;
+            const on = () => (busy() ? waiting()[d.key] : !!d.on());
+            const sub = () => d.sub?.() ?? t(on() ? "control.on" : "control.off");
+            return (
+              <button
+                class="qs-tile"
+                classList={{ on: on(), busy: busy() }}
+                aria-pressed={on()}
+                aria-busy={busy()}
+                disabled={busy()}
+                title={`${d.label}: ${sub()}`}
+                onClick={() => tap(d)}
+              >
+                <span class="qs-icon" classList={{ "is-busy": busy() }}>
+                  <Icon name={d.icon} size={18} />
+                </span>
+                <span class="qs-text">
+                  <span class="qs-label">{d.label}</span>
+                  <span class="qs-sub">{sub()}</span>
+                </span>
+              </button>
+            );
+          }}
+        </For>
+      </div>
+      <Show when={has("radio") && props.st.radioDirect.length === 0}>
+        <p class="ctl-note">{t("control.radioPanelHint")}</p>
+      </Show>
+    </Show>
+  );
+}
+
+const RADIO_ICONS: Record<Radio, IconName> = {
+  wifi: "wifi",
+  bluetooth: "bluetooth",
+  data: "signal",
+  hotspot: "hotspot",
+  location: "locate",
+  airplane: "plane",
+};
 
 /** Open a link there (a web page, a map, a phone number). */
 function OpenLinkTile(props: { node: string }) {
@@ -3345,6 +3484,24 @@ function OpenLinkTile(props: { node: string }) {
         </div>
       </form>
     </section>
+  );
+}
+
+/** A small icon-only button; [label] is its tooltip and what a screen
+ *  reader says. */
+function IconBtn(props: { icon: IconName; label: string; busy?: boolean; onClick: () => void }) {
+  return (
+    <button
+      class="btn btn-ghost btn-sm btn-icon"
+      classList={{ "is-busy": !!props.busy }}
+      disabled={props.busy}
+      aria-busy={props.busy}
+      aria-label={props.label}
+      title={props.label}
+      onClick={props.onClick}
+    >
+      <Icon name={props.icon} size={18} />
+    </button>
   );
 }
 
@@ -3597,6 +3754,26 @@ function SoundControls(props: { node: string; st: DeviceStatus }) {
   const has = (a: string) => props.st.actions.includes(a);
   const run = (name: string, args: Record<string, unknown>) => () =>
     runAction(props.node, name, args).catch((e) => toast(friendlyError(e), "error"));
+  // The mode asked for: lit at once, spinning until the phone says so.
+  const [ringWant, setRingWant] = createSignal<string | null>(null);
+  let ringTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(ringTimer));
+  createEffect(() => {
+    if (ringWant() && props.st.ringer === ringWant()) {
+      clearTimeout(ringTimer);
+      setRingWant(null);
+    }
+  });
+  const setRinger = (mode: string) => {
+    if (mode === props.st.ringer) return;
+    setRingWant(mode);
+    clearTimeout(ringTimer);
+    ringTimer = setTimeout(() => setRingWant(null), 10_000);
+    runAction(props.node, "ringer", { mode }).catch((e) => {
+      setRingWant(null);
+      toast(friendlyError(e), "error");
+    });
+  };
   const ringers = [
     ["normal", "control.ringerNormal", "ring"],
     ["vibrate", "control.ringerVibrate", "vibrate"],
@@ -3661,7 +3838,13 @@ function SoundControls(props: { node: string; st: DeviceStatus }) {
           <div class="seg" role="group" aria-label={t("control.ringerLabel")}>
             <For each={ringers}>
               {([mode, label, icon]) => (
-                <button class="seg-btn seg-text" aria-pressed={props.st.ringer === mode} onClick={run("ringer", { mode })}>
+                <button
+                  class="seg-btn seg-text"
+                  classList={{ "is-busy": ringWant() === mode }}
+                  aria-pressed={(ringWant() ?? props.st.ringer) === mode}
+                  aria-busy={ringWant() === mode}
+                  onClick={() => setRinger(mode)}
+                >
                   <Icon name={icon} size={16} />
                   {t(label)}
                 </button>
@@ -3677,38 +3860,7 @@ function SoundControls(props: { node: string; st: DeviceStatus }) {
 /** Wi-Fi, Bluetooth, mobile data, hotspot, airplane mode: what the phone
  *  reported, and a tap to switch one. Android lets an app switch few of
  *  them itself, so the phone usually opens the switch for you to tap. */
-function RadioRow(props: { node: string; st: DeviceStatus }) {
-  const label = (r: Radio) => t(`control.radio.${r}` as const);
-  const icons: Record<Radio, IconName> = {
-    wifi: "wifi",
-    bluetooth: "bluetooth",
-    data: "signal",
-    hotspot: "hotspot",
-    location: "locate",
-    airplane: "plane",
-  };
-  const flip = (r: Radio, on: boolean) => {
-    const direct = props.st.radioDirect.includes(r);
-    const name = peerName(props.node);
-    runAction(props.node, "radio", { what: r, on })
-      .then(() => toast(t(direct ? "control.radioSwitching" : "control.radioAsked", { name, radio: label(r) })))
-      .catch((e) => toast(friendlyError(e), "error"));
-  };
-  return (
-    <>
-      <div class="ctl-grid" role="group" aria-label={t("control.radioLabel")}>
-        <For each={RADIOS.filter((r) => props.st.radios[r] !== undefined)}>
-          {(r) => (
-            <CtlSwitch icon={icons[r]} label={label(r)} checked={!!props.st.radios[r]} onChange={(on) => flip(r, on)} />
-          )}
-        </For>
-      </div>
-      <p class="ctl-note">
-        {props.st.radioDirect.length > 0 ? t("control.radioDirectHint") : t("control.radioPanelHint")}
-      </p>
-    </>
-  );
-}
+const SOUND_ACTIONS = ["volume", "mute", "media", "ringer"];
 
 /** How long a connect or disconnect waits for the device's status to show
  *  it (the device pushes its status when it changes). */
@@ -3756,16 +3908,12 @@ function BtList(props: { node: string; st: DeviceStatus }) {
               <span class="muted small">{t(d.connected ? "bt.connected" : "bt.notConnected")}</span>
             </div>
             <Show when={d.connected || !off()}>
-              <button
-                class="btn btn-ghost btn-sm"
-                classList={{ "is-busy": waiting()[d.id] !== undefined }}
-                disabled={waiting()[d.id] !== undefined}
-                aria-busy={waiting()[d.id] !== undefined}
+              <IconBtn
+                icon={d.connected ? "bluetooth-off" : "bluetooth-connected"}
+                label={`${t(d.connected ? "bt.disconnect" : "bt.connect")} ${d.name}`}
+                busy={waiting()[d.id] !== undefined}
                 onClick={() => toggle(d.id, !d.connected)}
-              >
-                <Icon name={d.connected ? "unlink" : "link"} size={16} />
-                {t(d.connected ? "bt.disconnect" : "bt.connect")}
-              </button>
+              />
             </Show>
           </div>
         )}
@@ -3849,44 +3997,8 @@ function LocateRow(props: { node: string; st: DeviceStatus; phone: boolean }) {
   );
 }
 
-/** Keep a device awake for a while (a computer during a download, a phone
- *  during a call): 30 min, 1 hour, or let it sleep. Shows how long is left. */
-function KeepAwakeRow(props: { node: string; st: DeviceStatus }) {
-  const name = () => peerName(props.node);
-  const left = () => (props.st.awakeUntil ? minutesLeft(props.st.awakeUntil) : 0);
-  const set = (minutes: number) =>
-    runAction(props.node, "keep_awake", { minutes })
-      .then((via) =>
-        toast(
-          via === "queued"
-            ? t("keepAwake.queued", { name: name() })
-            : minutes > 0
-              ? t("keepAwake.on", { name: name(), mins: minutes })
-              : t("keepAwake.stopped", { name: name() }),
-          "ok",
-        ),
-      )
-      .catch((e) => toast(friendlyError(e), "error"));
-  return (
-    <CtlRow
-      icon="clock"
-      label={t("keepAwake.label")}
-      hint={left() > 0 ? t("keepAwake.until", { mins: left() }) : t("keepAwake.hint")}
-    >
-      <div class="seg" role="group" aria-label={t("keepAwake.label")}>
-        <button class="seg-btn" onClick={() => set(30)}>
-          {t("keepAwake.min30")}
-        </button>
-        <button class="seg-btn" onClick={() => set(60)}>
-          {t("keepAwake.hour1")}
-        </button>
-        <button class="seg-btn" aria-pressed={false} onClick={() => set(0)}>
-          {t("keepAwake.off")}
-        </button>
-      </div>
-    </CtlRow>
-  );
-}
+/** How long a Wi-Fi button spins without the status showing it done. */
+const WIFI_WAIT_MS = 15_000;
 
 /** The phone's nearby Wi-Fi networks: scan, join one (a password for a
  *  new secured network), leave or rejoin the current one. */
@@ -3903,23 +4015,49 @@ function WifiList(props: { node: string; st: DeviceStatus }) {
       (ssid) => toast(t("wifi.shareSent", { ssid, name: name() }), "ok"),
       (e) => toast(friendlyError(e), "error"),
     );
-  const wifi = (args: Record<string, unknown>) =>
-    runAction(props.node, "wifi", args).catch((e) => toast(friendlyError(e), "error"));
+  // What's running there, spinning its button until the status shows it
+  // done: "scan" (a new list), "leave"/"rejoin" (the network changed), or
+  // the network being joined. Gives up after WIFI_WAIT_MS.
+  const [pending, setPending] = createSignal<string | null>(null);
+  let pendingFrom = "";
+  let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(pendingTimer));
+  const netsKey = () => JSON.stringify(props.st.wifiNetworks ?? null);
+  const startPending = (what: string) => {
+    pendingFrom = what === "scan" ? netsKey() : props.st.wifiSsid ?? "";
+    setPending(what);
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(() => setPending(null), WIFI_WAIT_MS);
+  };
+  createEffect(() => {
+    const p = pending();
+    if (!p) return;
+    const done = p === "scan" ? netsKey() !== pendingFrom : (props.st.wifiSsid ?? "") !== pendingFrom;
+    if (done) {
+      clearTimeout(pendingTimer);
+      setPending(null);
+    }
+  });
+  const wifi = (args: Record<string, unknown>, what?: string) => {
+    if (what) startPending(what);
+    return runAction(props.node, "wifi", args).catch((e) => {
+      setPending(null);
+      toast(friendlyError(e), "error");
+    });
+  };
   const join = (n: WifiNetwork) => {
     if (n.secure && !n.saved) {
       setPassword("");
       setAsking(n.ssid);
     } else {
-      wifi({ op: "connect", ssid: n.ssid });
-      toast(t("wifi.joining", { ssid: n.ssid }));
+      wifi({ op: "connect", ssid: n.ssid }, n.ssid);
     }
   };
   const sendPassword = (e: Event) => {
     e.preventDefault();
     const ssid = asking();
     if (!ssid || password().length < 8) return;
-    wifi({ op: "connect", ssid, password: password() });
-    toast(t("wifi.joining", { ssid }));
+    wifi({ op: "connect", ssid, password: password() }, ssid);
     setAsking(null);
   };
   return (
@@ -3928,21 +4066,12 @@ function WifiList(props: { node: string; st: DeviceStatus }) {
         icon="wifi"
         label={props.st.wifiSsid ? t("wifi.on", { ssid: props.st.wifiSsid }) : t("wifi.title")}
       >
-        <button class="btn btn-ghost btn-sm" onClick={() => wifi({ op: "scan" })}>
-          <Icon name="refresh" />
-          {props.st.wifiNetworks ? t("wifi.rescan") : t("wifi.scan")}
-        </button>
+        <IconBtn icon="refresh" label={props.st.wifiNetworks ? t("wifi.rescan") : t("wifi.scan")} busy={pending() === "scan"} onClick={() => wifi({ op: "scan" }, "scan")} />
         <Show when={props.st.wifiSsid}>
-          <button class="btn btn-ghost btn-sm" onClick={() => wifi({ op: "disconnect" })}>
-            <Icon name="disconnect" />
-            {t("wifi.disconnect")}
-          </button>
+          <IconBtn icon="wifi-off" label={t("wifi.disconnect")} busy={pending() === "leave"} onClick={() => wifi({ op: "disconnect" }, "leave")} />
         </Show>
         <Show when={!props.st.wifiSsid && props.st.radios.wifi}>
-          <button class="btn btn-ghost btn-sm" onClick={() => wifi({ op: "reconnect" })}>
-            <Icon name="reconnect" />
-            {t("wifi.reconnect")}
-          </button>
+          <IconBtn icon="wifi" label={t("wifi.reconnect")} busy={pending() === "rejoin"} onClick={() => wifi({ op: "reconnect" }, "rejoin")} />
         </Show>
       </CtlRow>
       <Show when={mine()}>
@@ -3955,7 +4084,11 @@ function WifiList(props: { node: string; st: DeviceStatus }) {
       </Show>
       <Show when={props.st.wifiScanNeeds}>
         <p class="ctl-note">
-          {props.st.wifiScanNeeds === "location" ? t("wifi.needsLocation") : t("wifi.needsPermission")}
+          {props.st.wifiScanNeeds === "location"
+            ? t("wifi.needsLocation")
+            : props.st.wifiScanNeeds === "background"
+              ? t("wifi.needsBackground")
+              : t("wifi.needsPermission")}
         </p>
       </Show>
       <Show when={props.st.wifiNetworks}>
@@ -3982,10 +4115,7 @@ function WifiList(props: { node: string; st: DeviceStatus }) {
                   </span>
 
                   <Show when={!n.current}>
-                    <button class="btn btn-ghost btn-sm" onClick={() => join(n)}>
-                      <Icon name="wifi" />
-                      {t("wifi.join")}
-                    </button>
+                    <IconBtn icon="wifi" label={`${t("wifi.join")} ${n.ssid}`} busy={pending() === n.ssid} onClick={() => join(n)} />
                   </Show>
                 </li>
               )}

@@ -167,7 +167,14 @@ object WifiNetworks {
         if (!granted) return "permission"
         val lm = app.getSystemService(LocationManager::class.java)
         val on = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) lm?.isLocationEnabled == true else true
-        return if (on) null else "location"
+        if (!on) return "location"
+        // Location "only while using the app": Android hides the results
+        // whenever the app isn't on screen (a scan from a computer always
+        // is), so it needs "Allow all the time".
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !Core.visible &&
+            app.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED
+        ) return "background"
+        return null
     }
 
     /** Fix [need] on the phone: the app's permission prompt, or Location
@@ -175,11 +182,19 @@ object WifiNetworks {
      *  screen (it's on screen, or its Accessibility helper is on: Android
      *  exempts those); else a notification that opens it with a tap. */
     private fun askFor(app: Context, need: String) {
-        val open = if (need == "permission") {
-            Intent(app, MainActivity::class.java).putExtra(EXTRA_ASK, true)
-        } else {
-            Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+        val open = when (need) {
+            "permission" -> Intent(app, MainActivity::class.java).putExtra(EXTRA_ASK, true)
+            // This app's page: Permissions → Location → Allow all the time.
+            "background" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", app.packageName, null))
+            else -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
         }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val text = app.getString(
+            when (need) {
+                "permission" -> R.string.wifi_scan_permission
+                "background" -> R.string.wifi_scan_background
+                else -> R.string.wifi_scan_location
+            },
+        )
         if ((Core.visible || PhoneHelper.instance != null) && runCatching { app.startActivity(open) }.isSuccess) {
             Log.i(TAG, "opened the $need prompt")
             return
@@ -188,8 +203,8 @@ object WifiNetworks {
         val n = NotificationCompat.Builder(app, DeviceActions.CH_LINKS)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(app.getString(R.string.wifi_scan_title))
-            .setContentText(app.getString(if (need == "permission") R.string.wifi_scan_permission else R.string.wifi_scan_location))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(app.getString(if (need == "permission") R.string.wifi_scan_permission else R.string.wifi_scan_location)))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
